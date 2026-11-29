@@ -20,7 +20,8 @@ LOG = os.path.join(DIR, 'log.txt')
 STATE = os.path.join(DIR, 'state.json')
 LOCK = os.path.join(DIR, 'lock')
 LIST_NAME = 'のびSHOP通知'
-MERCARI_ME = '毛皮と鞄とお洋服 のび'          # 宛名にこれが含まれるときだけ（りこりんさん宛は無視）
+MERCARI_ME = 'のび'                 # 宛名にこれが含まれれば本人（店名は「のび⭐︎次回発送…」「毛皮とバッグとお洋服⭐︎のび⭐︎即購入◎」などよく変わる）
+MERCARI_OTHERS = ('りこりん',)       # 別アカウント（記録しない）
 YAHOO_SHOP = 'https://auctions.yahoo.co.jp/seller/DqF1YQ5WsN4qqGJmm6UU9Xsc74Ydh'
 OVERLAP_MIN = 15
 DEFAULT_WINDOW_H = 2
@@ -171,8 +172,10 @@ def classify(m):
         if not mm or '発送期限が本日' in subj:
             return None
         first = body.strip().splitlines()[0] if body.strip() else ''
-        if MERCARI_ME not in first:
+        if any(o in first for o in MERCARI_OTHERS):
             return {'ignored': 'メルカリ別アカウント宛: ' + first[:30]}
+        if MERCARI_ME not in first:
+            log('⚠️ メルカリの宛名が初めての形です（本人として扱いました。違えば MERCARI_OTHERS に足す）: ' + first[:30])
         title = field(body, '商品名') or mm.group(1)
         return {'src': 'mercari', 'title': title, 'price': yen(field(body, '商品価格')),
                 'url': 'https://jp.mercari.com/item/' + field(body, '商品ID'), 'ident': field(body, '商品ID')}
