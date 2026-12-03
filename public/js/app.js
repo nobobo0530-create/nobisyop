@@ -2951,24 +2951,43 @@ const IosIconBtn = ({ onClick, label, filled, children }) => (
       background: filled ? 'var(--color-primary)' : IOS_FILL, color: filled ? '#fff' : '#000'}}>{children}</span>
   </button>
 );
-const IosSearch = ({ value, onChange, placeholder }) => (
+// ★ 日本語の変換候補が消えないようにする作り（2026-12-03 ユーザー報告：「でぃおーる」と打っても変換できないことがかなり多い）
+//    原因の見立て：1文字打つたびに一覧が描き直され、ひらがなでは0件になって画面の高さが急に変わる → iPhone が変換候補を引っ込める。
+//    対策：入力欄の中身は React から書き換えない（打っている途中は触らない）。変換中は一覧に伝えず、確定した時に伝える。
+//    英数字のように変換の無い入力は、これまでどおり1文字ごとに伝わる。
+const IosSearch = ({ value, onChange, placeholder }) => {
+  const ref = React.useRef(null);
+  const composing = React.useRef(false);
+  const initial = React.useRef(value || '').current;
+  // 外から値が変わった時（✕で消した、別の画面から言葉を渡された）だけ入力欄に書き戻す
+  React.useEffect(() => {
+    const el = ref.current;
+    if (el && !composing.current && el.value !== (value || '')) el.value = value || '';
+  }, [value]);
+  const send = (v) => { if (v !== (value || '')) onChange(v); };
+  return (
   <div style={{padding:'6px 16px 10px',background:'var(--bg)'}}>
     <div style={{position:'relative',display:'flex',alignItems:'center',background:IOS_FILL,borderRadius:10,height:36}}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={IOS_LABEL2} strokeWidth="2.6" strokeLinecap="round" style={{position:'absolute',left:9,pointerEvents:'none'}}>
         <circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>
       </svg>
-      <input type="search" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+      <input ref={ref} type="search" defaultValue={initial} placeholder={placeholder}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={e => { composing.current = false; send(e.target.value); }}
+        onChange={e => { if (!composing.current && !(e.nativeEvent && e.nativeEvent.isComposing)) send(e.target.value); }}
+        onBlur={e => { composing.current = false; send(e.target.value); }}
         style={{width:'100%',height:36,padding:'0 34px 0 32px',border:'none',outline:'none',background:'transparent',
           fontSize:17,color:'#000',WebkitAppearance:'none',appearance:'none'}}/>
       {value && (
-        <button onClick={() => onChange('')} aria-label="クリア"
+        <button onClick={() => { composing.current = false; if (ref.current) ref.current.value = ''; onChange(''); }} aria-label="クリア"
           style={{position:'absolute',right:0,width:40,height:36,border:'none',background:'none',cursor:'pointer',color:IOS_LABEL3,fontSize:16,padding:0}}>
           <span style={{display:'inline-flex',width:16,height:16,borderRadius:8,background:IOS_LABEL2,color:'#fff',alignItems:'center',justifyContent:'center',fontSize:11,lineHeight:1,opacity:0.6}}>✕</span>
         </button>
       )}
     </div>
   </div>
-);
+  );
+};
 // セグメント（options: [{value,label,count}]）
 const IosSegmented = ({ options, value, onChange }) => (
   <div style={{padding:'0 16px 10px',background:'var(--bg)'}}>
