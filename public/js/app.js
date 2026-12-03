@@ -1391,6 +1391,13 @@ const searchFold = (s) => String(s || '').normalize('NFKC').toLowerCase()
   .replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
   .replace(/[,¥￥円\s]+/g, ' ').trim();
 const searchTokens = (q) => searchFold(q).split(' ').filter(Boolean);
+// 一覧の検索欄：空白（全角も）で区切った言葉を「全部ふくむ」物だけ出す（2026-12-03 ユーザー依頼：「PRADA ポーチ」で両方入っている物）
+// 言葉は渡した欄のどこにあってもよい（PRADA はブランド欄、ポーチは題名、でも当たる）
+const matchAllWords = (toks, fields) => {
+  if (!toks.length) return true;
+  const hay = searchFold(fields.join(' ')).replace(/\s/g, '');
+  return toks.every(t => hay.includes(t));
+};
 // 全在庫から検索（売却済み・紐付け済みは除外）。空白区切りは全語を含むものだけ(AND)
 const searchInventoryForLink = (q, inventory, linkedIds, limit = 8) => {
   const toks = searchTokens(q);
@@ -6284,16 +6291,13 @@ const PurchaseTab = () => {
                                       border:'1px solid #93c5fd',fontSize:12,background:'white',
                                       boxSizing:'border-box'}}/>
                                   {(bi.existingItemQuery||'').trim().length >= 1 && (() => {
-                                    const q = (bi.existingItemQuery||'').toLowerCase();
+                                    const qWords = searchTokens(bi.existingItemQuery);
                                     const usedIds = new Set(bundleItems
                                       .filter((b,j) => j!==idx && b.existingItemId)
                                       .map(b => b.existingItemId));
                                     const candidates = data.inventory.filter(inv =>
                                       !usedIds.has(inv.id) &&
-                                      ((inv.brand||'').toLowerCase().includes(q) ||
-                                       (inv.productName||'').toLowerCase().includes(q) ||
-                                       (inv.modelNumber||'').toLowerCase().includes(q) ||
-                                       (inv.modelName||'').toLowerCase().includes(q))
+                                      matchAllWords(qWords, [inv.brand, inv.productName, inv.modelNumber, inv.modelName])
                                     ).slice(0, 8);
                                     return (
                                       <div style={{background:'white',border:'1px solid #e2e8f0',borderRadius:8,
@@ -8171,6 +8175,7 @@ const InventoryTab = () => {
   const bundleTypeKey = (item) => item.bundleType === 'individual' || item.bundleType === 'set' ? item.bundleType : '';
   const isInBundle = (item) => !!item.bundleGroup && bundleCounts[item.bundleGroup] > 1;
 
+  const invSearchWords = React.useMemo(() => searchTokens(search), [search]);
   const filtered = React.useMemo(() => data.inventory.filter(item => {
     if (filter === 'priceUnconfirmed') { if (!item.priceUnconfirmed) return false; }
     if (isBundleFilter(filter)) { if (!isInBundle(item) || (filter !== 'bundleAll' && bundleTypeKey(item) !== BUNDLE_FILTERS[filter])) return false; if (focusBundle && item.bundleGroup !== focusBundle) return false; }
@@ -8181,12 +8186,9 @@ const InventoryTab = () => {
     else if (filter !== 'all' && filter !== 'priceUnconfirmed' && !isBundleFilter(filter) && item.status !== filter) return false;
     if (storeFilter && normalizedStore(item) !== storeFilter) return false;
     if (catFilter && !catsOf(item).includes(catFilter)) return false;
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      return (item.productName||'').toLowerCase().includes(q) ||
-             (item.brand||'').toLowerCase().includes(q) ||
-             (item.memo||'').toLowerCase().includes(q) ||
-             (item.splitOrigin?.productName||'').toLowerCase().includes(q);   // 分割前の題名でも見つかる（2026-11-21）
+    if (invSearchWords.length) {
+      // 分割前の題名でも見つかる（2026-11-21）。空白で区切った言葉は全部ふくむ物だけ（2026-12-03）
+      return matchAllWords(invSearchWords, [item.productName, item.brand, item.memo, item.splitOrigin?.productName]);
     }
     return true;
   }), [data.inventory, filter, storeFilter, catFilter, search, dupOpenCounts, bundleCounts, focusBundle]);
@@ -9147,8 +9149,7 @@ const InventoryTab = () => {
       <IosSegmented value={filter} onChange={(v) => { setFilter(v); setCheckedIds(new Set()); }}
         options={[['unlisted','未出品'],['listed','出品中'],['sold','売却済'],['all','すべて']].map(([v,l]) => {
           const base = v === 'all' ? data.inventory : data.inventory.filter(i => i.status === v);
-          const q = search.trim().toLowerCase();
-          const cnt = q ? base.filter(i => (i.productName||'').toLowerCase().includes(q) || (i.brand||'').toLowerCase().includes(q) || (i.memo||'').toLowerCase().includes(q) || (i.splitOrigin?.productName||'').toLowerCase().includes(q)).length : base.length;
+          const cnt = invSearchWords.length ? base.filter(i => matchAllWords(invSearchWords, [i.productName, i.brand, i.memo, i.splitOrigin?.productName])).length : base.length;
           return { value: v, label: l, count: cnt };
         })} />
 
@@ -14147,11 +14148,11 @@ const SalesTab = () => {
   const tradingSales     = validSales.filter(isSaleInProgress);
   const tradingAmt       = tradingSales.reduce((a, s) => a + saleRev(s), 0);
   const [salesSearch, setSalesSearch] = React.useState('');
-  const _sq = salesSearch.trim().toLowerCase();
+  const _sqWords = searchTokens(salesSearch);
   const _salesMatch = (sl) => {
-    if (!_sq) return true;
+    if (!_sqWords.length) return true;
     const it = (data.inventory || []).find(i => i.id === sl.inventoryId);
-    return [it?.productName, it?.brand, sl.productName, sl.brand, sl.mailTitle, sl.memo, sl.platform].some(v => String(v || '').toLowerCase().includes(_sq));
+    return matchAllWords(_sqWords, [it?.productName, it?.brand, sl.productName, sl.brand, sl.mailTitle, sl.memo, sl.platform]);
   };
   const listSales = (salesView === 'noship' ? noShipSales : salesView === 'trading' ? tradingSales : validSales).filter(_salesMatch);
 
