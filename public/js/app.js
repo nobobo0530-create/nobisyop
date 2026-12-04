@@ -2520,6 +2520,8 @@ const ProfitChart = ({ summarySales, revenueOnlySales = [], now }) => {
       result.push({ key, label:`${d.getMonth()+1}月`,
         yearLabel: d.getMonth() === 0 ? `${d.getFullYear()}` : '',
         profit, revenue: pRevenue + uRev, pRevenue, uRev, uCount: uSales.length, cost,
+        pCount: sales.length,   // 2026-12-04 利益を計算できた売上の件数
+        noProfit: sales.length === 0 && uSales.length > 0,   // 2026-12-04 全部未紐付け＝利益は「未計算」（¥0と出さない）
         count: sales.length + uSales.length, isCurrent: key === thisKey });
     }
     return result;
@@ -2624,15 +2626,15 @@ const ProfitChart = ({ summarySales, revenueOnlySales = [], now }) => {
                 const cx = xOf(i);
                 const cy = yOf(d.profit);
                 const isSel = selectedIdx === i;
-                const dotColor = d.profit < 0 ? '#dc2626' : '#16a34a';
-                // 現在月ドットは常時塗りつぶし
-                const fillColor = (isSel || d.isCurrent) ? dotColor : 'white';
-                const strokeW   = (isSel || d.isCurrent) ? 0 : 2;
+                const dotColor = d.noProfit ? '#9ca3af' : d.profit < 0 ? '#dc2626' : '#16a34a';
+                // 現在月ドットは常時塗りつぶし（2026-12-04 未計算の月は常に灰色の白抜き）
+                const fillColor = d.noProfit ? 'white' : (isSel || d.isCurrent) ? dotColor : 'white';
+                const strokeW   = d.noProfit ? 2 : (isSel || d.isCurrent) ? 0 : 2;
                 return (
                   <g key={d.key} onClick={() => setSelectedIdx(isSel ? null : i)}
                     style={{cursor:'pointer'}}>
                     <rect x={i * COL_W} y={0} width={COL_W} height={SVG_H - BOT_PAD} fill="transparent"/>
-                    {hasData && (
+                    {(hasData || d.noProfit) && (
                       <>
                         <circle cx={cx} cy={cy}
                           r={isSel ? 5.5 : (d.isCurrent ? 4.5 : 3.5)}
@@ -2642,7 +2644,7 @@ const ProfitChart = ({ summarySales, revenueOnlySales = [], now }) => {
                         {/* 選択時バルーン（値表示） */}
                         {isSel && (() => {
                           const sign = d.profit >= 0 ? '+' : '−';
-                          const txt  = `${sign}¥${formatMoney(Math.abs(d.profit))}`;
+                          const txt  = d.noProfit ? '未計算' : `${sign}¥${formatMoney(Math.abs(d.profit))}`;
                           const bw   = Math.max(54, txt.length * 6.2 + 14);
                           const bx   = Math.min(Math.max(cx - bw/2, 1), TOTAL_W - bw - 1);
                           const by   = Math.max(2, cy - 28);
@@ -2697,10 +2699,17 @@ const ProfitChart = ({ summarySales, revenueOnlySales = [], now }) => {
             </div>
             <div>
               <div style={{fontSize:9, color:'#9ca3af', fontWeight:600, letterSpacing:'0.05em', marginBottom:4}}>純利益</div>
-              <div style={{fontSize:20, fontWeight:900, letterSpacing:'-0.5px',
-                color: selected.profit >= 0 ? '#16a34a' : '#dc2626', lineHeight:1}}>
-                {selected.profit >= 0 ? '' : '−'}¥{formatMoney(Math.abs(selected.profit))}
-              </div>
+              {selected.noProfit ? (
+                <div style={{fontSize:16, fontWeight:900, color:'#9ca3af', lineHeight:'20px'}}>未計算</div>
+              ) : (
+                <div style={{fontSize:20, fontWeight:900, letterSpacing:'-0.5px',
+                  color: selected.profit >= 0 ? '#16a34a' : '#dc2626', lineHeight:1}}>
+                  {selected.profit >= 0 ? '' : '−'}¥{formatMoney(Math.abs(selected.profit))}
+                </div>
+              )}
+              {!selected.noProfit && selected.uCount > 0 && selected.pCount > 0 && (
+                <div style={{fontSize:10, color:'#9ca3af', marginTop:3}}>紐付け済み{selected.pCount}件ぶん</div>
+              )}
             </div>
             <div>
               <div style={{fontSize:9, color:'#9ca3af', fontWeight:600, letterSpacing:'0.05em', marginBottom:4}}>件数</div>
@@ -2713,7 +2722,7 @@ const ProfitChart = ({ summarySales, revenueOnlySales = [], now }) => {
             <div style={{marginTop:10, paddingTop:10, borderTop:'1px solid #e5e7eb',
               display:'flex', gap:16, fontSize:11, color:'#9ca3af', flexWrap:'wrap'}}>
               <span>仕入れ合計 ¥{formatMoney(selected.cost)}</span>
-              {selected.pRevenue > 0 && <span>利益率 {Math.round(selected.profit / selected.pRevenue * 100)}%</span>}
+              {selected.pRevenue > 0 ? <span>利益率 {Math.round(selected.profit / selected.pRevenue * 100)}%</span> : selected.noProfit && <span>利益率 −</span>}
               {selected.uCount > 0 && <span style={{color:'#2563eb'}}>🔗 未紐付け{selected.uCount}件 ¥{formatMoney(selected.uRev)}（売上に含む・利益は未計算）</span>}
             </div>
           )}
@@ -3079,7 +3088,10 @@ const HomeTab = () => {
   // ── 前月比 ──
   const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const prevMonth = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
-  const prevMonthProfit = summarySales.filter(s => s.saleDate?.startsWith(prevMonth)).reduce((a, s) => a + (s.profit || 0), 0);
+  // 2026-12-04 先月の「今日と同じ日」まで（先月の日数を超える時は月末）の純利益と比べる。今月ぶんと同じ summarySales・profit の式
+  const prevMonthLastDay = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+  const prevMonthCutoff = `${prevMonth}-${String(Math.min(now.getDate(), prevMonthLastDay)).padStart(2, '0')}`;
+  const prevMonthProfit = summarySales.filter(s => s.saleDate?.startsWith(prevMonth) && String(s.saleDate).slice(0, 10) <= prevMonthCutoff).reduce((a, s) => a + (s.profit || 0), 0);
   const profitDiff  = totalProfit - prevMonthProfit;
   const profitDiffPct = prevMonthProfit > 0 ? Math.round(profitDiff / prevMonthProfit * 100) : null;
 
@@ -3146,9 +3158,9 @@ const HomeTab = () => {
         paddingTop:'calc(12px + env(safe-area-inset-top))',
         display:'flex',justifyContent:'space-between',alignItems:'center',
       }}>
-        <div>
+        <div style={{minWidth:0,flex:'1 1 auto'}}>{/* 2026-12-04 左側が縮む／折り返す（右上の日付を折らない） */}
           <div style={{fontSize:18,fontWeight:900,letterSpacing:'-0.5px',color:'#111827'}}>下書き&売上管理</div>
-          <div style={{fontSize:9,color:'#9ca3af',marginTop:1,letterSpacing:'0.08em',fontWeight:600,display:'flex',alignItems:'center',gap:6}}>
+          <div style={{fontSize:9,color:'#9ca3af',marginTop:1,letterSpacing:'0.08em',fontWeight:600,display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
             SALES MANAGEMENT <span style={{opacity:0.6}}>{window._APP_VERSION||'v?'}</span>
             <button onClick={()=>{ if(window._forceSwUpdate){window._forceSwUpdate();}else{window.location.reload();} }} style={{fontSize:8,padding:'1px 5px',borderRadius:4,border:'1px solid #d1d5db',background:'#f9fafb',color:'#6b7280',cursor:'pointer',fontWeight:600,WebkitTapHighlightColor:'transparent'}}>更新</button>
             {/* ★ クラウド同期ステータスバッジ（タップで今すぐ同期） */}
@@ -3182,7 +3194,7 @@ const HomeTab = () => {
             })()}
           </div>
         </div>
-        <div style={{textAlign:'right'}}>
+        <div style={{textAlign:'right',whiteSpace:'nowrap',flexShrink:0,marginLeft:8}}>
           <div style={{fontSize:13,color:'#374151',fontWeight:700}}>
             {now.getFullYear()}年{now.getMonth()+1}月
           </div>
@@ -3229,7 +3241,7 @@ const HomeTab = () => {
                 background: profitDiff >= 0 ? '#f0fdf4' : '#fef2f2',
                 border: `1px solid ${profitDiff >= 0 ? '#bbf7d0' : '#fecaca'}`,
                 borderRadius:99,padding:'2px 10px'}}>
-                {profitDiff >= 0 ? '▲' : '▼'} {Math.abs(profitDiffPct)}% 前月比
+                {profitDiff >= 0 ? '▲' : '▼'} {Math.abs(profitDiffPct)}% 前月の同じ日まで比
               </span>
             ) : (
               <span style={{fontSize:11,color:'#9ca3af'}}>前月データなし</span>
@@ -9165,15 +9177,16 @@ const InventoryTab = () => {
 
       <IosSearch value={search} onChange={setSearch} placeholder="商品名・ブランド名で検索" />
 
-      <IosSegmented value={filter} onChange={(v) => { setFilter(v); setCheckedIds(new Set()); }}
+      {/* 2026-12-04 「Claudeの確認待ち」を開いている間は、未出品／出品中／売却済／すべてのタブを出さない（確認待ちと無関係で紛らわしいため） */}
+      {filter !== 'claudeProposals' && <IosSegmented value={filter} onChange={(v) => { setFilter(v); setCheckedIds(new Set()); }}
         options={[['unlisted','未出品'],['listed','出品中'],['sold','売却済'],['all','すべて']].map(([v,l]) => {
           const base = v === 'all' ? data.inventory : data.inventory.filter(i => i.status === v);
           const cnt = invSearchWords.length ? base.filter(i => matchAllWords(invSearchWords, [i.productName, i.brand, i.memo, i.splitOrigin?.productName])).length : base.length;
           return { value: v, label: l, count: cnt };
-        })} />
+        })} />}
 
       {/* 並び順の切り替え（2026-11-28 ユーザー依頼：古い順でも見たい。ふだんは新しい順）。押すたびに 新しい順 ⇄ 古い順 */}
-      {filter !== 'dupCheck' && filter !== 'auditCheck' && (
+      {filter !== 'dupCheck' && filter !== 'auditCheck' && filter !== 'claudeProposals' && (   /* 2026-12-04 確認待ちでは並び順も出さない */
         <div style={{display:'flex',justifyContent:'flex-end',padding:'0 16px 8px',background:'var(--bg)'}}>
           <button onClick={() => setSort(sort === 'new' ? 'old' : 'new')}
             style={{minHeight:36,padding:'0 12px',borderRadius:99,border:'1px solid #e5e7eb',background: sort === 'new' ? '#fff' : '#1e293b',color: sort === 'new' ? '#444' : '#fff',
@@ -9404,7 +9417,7 @@ const InventoryTab = () => {
                         {['', 'バッグ','衣類','小物','シューズ','毛皮','その他'].concat(cat && !['バッグ','衣類','小物','シューズ','毛皮','その他'].includes(cat) ? [cat] : []).map(c => <option key={c} value={c}>{c || '（未設定）'}</option>)}
                       </select>
                     </div>
-                    {pr.note && <div style={{fontSize:12,color:'#64748b',marginTop:6,wordBreak:'break-all'}}>{pr.note}</div>}
+                    {pr.note && <ProposalNote text={pr.note} />}   {/* 2026-12-04 長いメモは2行まで */}
                     {dupItem && <div style={{fontSize:12,color:'#b45309',fontWeight:700,marginTop:6}}>⚠️ このIDはすでに在庫にあります（「登録する」を押すと二重登録せず完了にします）</div>}
                     <div style={{display:'flex',gap:8,marginTop:10}}>
                       <button style={btn('#16a34a','white',proposalBusy)} disabled={proposalBusy} onClick={() => registerPurchaseDraft(pr)}>✅ 登録する</button>
@@ -9596,7 +9609,7 @@ const InventoryTab = () => {
                     <div style={{fontSize:13,fontWeight:800,marginTop:10,color: ok ? '#166534' : '#b45309'}}>
                       合計 {yen(sum)} ＝ 支払い {yen(pay)} {ok ? '✓' : '⚠️'}
                     </div>
-                    {pr.note && <div style={{fontSize:12,color:'#64748b',marginTop:6,wordBreak:'break-all'}}>{pr.note}</div>}
+                    {pr.note && <ProposalNote text={pr.note} />}   {/* 2026-12-04 長いメモは2行まで */}
                     {prob && <div style={{fontSize:12,color:'#b45309',fontWeight:700,marginTop:6}}>⚠️ {prob}</div>}
                     <div style={{display:'flex',gap:8,marginTop:10}}>
                       <button style={btn('#16a34a','white',!!prob || proposalBusy)} disabled={!!prob || proposalBusy} onClick={() => {
@@ -9670,7 +9683,7 @@ const InventoryTab = () => {
                       </div>
                       <div style={{fontWeight:800,fontSize:16,color:'#111',flexShrink:0}}>{yen(sl.price)}</div>
                     </div>
-                    {pr.note && <div style={{fontSize:12,color:'#64748b',marginTop:6,wordBreak:'break-all'}}>{pr.note}</div>}
+                    {pr.note && <ProposalNote text={pr.note} />}   {/* 2026-12-04 長いメモは2行まで */}
                     {saleGone && <div style={{fontSize:12,color:'#b45309',fontWeight:700,marginTop:6}}>⚠️ この売上はすでに紐付け済み（または削除済み）です。「どれでもない」で片付けてください</div>}
                     {pr.purchaseSuggestion && !saleGone && (() => {
                       // ★ Claudeがメールで見つけた「未登録の仕入れ」を候補と同じ見た目で出す（押すと入力済みの登録画面。保存はユーザー）
@@ -10361,6 +10374,7 @@ const InventoryTab = () => {
                   <React.Fragment key={item.id}>
                   <div className="card"
                     style={{padding: compact ? '10px 12px' : '12px 14px',display:'flex',alignItems:'center',gap: compact ? 12 : 12,cursor:'pointer',borderRadius:12,boxShadow:'none',
+                      flexWrap: filter === 'dupCheck' ? 'wrap' : undefined,   /* 2026-12-04 重複候補：説明文を下の段に回すため */
                       background: isChecked ? '#fef2f2'
                                 : isSold ? '#f8f8f8'
                                 : alert?.level==='danger' ? '#fff8f8' : 'white',
@@ -10399,9 +10413,6 @@ const InventoryTab = () => {
                       <div style={{fontWeight:700,fontSize:13,lineHeight:1.3,color: isSold ? '#555' : '#111',
                         display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{item.productName || <span style={{color:'#9ca3af',fontWeight:600}}>{titleOrBlank(item)}</span>}</div>
                       <SplitOriginLine it={item} />
-                      {filter === 'dupCheck' && item.dupCheck?.reason && (
-                        <div style={{fontSize:11,color:'#9ca3af',lineHeight:1.3}}>{item.dupCheck.reason}</div>
-                      )}
                       {filter === 'dupCheck' && !bulkMode && (
                         <button onClick={(e) => { e.stopPropagation(); deleteDupItem(item); }}
                           style={{padding:'5px 10px',borderRadius:99,border:'1px solid #fca5a5',background:'white',color:'#b91c1c',
@@ -10484,13 +10495,13 @@ const InventoryTab = () => {
                       ) : (
                         <>
                         <div style={{fontSize:10.5,color:IOS_LABEL2,textAlign:'right',paddingRight:6,lineHeight:'13px'}}>仕入れ値</div>
-                        <input type="number" inputMode="numeric" placeholder="未入力"
+                        <input type="text" inputMode="numeric" placeholder="未入力"   /* 2026-12-04 仕入れ値は「¥25,810」の形で表示（入力中は数字だけ） */
                           value={isInline ? inlineDraft.price
                             : (() => { const p = isSold ? soldPP : (item.purchasePrice||0);
-                                       return p > 0 ? String(p) : ''; })()}
+                                       return p > 0 ? '¥' + formatMoney(p) : ''; })()}
                           onClick={e => e.stopPropagation()}
                           onFocus={e => { e.stopPropagation(); if (!isInline) openInlineEdit(item); }}
-                          onChange={e => setInlineDraft(d => ({...d, price: e.target.value}))}
+                          onChange={e => setInlineDraft(d => ({...d, price: e.target.value.replace(/[^0-9]/g, '')}))}
                           style={{width:'100%',boxSizing:'border-box',textAlign:'right',fontSize:16,fontWeight:600,color:'#000',
                             padding:'2px 6px',height:30,borderRadius:8,background: isInline ? IOS_FILL : 'transparent',outline:'none',
                             border: '1px solid transparent'}}/>
@@ -10537,9 +10548,6 @@ const InventoryTab = () => {
                       <div style={{fontSize:11,color: isSold ? '#9ca3af' : '#bbb',fontWeight:700,letterSpacing:'0.04em',textTransform:'uppercase',marginBottom:2}}>{item.brand}{item.purchaseDate ? `｜${item.purchaseDate.replace(/-/g, '/')}` : ''}</div>
                       <div style={{fontWeight:700,fontSize:14,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color: isSold ? '#555' : '#111',marginBottom:4}}>{item.productName || <span style={{color:'#9ca3af',fontWeight:600}}>{titleOrBlank(item)}</span>}</div>
                       <SplitOriginLine it={item} style={{marginTop:-2,marginBottom:4}} />
-                      {filter === 'dupCheck' && item.dupCheck?.reason && (
-                        <div style={{fontSize:11,color:'#9ca3af',marginBottom:4,lineHeight:1.4}}>{item.dupCheck.reason}</div>
-                      )}
                       {filter === 'dupCheck' && !bulkMode && (
                         <button onClick={(e) => { e.stopPropagation(); deleteDupItem(item); }}
                           style={{padding:'5px 10px',borderRadius:99,border:'1px solid #fca5a5',background:'white',color:'#b91c1c',
@@ -10627,13 +10635,13 @@ const InventoryTab = () => {
                       ) : (
                         /* タップ1回でそのままキーボードが開く。金額未確定のものは
                            0ではなく空欄で出して、消す手間をなくす */
-                        <input type="number" inputMode="numeric" placeholder="未入力"
+                        <input type="text" inputMode="numeric" placeholder="未入力"   /* 2026-12-04 仕入れ値は「¥25,810」の形で表示（入力中は数字だけ） */
                           value={isInline ? inlineDraft.price
                             : (() => { const p = isSold ? soldPP : (item.purchasePrice||0);
-                                       return p > 0 ? String(p) : ''; })()}
+                                       return p > 0 ? '¥' + formatMoney(p) : ''; })()}
                           onClick={e => e.stopPropagation()}
                           onFocus={e => { e.stopPropagation(); if (!isInline) openInlineEdit(item); }}
-                          onChange={e => setInlineDraft(d => ({...d, price: e.target.value}))}
+                          onChange={e => setInlineDraft(d => ({...d, price: e.target.value.replace(/[^0-9]/g, '')}))}
                           style={{width:96,textAlign:'right',fontSize:13,fontWeight:700,color:'#555',
                             padding:'5px 7px',borderRadius:8,background:'#fff',
                             border: isInline ? '1.5px solid #b45309' : '1px solid #e5e7eb'}}/>
@@ -10679,6 +10687,10 @@ const InventoryTab = () => {
                       ) : !bulkMode && <div style={{fontSize:10,color:'#ccc',marginTop:1}}>→</div>}
                     </div>
                     </>)}
+                    {/* 2026-12-04 重複の疑いの説明文は、行の下にカード幅いっぱいで出す（細い列で1行9文字ほどで折れていた） */}
+                    {filter === 'dupCheck' && item.dupCheck?.reason && (
+                      <div style={{flex:'0 0 100%',width:'100%',boxSizing:'border-box',fontSize:11,color:'#9ca3af',lineHeight:1.4,marginTop:2}}>{item.dupCheck.reason}</div>
+                    )}
                   </div>
                   {isInline && (() => {
                     const ip = Math.max(0, Number(inlineDraft.price) || 0);
@@ -11685,53 +11697,17 @@ const InventoryTab = () => {
 
             {/* アクションボタン */}
             <div style={{display:'flex',flexDirection:'column',gap:8,marginTop:12}}>
-              {/* 編集ボタン */}
-              <button className="btn-secondary" style={{width:'100%'}}
-                onClick={() => openEditFromDetail(selected)}>
-                ✏️ 編集
-              </button>
-
-              {selected.status !== 'sold' && (
-                <button className="btn-primary" style={{width:'100%'}}
-                  onClick={() => markAsSold(selected)}>
-                  🎉 売れた！（売上記録へ →）
-                </button>
-              )}
-              {selected.status === 'sold' && (
-                <button style={{width:'100%',padding:'12px',borderRadius:12,border:'1.5px solid #E84040',
-                  background:'white',color:'#E84040',fontSize:14,fontWeight:700,cursor:'pointer'}}
-                  onClick={() => recordSaleFromDetail(selected)}>
-                  💰 この商品の売上を記録する →
-                </button>
-              )}
-              {selected.status === 'unlisted' && (
-                <button className="btn-secondary" style={{width:'100%'}}
-                  onClick={() => markAsListed(selected)}>
-                  📱 出品中にする
-                </button>
-              )}
-              {selected.status === 'listed' && (
-                <button className="btn-secondary" style={{width:'100%'}}
-                  onClick={() => markAsUnlisted(selected)}>
-                  📦 未出品に戻す
-                </button>
-              )}
+              {/* 2026-12-04 編集・売れた・出品中/未出品・分割登録は上の組（写真の横）に統一したので、下の同じボタンは削除 */}
               {selected.status === 'sold' && (
                 <button className="btn-secondary" style={{width:'100%'}}
                   onClick={() => undoSoldFromDetail(selected)}>
                   ↩️ 売却済みを取り消す
                 </button>
               )}
-              {/* 分割登録ボタン（未出品・出品中のみ） */}
-              {selected.status !== 'sold' && (
-                <button onClick={() => startSplitFromDetail(selected)}
-                  style={{width:'100%',padding:12,borderRadius:12,border:'1.5px solid #64748b',background:'#f8fafc',color:'#334155',fontWeight:700,cursor:'pointer',fontSize:14,minHeight:44,WebkitTapHighlightColor:'transparent'}}>
-                  ✂️ 分割登録
-                </button>
-              )}
+              {/* 2026-12-04 削除は誤タップを避けるため、ほかのボタンから離して小さい文字だけにした（確認の流れは deleteItem のまま） */}
               <button onClick={() => deleteItem(selected)}
-                style={{width:'100%',padding:12,borderRadius:12,border:'1px solid #fecaca',background:'#fef2f2',color:'#dc2626',fontWeight:600,cursor:'pointer',minHeight:44}}>
-                🗑️ 削除
+                style={{alignSelf:'center',marginTop:28,width:'auto',padding:'8px 14px',border:'none',background:'none',color:'#dc2626',fontWeight:600,fontSize:12,cursor:'pointer',minHeight:32,WebkitTapHighlightColor:'transparent'}}>
+                削除
               </button>
             </div>
           </div>
@@ -12814,7 +12790,7 @@ const BundleSaleCard = ({ pr, data, yen, cs, btn, busy, isHeldTab, toast, onAppr
         </div>
         <div style={{fontWeight:800,fontSize:16,color:'#111',flexShrink:0}}>{yen(sl.price)}</div>
       </div>
-      {pr.note && <div style={{fontSize:12,color:'#64748b',marginTop:6,wordBreak:'break-all'}}>{pr.note}</div>}
+      {pr.note && <ProposalNote text={pr.note} />}   {/* 2026-12-04 長いメモは2行まで */}
       {saleGone && <div style={{fontSize:12,color:'#b45309',fontWeight:700,marginTop:6}}>⚠️ この売上はすでに紐付け済み（または削除済み）です。「どれでもない」で片付けてください</div>}
       {!saleGone && curSale && price !== Math.round(Number(sl.price) || 0) && <div style={{fontSize:12,color:'#b45309',fontWeight:700,marginTop:6}}>⚠️ 売上の金額が提案と違います（売上 {yen(price)}）。売上の金額で割り振ります</div>}
       {!saleGone && comps.map((c, ri) => {
@@ -13046,6 +13022,53 @@ const ShippingEditModal = ({ sale, data, setData, toast, onClose }) => {
   );
 };
 
+// 2026-12-04 確認待ちカードの灰色メモ：長い時は2行までにして「続きを読む／たたむ」（文字数で判定。目安60字超）
+const ProposalNote = ({ text }) => {
+  const [open, setOpen] = React.useState(false);
+  const str = String(text || '');
+  const long = str.length > 60;
+  return (
+    <div style={{marginTop:6}}>
+      <div style={{fontSize:12,color:'#64748b',wordBreak:'break-all',
+        ...(long && !open ? {display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'} : {})}}>{str}</div>
+      {long && (
+        <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(v => !v); }}
+          style={{background:'none',border:'none',padding:'4px 0',color:'#0369a1',fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>
+          {open ? 'たたむ' : '続きを読む'}
+        </button>
+      )}
+    </div>
+  );
+};
+
+// 2026-12-04 紐付け画面の写真拡大：黒い幕に1枚出し、どこを押しても閉じる（url か 在庫の写真 photo のどちらか）
+const LinkPhotoZoom = ({ url, photo, onClose }) => {
+  const [src, setSrc] = React.useState(url || null);
+  React.useEffect(() => {
+    if (url) { setSrc(url); return; }
+    if (!photo) return;
+    let objectUrl = null, dead = false;
+    (async () => {
+      try {
+        const blob = photo.id ? await getPhoto(photo.id) : null;
+        if (dead) return;
+        if (blob) { objectUrl = blobToURL(blob); setSrc(objectUrl); return; }
+        if (photo.medDataUrl) { setSrc(photo.medDataUrl); return; }
+        if (photo.thumbDataUrl) { setSrc(photo.thumbDataUrl); return; }
+        const tb = photo.thumbId ? await getPhoto(photo.thumbId) : null;
+        if (tb && !dead) { objectUrl = blobToURL(tb); setSrc(objectUrl); }
+      } catch (e) { if (photo.thumbDataUrl && !dead) setSrc(photo.thumbDataUrl); }
+    })();
+    return () => { dead = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [url, photo && photo.id, photo && photo.thumbId]);
+  return (
+    <div onClick={(e) => { e.stopPropagation(); onClose(); }} style={{position:'fixed',inset:0,zIndex:100000,background:'rgba(0,0,0,0.92)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+      {src ? <img src={src} alt="" style={{maxWidth:'100%',maxHeight:'100%',objectFit:'contain'}}/> : <div style={{color:'#fff',fontSize:13}}>写真を読み込めません</div>}
+      <div style={{position:'absolute',top:'calc(env(safe-area-inset-top, 0px) + 12px)',right:14,color:'white',fontSize:28,fontWeight:700}}>×</div>
+    </div>
+  );
+};
+
 const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
   const [limit, setLimit] = React.useState(MAIL_LINK_PAGE);
   const [queries, setQueries] = React.useState({});
@@ -13076,6 +13099,34 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
   const { setFullDataRaw, dataRef } = React.useContext(AppContext);
   const [linkBusy, setLinkBusy] = React.useState(false);
   const [pickSaleId, setPickSaleId] = React.useState(null);   // 「登録済みの仕入れから探す」を開いている売上のid
+  // 2026-12-04 紐付けの取り消し：紐付け直前の売上行・在庫行を控えて、約6秒「取り消す」の帯を出す
+  const [undoInfo, setUndoInfo] = React.useState(null);   // { saleBefore, itemBefore, label }
+  const undoTimerRef = React.useRef(null);
+  const [zoomPhoto, setZoomPhoto] = React.useState(null);   // { url } or { photo }
+  const dataLatestRef = React.useRef(data);
+  dataLatestRef.current = data;
+  React.useEffect(() => () => { if (undoTimerRef.current) clearTimeout(undoTimerRef.current); }, []);
+  const showUndo = (info) => {
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndoInfo(info);
+    undoTimerRef.current = setTimeout(() => setUndoInfo(null), 6000);
+  };
+  const doUndo = () => {
+    const info = undoInfo;
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndoInfo(null);
+    if (!info) return;
+    const cur = dataLatestRef.current;
+    const curSale = (cur.sales || []).find(x => x.id === info.saleBefore.id);
+    if (!curSale || curSale.inventoryId !== info.itemBefore.id) { toast('すでに状態が変わっているので取り消せません'); return; }
+    const nowIso = new Date().toISOString();
+    setData({
+      ...cur,
+      sales: cur.sales.map(x => x.id === info.saleBefore.id ? { ...info.saleBefore, updatedAt: nowIso } : x),
+      inventory: cur.inventory.map(i => i.id === info.itemBefore.id ? { ...info.itemBefore, updatedAt: nowIso } : i),
+    });
+    toast('紐付けを取り消しました');
+  };
   // 紐付ける瞬間にクラウドの最新を確認（古い画面のまま付け替えない）。関連する確認待ち提案があればそれも見る
   const doLink = async (sale, item, carve) => {
     if (linkBusy) return;
@@ -13092,7 +13143,10 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
         return;
       }
       if (!(await guardLinkWithCloud({ setFullDataRaw, dataRef, toast }, pr || null, sale.id, item.id))) return;
-      linkSaleToItem({ data, setData, toast, onEditShipping }, sale, item);
+      const saleBefore = (data.sales || []).find(x => x.id === sale.id);
+      const itemBefore = (data.inventory || []).find(i => i.id === item.id);
+      const okLink = linkSaleToItem({ data, setData, toast, onEditShipping }, sale, item);
+      if (okLink && saleBefore && itemBefore) showUndo({ saleBefore, itemBefore });   // 2026-12-04 取り消し用（まとめ切り出し・付け替えは対象外）
     } finally { setLinkBusy(false); }
   };
 
@@ -13123,7 +13177,10 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
   const renderItemRow = (sale, it, note, key) => (
     <div key={key} onClick={() => doLink(sale, it)}
       style={{display:'flex',gap:10,alignItems:'center',padding:'8px 8px',marginTop:6,borderRadius:10,background:'#f8fafc',border:'1px solid #e2e8f0',cursor:'pointer',touchAction:'manipulation'}}>
-      <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={46} fallback="📦" />
+      {/* 2026-12-04 写真を押すと拡大（紐付けは走らせない） */}
+      <div onClick={(e) => { e.stopPropagation(); if (it.photos?.[0]) setZoomPhoto({ photo: it.photos[0] }); }} style={{flexShrink:0,cursor: it.photos?.[0] ? 'zoom-in' : 'default'}}>
+        <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={46} fallback="📦" />
+      </div>
       <div style={{flex:1,minWidth:0}}>
         <div style={{fontSize:12,fontWeight:700,color:'#111',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
           {it.brand && <span style={{color:'#9ca3af',marginRight:4}}>{it.brand}</span>}{it.productName || '商品'}
@@ -13185,6 +13242,18 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
                   )}
                 </div>
                 <div style={{fontSize:13,fontWeight:700,color:'#111',lineHeight:1.4,display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{s.mailTitle || s.productName || '（タイトルなし）'}</div>
+                {/* 2026-12-04 売れた商品の写真（無ければ出さない）。押すと拡大 */}
+                {(() => {
+                  const purl = soldListingPhotoUrl(s) || (s.photos && s.photos[0] && (s.photos[0].url || s.photos[0].thumbDataUrl)) || '';
+                  if (!purl) return null;
+                  return (
+                    <div onClick={() => setZoomPhoto({ url: purl })} style={{display:'inline-block',marginTop:8,cursor:'zoom-in'}}>
+                      <img src={purl} alt="売れた商品" loading="lazy" onError={e => { e.currentTarget.parentNode.style.display = 'none'; }}
+                        style={{width:110,height:110,objectFit:'cover',borderRadius:10,border:'2px solid #2563eb',background:'#f1f5f9',display:'block'}}/>
+                      <div style={{fontSize:10,color:'#2563eb',fontWeight:700,marginTop:2}}>売れた商品の写真</div>
+                    </div>
+                  );
+                })()}
               </div>
               <div style={{fontWeight:800,fontSize:16,color:'#111',flexShrink:0}}>¥{formatMoney(s.salePrice)}</div>
             </div>
@@ -13234,6 +13303,15 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
               <button type="button" onClick={() => backToPending(s)} style={{fontSize:11,fontWeight:700,padding:'6px 10px',borderRadius:99,border:'1px solid #cbd5e1',background:'#fff'}}>紐付け待ちに戻す</button>
             </div>
           ))}
+        </div>
+      )}
+      {zoomPhoto && <LinkPhotoZoom url={zoomPhoto.url} photo={zoomPhoto.photo} onClose={() => setZoomPhoto(null)} />}
+      {undoInfo && (
+        <div style={{position:'fixed',left:0,right:0,bottom:'calc(72px + env(safe-area-inset-bottom))',zIndex:950,display:'flex',justifyContent:'center',padding:'0 12px',pointerEvents:'none'}}>
+          <div style={{pointerEvents:'auto',display:'flex',alignItems:'center',gap:14,background:'#1f2937',color:'#fff',borderRadius:12,padding:'10px 14px',boxShadow:'0 4px 16px rgba(0,0,0,0.3)',fontSize:13,fontWeight:700}}>
+            <span>紐付けました</span>
+            <button type="button" onClick={doUndo} style={{background:'none',border:'none',color:'#93c5fd',fontWeight:800,fontSize:14,padding:'4px 6px',cursor:'pointer',touchAction:'manipulation'}}>取り消す</button>
+          </div>
         </div>
       )}
     </div>
@@ -14299,16 +14377,17 @@ const SalesTab = () => {
               const mProfitRate = (mData.revenue - mData.urevenue) > 0 ? Math.round(mData.profit / (mData.revenue - mData.urevenue) * 100) : 0;
               const platformEntries = Object.entries(mData.platforms).sort((a,b) => b[1]-a[1]);
               const isGood = mData.profit >= 0;
+              const noProfit = mData.pcount === 0 && mData.ucount > 0;   // 2026-12-04 全部未紐付け＝利益は未計算（¥0と出さない）
               return (
                 <div key={m} className="card" style={{marginBottom:10,overflow:'hidden',cursor:'pointer'}}
                   onClick={() => setMonthDetail(m)}>
                   {/* ヘッダー帯 */}
-                  <div style={{background: isGood ? 'linear-gradient(135deg,#16a34a,#22c55e)' : 'linear-gradient(135deg,#dc2626,#ef4444)',
+                  <div style={{background: noProfit ? 'linear-gradient(135deg,#6b7280,#9ca3af)' : isGood ? 'linear-gradient(135deg,#16a34a,#22c55e)' : 'linear-gradient(135deg,#dc2626,#ef4444)',
                     padding:'12px 16px',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
                     <div style={{fontWeight:800,fontSize:15,color:'white',letterSpacing:'-0.02em'}}>{m.replace('-','年')}月</div>
                     <div style={{display:'flex',alignItems:'center',gap:8}}>
                       <div style={{color:'rgba(255,255,255,0.9)',fontSize:13,fontWeight:700}}>
-                        利益率 {mProfitRate}% · {mData.count}件
+                        利益率 {noProfit ? '−' : mProfitRate + '%'} · {mData.count}件
                       </div>
                       <span style={{color:'rgba(255,255,255,0.7)',fontSize:16}}>›</span>
                     </div>
@@ -14321,7 +14400,14 @@ const SalesTab = () => {
                       </div>
                       <div>
                         <div style={{fontSize:10,color:'#aaa',fontWeight:700,letterSpacing:'0.04em',textTransform:'uppercase',marginBottom:3}}>純利益</div>
-                        <div style={{fontWeight:800,fontSize:17,color: isGood ? '#16a34a' : '#dc2626',letterSpacing:'-0.02em'}}>¥{formatMoney(mData.profit)}</div>
+                        {noProfit ? (
+                          <div style={{fontWeight:800,fontSize:17,color:'#9ca3af',letterSpacing:'-0.02em'}}>未計算</div>
+                        ) : (
+                          <div style={{fontWeight:800,fontSize:17,color: isGood ? '#16a34a' : '#dc2626',letterSpacing:'-0.02em'}}>¥{formatMoney(mData.profit)}</div>
+                        )}
+                        {!noProfit && mData.ucount > 0 && mData.pcount > 0 && (
+                          <div style={{fontSize:10,color:'#9ca3af',marginTop:2}}>紐付け済み{mData.pcount}件ぶん</div>
+                        )}
                       </div>
                       <div>
                         <div style={{fontSize:10,color:'#aaa',fontWeight:700,letterSpacing:'0.04em',textTransform:'uppercase',marginBottom:3}}>平均/個</div>
@@ -17536,6 +17622,7 @@ const parseCSVText = (text) => {
 const SellerBookImporter = ({ data, setData, toast, currentUser }) => {
   const [parsed, setParsed]     = React.useState(null);   // { headers, rows, colMap, mapping, unmapped, fileName }
   const [importing, setImporting] = React.useState(false);
+  const [sbOpen, setSbOpen] = React.useState(false);   // 2026-12-04 ふだんはたたむ（保存しない）
   const fileRef = React.useRef();
 
   const cleanNum = v => {
@@ -17652,8 +17739,14 @@ const SellerBookImporter = ({ data, setData, toast, currentUser }) => {
 
   return (
     <div>
-      {/* ── ファイル選択カード ── */}
-      <div className="card" style={{padding:16,marginBottom:12}}>
+      {/* ── ファイル選択カード（2026-12-04 めったに使わないので、ふだんは1行にたたむ。読み込み途中の表示は parsed があれば開いたまま） ── */}
+      {!sbOpen && !parsed && (
+        <button type="button" onClick={() => setSbOpen(true)}
+          style={{width:'100%',textAlign:'left',padding:'12px 14px',marginBottom:12,borderRadius:12,border:'1px solid #e5e7eb',background:'#fff',color:'#6b7280',fontSize:13,fontWeight:600,cursor:'pointer',touchAction:'manipulation',display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}>
+          <span>📥 他のアプリから取り込む（めったに使いません）</span><span style={{flexShrink:0}}>▸</span>
+        </button>
+      )}
+      {(sbOpen || parsed) && <div className="card" style={{padding:16,marginBottom:12}}>
         <div style={{fontWeight:700,fontSize:15,marginBottom:4}}>📥 Seller Book データインポート</div>
         <div style={{fontSize:12,color:'#666',marginBottom:12,lineHeight:1.7}}>
           Seller Book の「CSV出力」から書き出したファイルを読み込みます。<br/>
@@ -17667,7 +17760,7 @@ const SellerBookImporter = ({ data, setData, toast, currentUser }) => {
           Seller Book → メニュー → CSV出力 → 全ステータス → CSV作成<br/>
           対応形式: UTF-8 / Shift-JIS (自動判定)
         </div>
-      </div>
+      </div>}
 
       {/* ── マッピング確認画面 ── */}
       {parsed && (
