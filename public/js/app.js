@@ -12544,8 +12544,9 @@ const LotCarveForm = ({ sale, lot, busy, defaultName, onSubmit, onCancel }) => {
 const InventoryLinkPicker = ({ data, sale, info = {}, busy = false, pickOnly = false, onPick, onSwap, onClose }) => {
   const saleBrand = String(info.brand || '').trim();
   const saleDate = String((sale && sale.saleDate) || '').slice(0, 10);
-  const [q, setQ] = React.useState(saleBrand);
-  const [dq, setDq] = React.useState(saleBrand);   // 入力が止まって200ms後の検索語（1,500件でも軽く）
+  // 検索らんは空で始める（ブランドは下の「同じブランド」で絞っているので、同じ言葉を入れておく必要がない。空の方が名前を打ちやすい。2026-12-04）
+  const [q, setQ] = React.useState('');
+  const [dq, setDq] = React.useState('');   // 入力が止まって200ms後の検索語（1,500件でも軽く）
   const [fBrand, setFBrand] = React.useState(!!saleBrand);
   const [fOpen, setFOpen] = React.useState(true);
   const [fDate, setFDate] = React.useState(!!saleDate);
@@ -12590,13 +12591,20 @@ const InventoryLinkPicker = ({ data, sale, info = {}, busy = false, pickOnly = f
       <div className="modal-content slide-up" onClick={e => e.stopPropagation()}
         style={{maxWidth:480,margin:'0 auto',maxHeight:'85dvh',overflowY:'auto',WebkitOverflowScrolling:'touch',overscrollBehavior:'contain',touchAction:'pan-y'}}>
         <div className="modal-handle"/>
-        <div style={{position:'sticky',top:-1,zIndex:2,background:'#fff',display:'flex',alignItems:'center',gap:8,padding:'4px 0 8px',marginBottom:2}}>
-          <div style={{flex:1,fontWeight:800,fontSize:17}}>🔎 登録済みの仕入れから探す</div>
-          {/* 一覧が長いと下の「閉じる」まで行けないので、上にも常に見える閉じるボタン */}
-          <button type="button" onClick={onClose} aria-label="閉じる" style={{flexShrink:0,width:40,height:40,borderRadius:99,border:'none',background:'#f1f5f9',color:'#334155',fontSize:20,fontWeight:800,cursor:'pointer',touchAction:'manipulation'}}>×</button>
+        {/* ★ 名前の検索らんは見出しと一緒に上に固定（2026-12-04 ユーザー「売上の紐付けに名前検索があると楽」。前は一覧を下へ送ると検索らんが隠れていた） */}
+        <div style={{position:'sticky',top:-1,zIndex:2,background:'#fff',padding:'4px 0 8px',marginBottom:2}}>
+          <div style={{display:'flex',alignItems:'center',gap:8}}>
+            <div style={{flex:1,fontWeight:800,fontSize:17}}>🔎 登録済みの仕入れから探す</div>
+            {/* 一覧が長いと下の「閉じる」まで行けないので、上にも常に見える閉じるボタン */}
+            <button type="button" onClick={onClose} aria-label="閉じる" style={{flexShrink:0,width:40,height:40,borderRadius:99,border:'none',background:'#f1f5f9',color:'#334155',fontSize:20,fontWeight:800,cursor:'pointer',touchAction:'manipulation'}}>×</button>
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:6,marginTop:6}}>
+            <input type="search" className="input-field" placeholder="名前で探す（例：ミンク 77cm）" value={q}
+              onChange={e => { setQ(e.target.value); setPicked(null); }} style={{flex:1,minWidth:0,fontSize:16,border:'1.5px solid #2563eb'}} />
+            {q && <button type="button" onClick={() => { setQ(''); setPicked(null); }} aria-label="検索の文字を消す"
+              style={{flexShrink:0,minHeight:40,padding:'0 12px',borderRadius:10,border:'1px solid #cbd5e1',background:'#fff',color:'#475569',fontWeight:700,fontSize:13,cursor:'pointer',touchAction:'manipulation'}}>消す</button>}
+          </div>
         </div>
-        <input type="search" className="input-field" placeholder="商品名・ブランド・管理番号・仕入れ先（空白で絞り込み）" value={q}
-          onChange={e => { setQ(e.target.value); setPicked(null); }} style={{width:'100%',fontSize:16}} />
         <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
           {chip(fBrand, '同じブランド', setFBrand, !saleBrand)}
           {chip(fOpen, '未出品・出品中のみ', setFOpen)}
