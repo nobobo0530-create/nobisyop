@@ -859,6 +859,52 @@ const fetchItemsWithPhotos = async (itemIds) => {
   return out;
 };
 
+// ★ 開いたままでも、クラウドに新しく入った写真を端末に取り込む（2026-12-04）
+//   前は起動した時しか取り込まなかったので、Mac側で写真を入れても、アプリを閉じて開き直すまで箱の絵のままだった。
+//   重くしない決まり：クラウドが「中身あり」と言っている写真だけ／同じ商品は1回の起動で1度だけ／1回に40点（通信2回）まで。
+const _photoPullTried = new Set();
+let _photoPullRunning = false;
+const notifyPhotosRestored = () => { try { window.dispatchEvent(new Event('nobushop-photos-restored')); } catch(_) {} };
+const pullNewCloudPhotos = async (inventory) => {
+  if (_photoPullRunning) return 0;
+  if (typeof _cloudEnabled !== 'undefined' && !_cloudEnabled) return 0;
+  _photoPullRunning = true;
+  let restored = 0;
+  try {
+    const have = new Set(await getAllPhotoIds());
+    const want = (p) => {
+      if (!p || !p.id || have.has(p.id) || (p.thumbId && have.has(p.thumbId))) return false;
+      const f = _cloudPhotoFlags.get(p.id);
+      return !!(f && (f.hasMed || f.hasThumb));
+    };
+    const ids = (inventory || []).filter(it => !_photoPullTried.has(it.id) && (it.photos || []).some(want)).map(it => it.id).slice(0, 40);
+    if (!ids.length) return 0;
+    ids.forEach(id => _photoPullTried.add(id));
+    const fetched = await fetchItemsWithPhotos(ids);
+    for (const it of fetched) {
+      for (const ph of (it.photos || [])) {
+        if (!want(ph)) continue;
+        const dataUrl = ph.medDataUrl || ph.thumbDataUrl;
+        if (!dataUrl) continue;
+        try {
+          const blob = await (await fetch(dataUrl)).blob();
+          if (ph.medDataUrl) {
+            await savePhoto(ph.id, blob);
+            if (ph.thumbId) await savePhoto(ph.thumbId, await compressImage(new File([blob], 'img.jpg', { type: blob.type || 'image/jpeg' }), 300, 0.6));
+          } else if (ph.thumbId) {
+            await savePhoto(ph.thumbId, blob);
+          }
+          restored++;
+        } catch(e) { console.warn('[PhotoPull] 取り込み失敗:', ph.id, e?.message || e); }
+      }
+    }
+    if (restored > 0) { console.log(`[PhotoPull] ${restored}枚の写真を取り込みました`); notifyPhotosRestored(); }
+  } catch(e) {
+    console.warn('[PhotoPull] error:', e?.message || e);
+  } finally { _photoPullRunning = false; }
+  return restored;
+};
+
 // ★ 通信が途中で止まったときに「同期中」のまま固まらないよう、一定時間で打ち切ってリトライに回す（2026-10-30）
 const fetchWithTimeout = (url, opts = {}, ms = 45000) => {
   const ctl = new AbortController();
@@ -6610,6 +6656,16 @@ const LoadMoreRows = ({ remaining, onMore }) => {
 
 const ItemThumbnail = ({ thumbId, thumbDataUrl, size = 70, fallback = '📦' }) => {
   const [url, setUrl] = React.useState(thumbDataUrl || null);
+  // 写真の取り込みが終わった合図で、まだ写真が出ていない物だけ読み直す（2026-12-04）
+  const [retry, setRetry] = React.useState(0);
+  const hasUrlRef = React.useRef(false);
+  hasUrlRef.current = !!url;
+  React.useEffect(() => {
+    if (thumbDataUrl || !thumbId) return;
+    const on = () => { if (!hasUrlRef.current) setRetry(n => n + 1); };
+    window.addEventListener('nobushop-photos-restored', on);
+    return () => window.removeEventListener('nobushop-photos-restored', on);
+  }, [thumbId, thumbDataUrl]);
   React.useEffect(() => {
     // base64が既にあればIndexedDBにアクセスしない
     if (thumbDataUrl) { setUrl(thumbDataUrl); return; }
@@ -6627,7 +6683,7 @@ const ItemThumbnail = ({ thumbId, thumbDataUrl, size = 70, fallback = '📦' }) 
     return () => {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [thumbId, thumbDataUrl]);
+  }, [thumbId, thumbDataUrl, retry]);
 
   if (url) {
     return <img src={url} alt="" style={{width:size,height:size,borderRadius:10,objectFit:'cover',flexShrink:0}}/>;
@@ -21944,6 +22000,8 @@ const CloudAutoSync = () => {
           });
           toast('☁️ 最新データを取得しました');
         }
+        // クラウドに新しく入った写真を取り込む（中身ありの物だけ・1回40点まで。待たずに裏で進める）
+        pullNewCloudPhotos(merged.inventory).catch(() => {});
       } catch(e) {
         console.warn('[CloudAutoSync] visibilitychange 再取得失敗:', e.message);
       } finally {
@@ -22401,6 +22459,7 @@ const App = () => {
         }
         if (restoredCount > 0) {
           console.log(`[PhotoRestore] ${restoredCount}枚の写真をIndexedDBに復元しました`);
+          notifyPhotosRestored();
         }
       } catch(e) {
         console.warn('[PhotoRestore] error:', e);
