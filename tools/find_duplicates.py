@@ -58,9 +58,7 @@ def pairs(inv):
                 if aa != ab: continue          # 別々の落札は別商品
             # 管理番号はまとめ買いの伝票番号として共有されていることがあるので、同ブランドのときだけ
             if a.get('mgmtNo') and a.get('mgmtNo') == b.get('mgmtNo') and not same_bundle:
-                ph = ('中身未入力' in (a.get('productName') or '')) != ('中身未入力' in (b.get('productName') or ''))
-                if ph and a.get('purchaseDate') == b.get('purchaseDate') and (a.get('purchasePrice') or 0) == (b.get('purchasePrice') or 0) and (a.get('purchasePrice') or 0) > 0:
-                    out.append((a, b, '管理番号・仕入日・仕入値が同じで、片方が中身未入力')); continue
+                # 中身未入力の店舗仕入れは、分けるたびに残りの金額に書き換わる。金額が同じ登録があっても重複と決めない（2026-12-04）
                 if bkey(a.get('brand')) == bkey(b.get('brand')) and sim >= 0.9:
                     out.append((a, b, '管理番号が同じ・同ブランド・商品名ほぼ同じ')); continue
             da, db = day(a.get('purchaseDate')), day(b.get('purchaseDate'))
