@@ -2113,7 +2113,15 @@ const mgmtNoAfterChange = (before, after, divisor = 100, inventory = null, extra
   const soTot = Number(so && so.purchasePrice) || 0;
   const wasOriginAuto = !!so && soTot > 0 && [so.purchaseDate, before.purchaseDate].filter(Boolean)
     .some(pd => cur.base === generateMgmtNo(pd, '', soTot, divisor));
-  const wasAuto = wasOriginAuto || cur.base === generateMgmtNo(before.purchaseDate, before.listDate || '', tot(before), divisor)
+  // ★ 番号の「形」でも自動の番号と見分ける（2026-12-04 ユーザー「出品日入れても反映されない。前も言った」）
+  //   原因：今の仕入れ値から作り直した番号と同じかどうかだけで見ていた。送料の分け直しなどで仕入れ値だけが後から変わった物は、
+  //   番号の金額が古いまま（例 ¥5,410 なのに 260216-0000-54-94）なので「手で付けた番号」扱いになり、出品日を入れても 0000 のままだった。
+  //   先頭が仕入れ日で、2つ目が 0000 か今の出品日なら、金額が違っていても自動の番号として作り直す
+  const md4 = (d) => String(d || '').replace(/-/g, '').slice(4);
+  const shape = /^(\d{6})-(\d{4})-\d+-\d{2,}$/.exec(cur.base || '');
+  const wasShapeAuto = !!shape && shape[1] === String(before.purchaseDate || '').replace(/-/g, '').slice(2)
+    && (shape[2] === '0000' || shape[2] === md4(before.listDate));
+  const wasAuto = wasOriginAuto || wasShapeAuto || cur.base === generateMgmtNo(before.purchaseDate, before.listDate || '', tot(before), divisor)
     || cur.base === generateMgmtNo(before.purchaseDate, '', tot(before), divisor);
   if (!wasAuto) return before.mgmtNo;
   const next = generateMgmtNo(after.purchaseDate, after.listDate || '', tot(after), divisor);
@@ -8526,6 +8534,8 @@ const InventoryTab = () => {
       merged = { ...i, ...patch };
       // 出品日・仕入れ日・仕入れ値をここで直した時は、管理番号も作り直す（2026-11-19：出品日を入れても 0000 のままだった）
       if (['listDate', 'purchaseDate', 'purchasePrice'].some(k => k in patch)) merged.mgmtNo = mgmtNoAfterChange(i, merged, data.settings?.priceSplitDivisor || 100, data.inventory);
+      // もう出品していた物の番号が変わった時は、前の番号を残す（出品ページに前の番号が書いてあるかもしれない。検索で使う）
+      if (i.mgmtNo && merged.mgmtNo && merged.mgmtNo !== i.mgmtNo && !merged.mgmtNoPrev && (i.status === 'listed' || i.listDate)) merged.mgmtNoPrev = i.mgmtNo;
       return merged;
     });
     if (!merged) return;
@@ -9072,6 +9082,7 @@ const InventoryTab = () => {
       const n = { ...i, status: 'listed', soldAt: undefined, listDate: listDate || i.listDate || today() };
       n.mgmtNo = mgmtNoAfterChange(i, n, cur.settings?.priceSplitDivisor || 100, cur.inventory, usedNos);
       if (n.mgmtNo && n.mgmtNo !== i.mgmtNo) usedNos.add(n.mgmtNo);
+      if (i.mgmtNo && n.mgmtNo && n.mgmtNo !== i.mgmtNo && !n.mgmtNoPrev && i.listDate) n.mgmtNoPrev = i.mgmtNo;
       if (platform) n.platform = platform;
       return n;
     });
