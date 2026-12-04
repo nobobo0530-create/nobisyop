@@ -859,50 +859,118 @@ const fetchItemsWithPhotos = async (itemIds) => {
   return out;
 };
 
-// ★ 開いたままでも、クラウドに新しく入った写真を端末に取り込む（2026-12-04）
-//   前は起動した時しか取り込まなかったので、Mac側で写真を入れても、アプリを閉じて開き直すまで箱の絵のままだった。
-//   重くしない決まり：クラウドが「中身あり」と言っている写真だけ／同じ商品は1回の起動で1度だけ／1回に40点（通信2回）まで。
-const _photoPullTried = new Set();
-let _photoPullRunning = false;
+// ★ クラウドにある写真を端末に取り込む（2026-12-04）
+//   前は起動した時しか取り込まず、しかも1回でも通信に失敗すると1枚も入らなかった。
+//   Mac側で写真を入れても、iPhoneでは箱の絵のままになることがあった。
+//   今は「取りに行く商品の列」を1本だけ持ち、20点ずつ順番に取る（同時に2本は走らない）。
+//   ・起動した時：端末に無い写真を、新しい商品から順に
+//   ・画面に戻った時：新しく入った写真を40点まで
+//   ・画面に出ているのに写真が無い時：その商品を列の先頭に入れる
+//   重くしない決まり：クラウドが「中身あり」と言っている写真だけ／同じ商品は1回の起動で1度だけ／失敗したら止めて1分は取りに行かない。
+const _photoPullTried = new Set();   // この起動で列に入れた商品id
+const _photoQueue = [];              // これから取りに行く商品id（前から順）
+const _thumbOwner = new Map();       // thumbId → 商品id（クラウドに中身がある写真だけ）
+let _photoWorkerRunning = false;
+let _photoPullPausedUntil = 0;
 const notifyPhotosRestored = () => { try { window.dispatchEvent(new Event('nobushop-photos-restored')); } catch(_) {} };
-const pullNewCloudPhotos = async (inventory) => {
-  if (_photoPullRunning) return 0;
+const runPhotoQueue = async () => {
+  if (_photoWorkerRunning) return;
+  _photoWorkerRunning = true;
+  try {
+    while (_photoQueue.length) {
+      const ids = _photoQueue.splice(0, 20);
+      let fetched;
+      try {
+        if (Date.now() < _photoPullPausedUntil) throw new Error('一時停止中');
+        fetched = await fetchItemsWithPhotos(ids);
+      } catch(e) {
+        // 失敗したら止める（クラウドに追い打ちしない）。取れなかった分は、次に画面に出た時か次の起動でやり直す
+        console.warn('[PhotoPull] 取得を止めました:', e?.message || e);
+        ids.forEach(id => _photoPullTried.delete(id));
+        _photoQueue.forEach(id => _photoPullTried.delete(id));
+        _photoQueue.length = 0;
+        if (Date.now() >= _photoPullPausedUntil) _photoPullPausedUntil = Date.now() + 60000;
+        break;
+      }
+      let restored = 0;
+      try {
+        const have = new Set(await getAllPhotoIds());
+        for (const it of fetched) {
+          for (const ph of (it.photos || [])) {
+            if (!ph || !ph.id || have.has(ph.id) || (ph.thumbId && have.has(ph.thumbId))) continue;
+            const dataUrl = ph.medDataUrl || ph.thumbDataUrl;
+            if (!dataUrl) continue;
+            try {
+              const blob = await (await fetch(dataUrl)).blob();
+              if (ph.medDataUrl) {
+                await savePhoto(ph.id, blob);
+                if (ph.thumbId) await savePhoto(ph.thumbId, await compressImage(new File([blob], 'img.jpg', { type: blob.type || 'image/jpeg' }), 300, 0.6));
+              } else if (ph.thumbId) {
+                await savePhoto(ph.thumbId, blob);
+              } else continue;
+              restored++;
+            } catch(e) { console.warn('[PhotoPull] 取り込み失敗:', ph.id, e?.message || e); }
+          }
+        }
+      } catch(e) { console.warn('[PhotoPull] error:', e?.message || e); }
+      if (restored > 0) { console.log(`[PhotoPull] ${restored}枚の写真を取り込みました`); notifyPhotosRestored(); }
+    }
+  } finally { _photoWorkerRunning = false; }
+};
+// 商品を列に入れる。front=true は「今画面に出ている物」なので先頭へ（もう列にある物は前に動かす）
+const queuePhotoPull = (itemIds, front) => {
   if (typeof _cloudEnabled !== 'undefined' && !_cloudEnabled) return 0;
-  _photoPullRunning = true;
-  let restored = 0;
+  if (Date.now() < _photoPullPausedUntil) return 0;
+  const add = [];
+  for (const id of itemIds) {
+    if (!id || add.includes(id)) continue;
+    if (!_photoPullTried.has(id)) { add.push(id); continue; }
+    if (front) { const i = _photoQueue.indexOf(id); if (i >= 0) { _photoQueue.splice(i, 1); add.push(id); } }
+  }
+  if (!add.length) return 0;
+  add.forEach(id => _photoPullTried.add(id));
+  if (front) _photoQueue.unshift(...add); else _photoQueue.push(...add);
+  runPhotoQueue().catch(() => {});
+  return add.length;
+};
+// 端末に無くてクラウドに中身がある写真を持つ商品を、新しい順に limit 点まで列に入れる
+const pullNewCloudPhotos = async (inventory, limit = 40) => {
   try {
     const have = new Set(await getAllPhotoIds());
+    const flagsKnown = _cloudPhotoFlags.size > 0;
     const want = (p) => {
       if (!p || !p.id || have.has(p.id) || (p.thumbId && have.has(p.thumbId))) return false;
+      if (!flagsKnown) return true;   // クラウドの有無が分からない時は、前と同じく取りに行く
       const f = _cloudPhotoFlags.get(p.id);
       return !!(f && (f.hasMed || f.hasThumb));
     };
-    const ids = (inventory || []).filter(it => !_photoPullTried.has(it.id) && (it.photos || []).some(want)).map(it => it.id).slice(0, 40);
-    if (!ids.length) return 0;
-    ids.forEach(id => _photoPullTried.add(id));
-    const fetched = await fetchItemsWithPhotos(ids);
-    for (const it of fetched) {
-      for (const ph of (it.photos || [])) {
-        if (!want(ph)) continue;
-        const dataUrl = ph.medDataUrl || ph.thumbDataUrl;
-        if (!dataUrl) continue;
-        try {
-          const blob = await (await fetch(dataUrl)).blob();
-          if (ph.medDataUrl) {
-            await savePhoto(ph.id, blob);
-            if (ph.thumbId) await savePhoto(ph.thumbId, await compressImage(new File([blob], 'img.jpg', { type: blob.type || 'image/jpeg' }), 300, 0.6));
-          } else if (ph.thumbId) {
-            await savePhoto(ph.thumbId, blob);
-          }
-          restored++;
-        } catch(e) { console.warn('[PhotoPull] 取り込み失敗:', ph.id, e?.message || e); }
-      }
+    const ids = [];
+    const inv = inventory || [];
+    for (let i = inv.length - 1; i >= 0 && ids.length < limit; i--) {
+      const it = inv[i];
+      if (it && !_photoPullTried.has(it.id) && (it.photos || []).some(want)) ids.push(it.id);
     }
-    if (restored > 0) { console.log(`[PhotoPull] ${restored}枚の写真を取り込みました`); notifyPhotosRestored(); }
+    return queuePhotoPull(ids, false);
   } catch(e) {
     console.warn('[PhotoPull] error:', e?.message || e);
-  } finally { _photoPullRunning = false; }
-  return restored;
+    return 0;
+  }
+};
+// 一覧に出ているのに写真が端末に無い時に呼ぶ（少し待って、まとめて列の先頭へ）
+const _thumbPullWait = new Set();
+let _thumbPullTimer = null;
+const requestThumbPull = (thumbId) => {
+  const itemId = _thumbOwner.get(thumbId);
+  if (!itemId) return;
+  if (_photoPullTried.has(itemId) && !_photoQueue.includes(itemId)) return;   // もう取りに行った
+  _thumbPullWait.add(itemId);
+  if (_thumbPullTimer) return;
+  _thumbPullTimer = setTimeout(() => {
+    _thumbPullTimer = null;
+    const ids = [..._thumbPullWait];
+    _thumbPullWait.clear();
+    queuePhotoPull(ids, true);
+  }, 300);
 };
 
 // ★ 通信が途中で止まったときに「同期中」のまま固まらないよう、一定時間で打ち切ってリトライに回す（2026-10-30）
@@ -1011,6 +1079,7 @@ const fetchSupabaseData = async ({ light = true } = {}) => {
             if (!p) return p;
             if ('hasThumb' in p || 'hasMed' in p) {
               _cloudPhotoFlags.set(p.id, { hasThumb: !!p.hasThumb, hasMed: !!p.hasMed });
+              if (p.thumbId && (p.hasThumb || p.hasMed)) _thumbOwner.set(p.thumbId, it.id);
               const { hasThumb, hasMed, ...rest } = p;
               return rest;
             }
@@ -6677,6 +6746,9 @@ const ItemThumbnail = ({ thumbId, thumbDataUrl, size = 70, fallback = '📦' }) 
         if (blob) {
           objectUrl = blobToURL(blob);
           setUrl(objectUrl);
+        } else {
+          // 端末に無い → クラウドに中身があれば、この商品の写真を先に取りに行く
+          requestThumbPull(thumbId);
         }
       } catch(e) { /* ignore */ }
     })();
@@ -22407,22 +22479,8 @@ const App = () => {
         const missing = inventory.some(it => (it.photos || []).some(isMissing));
         if (!missing) return;
 
-        // 復元が必要な商品だけ、base64込みで取り直す
-        // （通常起動は light=1 なので手元のデータにbase64が無い）
-        let base64Map = new Map();
-        try {
-          // 写真が足りない商品だけを20件ずつ取得（全件base64の一括取得はしない）
-          const missingIds = inventory.filter(it => (it.photos || []).some(isMissing)).map(it => it.id);
-          const fetched = await fetchItemsWithPhotos(missingIds);
-          for (const it of fetched) {
-            for (const p of (it.photos || [])) {
-              if (p?.id && (p.medDataUrl || p.thumbDataUrl)) base64Map.set(p.id, p);
-            }
-          }
-        } catch(e) {
-          console.warn('[PhotoRestore] フルデータ取得失敗:', e?.message || e);
-        }
-
+        // ① 手元のデータに写真の中身が埋まっている物（古い形式）は、通信なしでその場で戻す
+        const base64Map = new Map();
         let restoredCount = 0;
         for (const item of inventory) {
           for (const ref of (item.photos || [])) {
@@ -22461,6 +22519,8 @@ const App = () => {
           console.log(`[PhotoRestore] ${restoredCount}枚の写真をIndexedDBに復元しました`);
           notifyPhotosRestored();
         }
+        // ② 残りはクラウドから。新しい商品から20点ずつ順番に取る（中身の無い写真は取りに行かない。途中で失敗しても、そこまでの分は入る）
+        pullNewCloudPhotos(inventory, Infinity).catch(() => {});
       } catch(e) {
         console.warn('[PhotoRestore] error:', e);
       }
