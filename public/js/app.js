@@ -1405,7 +1405,7 @@ const searchInventoryForLink = (q, inventory, linkedIds, limit = 8) => {
   const out = [];
   for (const it of (inventory || [])) {
     if (it.status === 'sold' || linkedIds.has(it.id)) continue;
-    const hay = searchFold([it.brand, it.brandReading, it.productName, it.mgmtNo, it.modelNumber, it.color, it.category, it.purchaseStore, it.listPrice, it.purchasePrice, it.purchaseDate].join(' ')).replace(/\s/g, '');
+    const hay = searchFold([it.brand, it.brandReading, it.productName, it.mgmtNo, it.mgmtNoPrev, it.modelNumber, it.color, it.category, it.purchaseStore, it.listPrice, it.purchasePrice, it.purchaseDate].join(' ')).replace(/\s/g, '');
     if (toks.every(t => hay.includes(t))) out.push(it);
   }
   out.sort((a, b) => (b.status === 'listed') - (a.status === 'listed') || String(b.purchaseDate || '').localeCompare(String(a.purchaseDate || '')));
@@ -1703,9 +1703,16 @@ const applySplitRegistration = (data, orig, splitItems, common, ts) => {
   //   元の番号が手で付けた物（自動の形でない）の時だけ、先頭の子がそのまま引き継ぐ
   const mgDiv = data.settings?.priceSplitDivisor || 100;
   const origTotal = Number(orig.purchasePrice) || 0;
-  const origNoIsAuto = !orig.mgmtNo || (!!orig.purchaseDate && origTotal > 0
+  const origNoIsAuto = !orig.mgmtNo || isLotItem(orig) || (!!orig.purchaseDate && origTotal > 0
     && [orig.listDate || '', ''].some(ld => orig.mgmtNo === generateMgmtNo(orig.purchaseDate, ld, origTotal, mgDiv)));
+  // 2点以上に分ける時は、親番号（仕入れ日＋その日の何組目か）と枝番を付ける（2026-12-04 ユーザー指定。例 261024A-02-0000-100-00）
+  //   切り出しで親番号だけ持っているまとめを分ける時は、その親番号を使い続ける。0円の品にも番号を付ける
+  const lotPd = (common && common.purchaseDate) || orig.purchaseDate || '';
+  const lotNo = splitItems.length > 1 ? ((orig.lotNo && !isLotItem(orig)) ? orig.lotNo : nextLotNo(lotPd, data.inventory)) : null;
+  const lotBranch0 = lotNo ? nextLotBranch(lotNo, (data.inventory || []).filter(i => i.id !== orig.id)) : 0;
   const childMgmtNo = (c, idx) => {
+    if (lotNo) return lotMgmtNo({ lotNo, lotBranch: lotBranch0 + idx, listDate: '', purchasePrice: c.purchasePrice }, mgDiv);
+    if (isLotItem(c)) return lotMgmtNo({ ...c, listDate: '' }, mgDiv);   // 1点だけの分割で、元がまとめの1点：親番号と枝番を引き継ぐ
     if (idx === 0 && !origNoIsAuto) return orig.mgmtNo;
     const pd = (common && common.purchaseDate) || c.purchaseDate || '';
     const p = Number(c.purchasePrice) || 0;
@@ -1724,6 +1731,8 @@ const applySplitRegistration = (data, orig, splitItems, common, ts) => {
       photos: Array.isArray(si.photos) ? si.photos : (idx === 0 ? (orig.photos || []) : []),
       // 1点だけの分割は新しいまとめグループを作らない（元がグループ所属ならそのまま維持）
       ...(splitItems.length > 1 ? { bundleGroup: bundleGroupId, bundleType: 'set', bundleLabel: `商品${String.fromCharCode(65 + idx)}` } : {}),
+      // 親番号と枝番。元の番号が手で付けた物なら、先頭の子が「前の番号」として覚えておく（検索で使える）
+      ...(lotNo ? { lotNo, lotBranch: lotBranch0 + idx, mgmtNoPrev: (idx === 0 && !origNoIsAuto && orig.mgmtNo) ? orig.mgmtNo : undefined } : {}),
       mgmtNo: childMgmtNo(c, idx),
       status: 'unlisted',
       listDate: '',
@@ -1789,6 +1798,9 @@ const buildLotCarve = (data, lot, priceIn, nameIn, ts = Date.now()) => {
     itemPriceTaxIn: i, itemPriceTaxEx: iE, itemTaxRate: itemR, shippingTaxIn: s, shippingTaxEx: sE, shippingTaxRate: shipR,
     optionalFeeTaxIn: f, optionalFeeTaxEx: fE, optionalTaxRate: feeR, couponTaxIn: c, totalTaxIn: tIn, totalTaxEx: tE });
   const pd = lot.purchaseDate || today();
+  // 切り出した1点にも親番号と枝番を付ける。残りのまとめは番号を変えず、親番号だけ覚えておく（次の切り出し・分割が同じ親番号になる）
+  const carveLotNo = lot.lotNo || nextLotNo(pd, data.inventory);
+  const carveBranch = carveLotNo ? nextLotBranch(carveLotNo, data.inventory) : 0;
   const child = {
     id: `${lot.id}_part_${ts}`, userId: lot.userId,
     productName: name, brand: lot.brand || '', category: lot.category || '', color: '', gender: lot.gender || 'メンズ', condition: lot.condition || 'A', notes: '',
@@ -1798,7 +1810,9 @@ const buildLotCarve = (data, lot, priceIn, nameIn, ts = Date.now()) => {
     purchasePrice: P, itemPriceTaxIn: I1, shippingTaxIn: S1, optionalFeeTaxIn: F1, couponTaxIn: C1,
     purchaseCost: cost(I1, S1, F1, C1, iE1, sE1, fE1, P, tE1),
     priceUnconfirmed: false, listDate: '', listPrice: 0, photos: [],
-    mgmtNo: generateMgmtNo(pd, '', P, data.settings?.priceSplitDivisor || 100),
+    ...(carveLotNo ? { lotNo: carveLotNo, lotBranch: carveBranch } : {}),
+    mgmtNo: carveLotNo ? lotMgmtNo({ lotNo: carveLotNo, lotBranch: carveBranch, listDate: '', purchasePrice: P }, data.settings?.priceSplitDivisor || 100)
+      : generateMgmtNo(pd, '', P, data.settings?.priceSplitDivisor || 100),
     status: 'unlisted', needsDetail: false,
     bundleGroup: bg, bundleType: lot.bundleType || 'set', bundleLabel: `切り出し ${d.getMonth() + 1}/${d.getDate()}`,
     splitOrigin: origin, createdAt: nowIso, updatedAt: nowIso,
@@ -1807,6 +1821,7 @@ const buildLotCarve = (data, lot, priceIn, nameIn, ts = Date.now()) => {
     purchasePrice: T - P, itemPriceTaxIn: I2, shippingTaxIn: S2, optionalFeeTaxIn: F2, couponTaxIn: C2,
     purchaseCost: cost(I2, S2, F2, C2, iE2, sE2, fE2, T - P, tE2),
     bundleGroup: bg, bundleType: lot.bundleType || 'set', bundleLabel: lot.bundleLabel || 'まとめ残り',
+    ...(carveLotNo && !lot.lotNo ? { lotNo: carveLotNo } : {}),
     notes: `${lot.notes ? lot.notes + '\n' : ''}${d.getMonth() + 1}/${d.getDate()} 1点切り出し(¥${P.toLocaleString()}) 売上へ`,
     updatedAt: nowIso };   // status は触らない（出品中のまま）
   return { child, lot: lot2, inventory: (data.inventory || []).map(i => i.id === lot.id ? lot2 : i).concat(child) };
@@ -2045,8 +2060,31 @@ const mgmtNoDedupe = (no, item, inventory, extra = null) => {
   }
   return no;
 };
+// ★ 分割したまとめの番号（2026-12-04 ユーザー指定）：親番号「仕入れ日6桁＋その日の何組目か（A,B,C…）」＋枝番2桁＋今までの「出品日-金額」
+//   例 261024A-02-1027-100-00。親番号は lotNo、枝番は lotBranch に持ち、後から変えない（仕入れ日を直しても親番号はそのまま）。
+//   0円の品にも番号を付ける（値のつかない付属品を0円で分ける使い方がある）。新しい形にする前の番号は mgmtNoPrev に残し、検索で使う
+const isLotItem = (item) => !!(item && item.lotNo && Number(item.lotBranch) > 0);
+const lotMgmtNo = (item, divisor = 100) => {
+  if (!isLotItem(item)) return null;
+  const p = Math.max(0, Math.round(Number(item.purchasePrice) || 0));
+  const tail = generateMgmtNo('2000-01-01', item.listDate || '', p, divisor).split('-').slice(1).join('-');
+  return `${item.lotNo}-${String(Number(item.lotBranch)).padStart(2, '0')}-${tail}`;
+};
+// その仕入れ日でまだ使っていない親番号（A から順。26組を超えたら Z2, Z3…）
+const nextLotNo = (purchaseDate, inventory) => {
+  const pd = String(purchaseDate || '').replace(/-/g, '').slice(2);
+  if (!/^\d{6}$/.test(pd)) return null;
+  const used = new Set((inventory || []).map(i => i && i.lotNo).filter(Boolean));
+  for (let k = 0; k < 26; k++) { const c = pd + String.fromCharCode(65 + k); if (!used.has(c)) return c; }
+  for (let k = 2; k < 1000; k++) { const c = pd + 'Z' + k; if (!used.has(c)) return c; }
+  return null;
+};
+// その親番号で次に使う枝番（今ある一番大きい枝番の次）
+const nextLotBranch = (lotNo, inventory) => (inventory || []).reduce((m, i) => (i && i.lotNo === lotNo ? Math.max(m, Number(i.lotBranch) || 0) : m), 0) + 1;
+
 // 仕入れ日・出品日・仕入れ値から番号を作り、兄弟とかぶる時は文字を付ける。ほかの在庫と同じ番号になる時は空いている文字にする
 const mgmtNoFor = (item, inventory, divisor = 100) => {
+  if (isLotItem(item)) return lotMgmtNo(item, divisor);
   const p = Number(item && item.purchasePrice) || 0;
   if (!item || !item.purchaseDate || p <= 0) return null;
   const suf = mgmtSiblingSuffix(item, inventory);
@@ -2059,6 +2097,12 @@ const mgmtNoFor = (item, inventory, divisor = 100) => {
 // inventory を渡すと、兄弟と同じ番号になる時に末尾の文字を付ける。番号の本体が変わらない時は、今の番号をそのまま返す（出品ページに書いた番号を後から変えない）
 const mgmtNoAfterChange = (before, after, divisor = 100, inventory = null, extra = null) => {
   const tot = (x) => Number(x && x.purchasePrice) || 0;
+  // 分割したまとめの1点：親番号と枝番はそのままで、後ろの「出品日-金額」だけ作り直す。手で書き換えた番号・売却済みはそのまま
+  if (isLotItem(after)) {
+    if (!before || before.status === 'sold') return before ? before.mgmtNo : undefined;
+    const wasLotAuto = !before.mgmtNo || !isLotItem(before) || before.mgmtNo === lotMgmtNo(before, divisor) || before.mgmtNo === lotMgmtNo({ ...before, listDate: '' }, divisor);
+    return wasLotAuto ? lotMgmtNo(after, divisor) : before.mgmtNo;
+  }
   if (!before || before.status === 'sold' || !after.purchaseDate || tot(after) <= 0) return before ? before.mgmtNo : undefined;
   const cur = mgmtNoParts(before.mgmtNo);
   const withSuffix = (no) => { const suf = (inventory ? mgmtSiblingSuffix(after, inventory) : '') || cur.suf; return mgmtNoDedupe(no + (suf ? '-' + suf : ''), after, inventory, extra); };
@@ -4092,7 +4136,10 @@ const PurchaseTab = () => {
     { name: 'ヤフオク', profit: calcProfit(Number(form.listPrice), totalPurchaseTaxIn, platformFees['ヤフオク'] ?? 0.10, CONFIG.ESTIMATED_SHIPPING) },
   ];
   const divisor = data.settings?.priceSplitDivisor || 100;
-  const mgmtNo = form.purchaseDate && totalPurchaseTaxIn
+  // 分割したまとめの1点は、親番号と枝番を残して後ろだけ作る
+  const mgmtNo = isLotItem(editingItem)
+    ? lotMgmtNo({ ...editingItem, listDate: form.listDate || '', purchasePrice: totalPurchaseTaxIn }, divisor)
+    : form.purchaseDate && totalPurchaseTaxIn
     ? generateMgmtNo(form.purchaseDate, form.listDate, totalPurchaseTaxIn, divisor)
     : '';
 
@@ -6709,7 +6756,7 @@ const buildArrivalBoxes = (inventory, settings) => {
     const arrived = members.filter(isItemArrived).length;
     const ci = getStoreCompanyInfo(settings, store);
     const corpHay = ci.extra.map(normCorp).filter(Boolean).map(c => c + ' ' + c.replace(/ys/g, 'わいず')).join(' ');
-    const hay = searchFold([store, normShop(store), corpHay, aids.join(' '), oids.join(' '), ...members.map(i => [i.productName, i.brand, i.mgmtNo, i.bundleLabel].join(' '))].join(' ')).replace(/\s/g, '');
+    const hay = searchFold([store, normShop(store), corpHay, aids.join(' '), oids.join(' '), ...members.map(i => [i.productName, i.brand, i.mgmtNo, i.mgmtNoPrev, i.bundleLabel].join(' '))].join(' ')).replace(/\s/g, '');
     const created = members.reduce((m, i) => { const c = String(i.createdAt || ''); return c > m ? c : m; }, '');
     const idn = members.reduce((m, i) => { const n = Number(i.id); return n > m ? n : m; }, 0);
     const shopKey = normShop(store) || searchFold(store).replace(/\s/g, '') || '-';
@@ -8219,7 +8266,7 @@ const InventoryTab = () => {
     if (catFilter && !catsOf(item).includes(catFilter)) return false;
     if (invSearchWords.length) {
       // 分割前の題名でも見つかる（2026-11-21）。空白で区切った言葉は全部ふくむ物だけ（2026-12-03）
-      return matchAllWords(invSearchWords, [item.productName, item.brand, item.memo, item.splitOrigin?.productName]);
+      return matchAllWords(invSearchWords, [item.productName, item.brand, item.memo, item.splitOrigin?.productName, item.mgmtNo, item.mgmtNoPrev]);
     }
     return true;
   }), [data.inventory, filter, storeFilter, catFilter, search, dupOpenCounts, bundleCounts, focusBundle]);
@@ -9181,7 +9228,7 @@ const InventoryTab = () => {
       {filter !== 'claudeProposals' && <IosSegmented value={filter} onChange={(v) => { setFilter(v); setCheckedIds(new Set()); }}
         options={[['unlisted','未出品'],['listed','出品中'],['sold','売却済'],['all','すべて']].map(([v,l]) => {
           const base = v === 'all' ? data.inventory : data.inventory.filter(i => i.status === v);
-          const cnt = invSearchWords.length ? base.filter(i => matchAllWords(invSearchWords, [i.productName, i.brand, i.memo, i.splitOrigin?.productName])).length : base.length;
+          const cnt = invSearchWords.length ? base.filter(i => matchAllWords(invSearchWords, [i.productName, i.brand, i.memo, i.splitOrigin?.productName, i.mgmtNo, i.mgmtNoPrev])).length : base.length;
           return { value: v, label: l, count: cnt };
         })} />}
 
@@ -11185,6 +11232,9 @@ const InventoryTab = () => {
                   <div>
                     <div style={{fontSize:12,color:'#999'}}>管理番号</div>
                     <div style={{fontFamily:'monospace',fontSize:13,fontWeight:600}}>{selected.mgmtNo || '-'}</div>
+                    {selected.mgmtNoPrev && selected.mgmtNoPrev !== selected.mgmtNo && (
+                      <div style={{fontFamily:'monospace',fontSize:11,color:'#9ca3af',marginTop:2}}>前の番号 {selected.mgmtNoPrev}</div>
+                    )}
                   </div>
                   <div>
                     <div style={{fontSize:12,color:'#999'}}>状態</div>
@@ -12536,7 +12586,7 @@ const InventoryLinkPicker = ({ data, sale, info = {}, busy = false, pickOnly = f
   const linkedIds = React.useMemo(() => new Set((data.sales || []).map(s => s.inventoryId).filter(Boolean)), [data.sales]);
   // 在庫ごとの検索用テキストは在庫が変わったときだけ作る
   const hays = React.useMemo(() => (data.inventory || []).map(it => ({
-    it, hay: searchFold([it.productName, it.brand, it.mgmtNo, it.purchaseStore, it.yahooAuctionId].join(' ')).replace(/\s/g, ''),
+    it, hay: searchFold([it.productName, it.brand, it.mgmtNo, it.mgmtNoPrev, it.purchaseStore, it.yahooAuctionId].join(' ')).replace(/\s/g, ''),
     brandFold: searchFold(it.brand || '').replace(/\s/g, ''),
   })), [data.inventory]);
   const { rows, total } = React.useMemo(() => {
@@ -12551,7 +12601,8 @@ const InventoryLinkPicker = ({ data, sale, info = {}, busy = false, pickOnly = f
       if (toks.length && !toks.every(t => hay.includes(t))) continue;
       out.push(it);
     }
-    out.sort((a, b) => ((lm && b.mgmtNo === lm) - (lm && a.mgmtNo === lm)) || (oldFirst ? -1 : 1) * String(b.purchaseDate || '').localeCompare(String(a.purchaseDate || '')));
+    const lmHit = (x) => (lm && (x.mgmtNo === lm || x.mgmtNoPrev === lm)) ? 1 : 0;   // 出品ページの番号が「前の番号」と同じ物も先頭に出す
+    out.sort((a, b) => (lmHit(b) - lmHit(a)) || (oldFirst ? -1 : 1) * String(b.purchaseDate || '').localeCompare(String(a.purchaseDate || '')));
     return { rows: out.slice(0, limit), total: out.length };
   }, [hays, dq, fBrand, fOpen, fDate, linkedIds, saleBrand, saleDate, info.listingMgmtNo, limit, oldFirst]);
   const chip = (on, label, set, disabled) => (

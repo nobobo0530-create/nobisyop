@@ -108,6 +108,9 @@ def parse_mgmt(s):
         return None
     raw = s.strip().strip('-')
     t = raw.split('-')
+    # 分割したまとめの番号（2026-12-04〜）：261024A-02-1027-100-00 ＝ 親番号(日付6桁＋英字)・枝番2桁・出品日・金額。親番号の英字と枝番を外して読む
+    if len(t) >= 2 and re.fullmatch(r'\d{6}[A-Z]\d{0,3}', t[0]) and re.fullmatch(r'\d{2,3}', t[1]):
+        t = [t[0][:6]] + t[2:]
     if not re.fullmatch(r'\d{6}', t[0]):
         return {'raw': raw, 'pdate': None, 'price': None, 'kind': 'odd'}
     try:
@@ -302,10 +305,11 @@ def main():
         pd_ = (it.get('purchaseDate') or '').replace('-', '')[2:]
         pc = it.get('purchaseCost') or {}
         prices = {it.get('purchasePrice'), pc.get('totalTaxEx'), pc.get('totalTaxIn'), pc.get('itemPriceTaxIn'), pc.get('itemPriceTaxEx')}
-        pm_ = parse_mgmt(it.get('mgmtNo') or '')
-        if pm_ and pm_['kind'] == 'full':
-            prices.add(pm_['price'])
-            alt_keys.add((pm_['pdate'], pm_['price']))
+        for no_ in (it.get('mgmtNo'), it.get('mgmtNoPrev')):   # 前の番号（出品ページに残っている方）でも照らす
+            pm_ = parse_mgmt(no_ or '')
+            if pm_ and pm_['kind'] == 'full':
+                prices.add(pm_['price'])
+                alt_keys.add((pm_['pdate'], pm_['price']))
         for p in prices:
             if pd_ and p:
                 alt_keys.add((pd_, p))
