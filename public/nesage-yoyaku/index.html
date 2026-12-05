@@ -57,6 +57,7 @@ button.go:disabled{opacity:.5}
 .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tools input[type=search]{flex:1;min-width:0;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
 .tools select{font-size:14px;padding:10px 8px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+.small.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .small{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;min-height:38px;padding:0 12px;font-size:13px;font-weight:700}
 .plist{margin-top:10px;max-height:56vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px}
 .pi{display:flex;gap:10px;align-items:center;padding:8px 10px;border-top:1px solid var(--line);cursor:pointer}
@@ -71,6 +72,9 @@ button.go:disabled{opacity:.5}
 .more{display:block;width:100%;border:0;background:transparent;color:var(--accent);font-weight:700;padding:12px;font-size:14px}
 .selbar{margin-top:10px;font-size:14px;font-weight:800}
 .paste{margin-top:12px}
+.selpill{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:20;display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 10px 10px 18px;font-size:15px;font-weight:800;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:nowrap}
+.selpill button{border:0;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:14px;font-weight:800;min-height:36px;padding:0 14px}
+main{padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))}
 #cmText{width:100%;margin-top:10px;font-size:15px;line-height:1.6;padding:10px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-family:inherit}
 .paste summary{font-size:13px;color:var(--sub);font-weight:700;cursor:pointer}
 .paste textarea{width:100%;min-height:80px;margin-top:8px;font-size:14px;padding:10px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
@@ -97,6 +101,7 @@ button.go:disabled{opacity:.5}
         <div class="tools" style="margin-top:8px"><span class="hint" id="snap" style="margin:0;flex:1"></span><button class="small" id="refresh">一覧を新しくする</button></div>
         <div class="bulk">
           <div class="hint" style="margin:8px 0 6px">まとめて選ぶ（さがしている言葉があれば、その中だけ）</div>
+          <div class="chips" id="bulkN" style="margin-bottom:8px"><span class="hint" style="margin:0;align-self:center">何点まで：</span><button class="small" data-n="10">10点</button><button class="small" data-n="20">20点</button><button class="small" data-n="50">50点</button><button class="small on" data-n="100">100点</button></div>
           <div class="chips" id="bulk"><button class="small" data-d="7">更新7日以上前</button><button class="small" data-d="14">14日以上前</button><button class="small" data-d="30">30日以上前</button><button class="small" data-d="clear">選択を全部はずす</button></div>
         </div>
         <div class="plist" id="plist"><div class="empty" style="padding:12px">読み込み中…</div></div>
@@ -139,6 +144,7 @@ button.go:disabled{opacity:.5}
     </div>
   </div>
 </main>
+<div class="selpill" id="selpill" hidden><span id="selpillN"></span><button id="selpillGo">予約へ ↓</button></div>
 <script>
 (function(){
   var KEY='';
@@ -153,7 +159,7 @@ button.go:disabled{opacity:.5}
   [].forEach.call($('days').children,function(b){ b.onclick=function(){ day=+b.getAttribute('data-d'); [].forEach.call($('days').children,function(x){x.classList.toggle('on',x===b);}); }; });
 
   var mode='auto', ITEMS=[], picked={}, shown=60;
-  [].forEach.call($('modes').children,function(b){ b.onclick=function(){ mode=b.getAttribute('data-m'); [].forEach.call($('modes').children,function(x){x.classList.toggle('on',x===b);}); $('autoBox').hidden=mode!=='auto'; $('pickBox').hidden=mode!=='pick'; warn(); if(mode==='pick'&&!ITEMS.length) loadItems(); }; });
+  [].forEach.call($('modes').children,function(b){ b.onclick=function(){ mode=b.getAttribute('data-m'); [].forEach.call($('modes').children,function(x){x.classList.toggle('on',x===b);}); $('autoBox').hidden=mode!=='auto'; $('pickBox').hidden=mode!=='pick'; warn(); sel(); if(mode==='pick'&&!ITEMS.length) loadItems(); }; });
   function nPicked(){ return Object.keys(picked).length; }
   function warn(){ var n=mode==='auto'?count:nPicked(); $('manyWarn').hidden=n<30; }
   function days(u){ if(!u) return ''; var d=Math.floor((Date.now()/1000-u)/86400); return d<1?'今日':d+'日前'; }
@@ -170,13 +176,16 @@ button.go:disabled{opacity:.5}
     var m=$('more'); if(m) m.onclick=function(){ shown+=60; renderItems(); };
   }
   function filtered(){ var q=($('q').value||'').replace(/\s+/g,' ').trim().toLowerCase().split(' ').filter(Boolean); return ITEMS.filter(function(x){ var t=x.title.toLowerCase(); return q.every(function(w){return t.indexOf(w)>=0;}); }); }
+  var bulkN=100;
+  [].forEach.call($('bulkN').querySelectorAll('button'),function(b){ b.onclick=function(){ bulkN=+b.getAttribute('data-n'); [].forEach.call($('bulkN').querySelectorAll('button'),function(x){x.classList.toggle('on',x===b);}); }; });
+  $('selpillGo').onclick=function(){ $('go').scrollIntoView({behavior:'smooth',block:'center'}); };
   [].forEach.call($('bulk').children,function(b){ b.onclick=function(){ var d=b.getAttribute('data-d');
     if(d==='clear'){ picked={}; renderItems(); sel(); $('msg').className='msg'; $('msg').textContent=''; return; }
     var lim=Date.now()/1000-(+d)*86400, cand=filtered().filter(function(x){ return x.updated&&x.updated<=lim&&x.price>=3000&&!picked[x.id]&&!BOOKED[x.id]; }).sort(function(x,y){return x.updated-y.updated;});
-    var add=0, full=false; cand.forEach(function(x){ if(nPicked()>=100){ full=true; return; } picked[x.id]={id:x.id,title:x.title,price:x.price}; add++; });
-    $('msg').className='msg '+(add?'ok':'ng'); $('msg').textContent=add?('更新'+d+'日以上前の '+add+'点を選びました（古い順・予約済みの物は除く）'+(full?'。1回の予約は100点までです。残りは、この予約のあとにもう一度押すと選べます':'')):'当てはまる商品がありません（3,000円未満は外しています）';
+    var add=0, full=false, cap=false; cand.forEach(function(x){ if(nPicked()>=100){ full=true; return; } if(add>=bulkN){ cap=true; return; } picked[x.id]={id:x.id,title:x.title,price:x.price}; add++; });
+    $('msg').className='msg '+(add?'ok':'ng'); $('msg').textContent=add?('更新'+d+'日以上前の '+add+'点を選びました（古い順・予約済みの物は除く）'+(full?'。1回の予約は100点までです。残りは、この予約のあとにもう一度押すと選べます':cap?'（当てはまるのは '+cand.length+'点）':'')):'当てはまる商品がありません（3,000円未満は外しています）';
     if(add){ $('sort').value='old'; shown=Math.max(shown,60); } renderItems(); sel(); }; });
-  function sel(){ var n=nPicked(); $('selbar').textContent=n?('選んだ商品：'+n+'点'+(n>=100?'（1回の上限）':'')):'まだ選んでいません'; warn(); }
+  function sel(){ var n=nPicked(); $('selpill').hidden=!(mode==='pick'&&n>0); $('selpillN').textContent='選択中 '+n+'点'+(n>=100?'（上限）':''); $('selbar').textContent=n?('選んだ商品：'+n+'点'+(n>=100?'（1回の上限）':'')):'まだ選んでいません'; warn(); }
   function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; $('snap').textContent=j.at?('一覧：'+fmt(j.at)+' に読んだ '+ITEMS.length+'点'):''; renderItems(); },function(e){ $('plist').innerHTML='<div class="empty" style="padding:12px">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('q').oninput=function(){ shown=60; renderItems(); }; $('sort').onchange=function(){ shown=60; renderItems(); };
   $('refresh').onclick=function(){ var b=$('refresh'); b.disabled=true; api('POST',{action:'refresh'}).then(function(){ b.textContent='頼みました（15分以内）'; },function(e){ b.disabled=false; $('msg').className='msg ng'; $('msg').textContent=e.message; }); };
