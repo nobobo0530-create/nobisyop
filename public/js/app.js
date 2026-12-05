@@ -1665,6 +1665,73 @@ const splitOriginOf = (it, settings) => {
   return { o, name, photo, placeholder: name.startsWith('店舗仕入れ（中身未入力）') };
 };
 const isSamePhotoRef = (a, b) => !!a && !!b && ((!!a.id && a.id === b.id) || (!!a.thumbId && a.thumbId === b.thumbId));
+// ★ ヤフオクの仕入れページの写真（2026-12-05 ユーザー要望：まとめ買いを分けた1点に、自分の写真を入れ直したい）
+//   ヤフオクのID：自分の → 分割前の → 分割前の写真が覚えている物 の順
+const photoAidOf = (it) => {
+  if (!it) return '';
+  const a = yahooAidOf(it) || yahooAidOf(it.splitOrigin || null);
+  return /^[a-z]?\d{6,}$/i.test(String(a)) ? String(a) : '';
+};
+const _yahooPhotoCache = new Map();   // aid → Promise<{ok, imgs, error}>（同じ画面を開き直しても取り直さない）
+const fetchYahooPhotos = (aid) => {
+  if (!_yahooPhotoCache.has(aid)) {
+    const p = fetch('/api/yahoo-photos?aid=' + encodeURIComponent(aid), { headers: authHeaders() })
+      .then(r => r.json()).catch(e => ({ ok: false, error: e.message }));
+    p.then(r => { if (!r || !r.ok) _yahooPhotoCache.delete(aid); });
+    _yahooPhotoCache.set(aid, p);
+  }
+  return _yahooPhotoCache.get(aid);
+};
+// 写真1枚を File にする（サーバー経由。ヤフオクの写真は直接だと縮められないため）
+const yahooPhotoToFile = async (url) => {
+  const r = await fetch('/api/yahoo-photos?img=' + encodeURIComponent(url), { headers: authHeaders() });
+  if (!r.ok) throw new Error(`写真を取れませんでした（${r.status}）`);
+  const b = await r.blob();
+  return new File([b], 'yahoo.jpg', { type: b.type || 'image/jpeg' });
+};
+// 仕入れページの写真を並べて、タップで選ぶ。onPick(file, url) が終わるまで、その写真に「入れています…」を出す
+const YahooPhotoPicker = ({ aid, onPick, pickedUrls, note }) => {
+  const [st, setSt] = React.useState({ loading: true });
+  const [busy, setBusy] = React.useState(null);
+  React.useEffect(() => {
+    let alive = true;
+    setSt({ loading: true });
+    fetchYahooPhotos(aid).then(r => { if (alive) setSt(r && r.ok ? { imgs: r.imgs || [] } : { error: (r && r.error) || '取れませんでした' }); });
+    return () => { alive = false; };
+  }, [aid]);
+  const pick = async (url) => {
+    if (busy) return;
+    setBusy(url);
+    try { await onPick(await yahooPhotoToFile(url), url); }
+    catch (e) { alert('写真を入れられませんでした。もう一度お試しください\n' + e.message); }
+    setBusy(null);
+  };
+  return (
+    <div>
+      <div style={{fontSize:11,color:'#64748b',marginBottom:6}}>{note || '仕入れページの写真（タップで入れる）'}</div>
+      {st.loading && <div style={{fontSize:12,color:'#64748b',padding:'8px 0'}}>仕入れページの写真を読んでいます…</div>}
+      {st.error && <div style={{fontSize:12,color:'#b91c1c',padding:'6px 0'}}>{st.error}</div>}
+      {st.imgs && st.imgs.length === 0 && <div style={{fontSize:12,color:'#64748b'}}>写真がありませんでした</div>}
+      {st.imgs && st.imgs.length > 0 && (
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill, minmax(84px, 1fr))',gap:6}}>
+          {st.imgs.map((u, i) => {
+            const on = !!(pickedUrls && pickedUrls.includes(u));
+            return (
+              <div key={u} onClick={() => pick(u)}
+                style={{position:'relative',aspectRatio:'1 / 1',borderRadius:8,overflow:'hidden',cursor:'pointer',background:'#e2e8f0',
+                  outline:on?'3px solid #2563eb':'none',outlineOffset:-2,touchAction:'manipulation',WebkitTapHighlightColor:'transparent'}}>
+                <img src={u} alt="" loading="lazy" style={{width:'100%',height:'100%',objectFit:'cover',display:'block'}}/>
+                <div style={{position:'absolute',left:3,top:3,background:'rgba(15,23,42,.65)',color:'white',borderRadius:99,fontSize:10,padding:'0 5px'}}>{i + 1}</div>
+                {busy === u && <div style={{position:'absolute',inset:0,background:'rgba(255,255,255,.75)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:700,color:'#1e293b'}}>入れています…</div>}
+                {on && busy !== u && <div style={{position:'absolute',right:3,bottom:3,background:'#2563eb',color:'white',borderRadius:99,width:20,height:20,fontSize:12,lineHeight:'20px',textAlign:'center'}}>✓</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 // 一覧用：「✂️ 元：分割前の題名」を1行で（店舗仕入れの仮登録を分けた物は、題名が仮の名前なので出さない）
 const SplitOriginLine = ({ it, style }) => {
   const name = it && it.splitOrigin ? String(it.splitOrigin.productName || '').trim() : '';
@@ -8438,6 +8505,8 @@ const InventoryTab = () => {
   const [splitProposalId, setSplitProposalId] = React.useState(null); // 「Claudeの確認待ち」から直して登録中の提案ID
   React.useEffect(() => { if (!splitMode) { setSplitProposalId(null); setSplitPhotoPick(null); } }, [splitMode]);
   const [splitPhotoPick, setSplitPhotoPick] = React.useState(null); // 写真選択パネルを開いている子のindex
+  const [yahooPickOpen, setYahooPickOpen] = React.useState(false);  // 商品詳細：仕入れページの写真を並べているか
+  React.useEffect(() => { setYahooPickOpen(false); }, [selected && selected.id]);
   // 分割登録: 子ごとの写真を更新（userPhotos=ユーザーが明示的に割り当てた印。1つでもあれば全員が自分のphotosだけを使う）
   const setSplitChildPhotos = (idx, fn) => setSplitItems(prev => prev.map((x,i) => i===idx ? { ...x, photos: fn(Array.isArray(x.photos) ? x.photos : []), userPhotos: true } : x));
   // 通常の商品登録(handlePhotoFiles)と同じ形式: IndexedDBに photo_/thumb_ を保存し、thumbDataUrl(300px q60)・medDataUrl(700px q78)をbase64で保持（クラウドバックアップ対象）
@@ -11481,7 +11550,39 @@ const InventoryTab = () => {
                       <button style={{...cb,border:'1.5px solid #64748b',background:'#f8fafc',color:'#334155'}}
                         onClick={() => startSplitFromDetail(selected)}>✂️ 分割登録</button>
                     )}
+                    {photoAidOf(selected) && (
+                      <button style={{...cb,border:'1.5px solid #2563eb',background:yahooPickOpen?'#dbeafe':'#eff6ff',color:'#1d4ed8'}}
+                        onClick={() => setYahooPickOpen(v => !v)}>🖼 仕入れの写真</button>
+                    )}
                   </div>
+                </div>
+              );
+            })()}
+
+            {/* 仕入れページの写真から、この商品の写真を入れ直す（2026-12-05 ユーザー要望：まとめ買いを分けた物が、全部写った1枚目のままになっている）
+                最初に入れた時は、ほかの商品と同じ写真（まとめの表紙）を外して、選んだ写真を1枚目にする。もう一度タップで外す */}
+            {yahooPickOpen && photoAidOf(selected) && (() => {
+              const own = selected.photos || [];
+              const so = splitOriginOf(selected, data.settings);
+              const isShared = (p) => (so && so.photo && isSamePhotoRef(p, so.photo))
+                || (data.inventory || []).some(o => o.id !== selected.id && (o.photos || []).some(q => isSamePhotoRef(p, q)));
+              return (
+                <div style={{marginBottom:16,padding:10,background:'#f1f5f9',borderRadius:12}}>
+                  <YahooPhotoPicker aid={photoAidOf(selected)}
+                    note="仕入れページの写真です。この商品の写真をタップ（もう一度タップで外す）。まとめの全体写真は自動で外れます"
+                    pickedUrls={own.map(p => p.yahooSrc).filter(Boolean)}
+                    onPick={async (file, url) => {
+                      if (own.some(p => p.yahooSrc === url)) {
+                        saveInlineField({ photos: own.filter(p => p.yahooSrc !== url) });
+                        return;
+                      }
+                      const keep = own.filter(p => !isShared(p));
+                      if (keep.length >= 5) { toast('写真は1商品につき最大5枚までです。先に1枚外してください'); return; }
+                      const photo = { ...(await makeSplitPhoto(file)), yahooSrc: url };
+                      saveInlineField({ photos: [...keep, photo] });
+                    }}/>
+                  <button onClick={() => setYahooPickOpen(false)}
+                    style={{marginTop:8,width:'100%',minHeight:40,borderRadius:10,border:'1px solid #cbd5e1',background:'white',fontSize:13,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>閉じる</button>
                 </div>
               );
             })()}
@@ -12044,6 +12145,19 @@ const InventoryTab = () => {
                                     })}
                                   </div>
                                 </>}
+                                {photoAidOf(selected) && (
+                                  <div style={{marginBottom:8}}>
+                                    <YahooPhotoPicker aid={photoAidOf(selected)}
+                                      note="ヤフオクの仕入れページの写真（タップで入れる・入れた写真は上の×で外せます）"
+                                      pickedUrls={myPhotos.map(m => m.yahooSrc).filter(Boolean)}
+                                      onPick={async (file, url) => {
+                                        if (myPhotos.some(m => m.yahooSrc === url)) { toast('この写真はもう入っています'); return; }
+                                        if (myPhotos.length >= 5) { toast('写真は1商品につき最大5枚までです'); return; }
+                                        const photo = { ...(await makeSplitPhoto(file)), yahooSrc: url };
+                                        setSplitChildPhotos(idx, ph => ph.length < 5 ? [...ph, photo] : ph);
+                                      }}/>
+                                  </div>
+                                )}
                                 <label style={{display:'inline-block',padding:'8px 12px',borderRadius:8,background:'#1e293b',color:'white',fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>
                                   📷 カメラ・ライブラリから追加
                                   <input type="file" accept="image/*" multiple style={{display:'none'}}
