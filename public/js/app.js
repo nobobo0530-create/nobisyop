@@ -6838,7 +6838,7 @@ const LD_STATES = [
   ['d', '使用感・傷や汚れがあります。写真をご確認ください。'],
 ];
 const LD_COLORS = ['ブラウン系', '暗め茶系', 'ダークブラウン系', '黒系', '白系', 'グレー系', 'ベージュ系', 'シルバー系', 'ピンク系', 'ネイビー系', 'カーキ系', 'ワインレッド系', 'マルチカラー'];
-const LD_SIZES = ['表記無し', '7号', '9号', '11号', '13号', '15号', 'S', 'M', 'L', 'XL', 'F'];
+const LD_SIZES = ['表記無し', '7号', '9号', '11号', '13号', '15号', '17号', 'S', 'M', 'L', 'XL', '2XL', 'F', '0', '1', '2', '3', '34', '36', '38', '40', '42', '44', '46'];
 const LD_CLOTH_LABEL = { totalLength: '総丈', length: '着丈', chest: '身幅', shoulder: '肩幅', sleeve: '袖丈', yuki: 'ゆき丈' };
 const ldDefaults = (it) => ({
   content: it.productName || '',
@@ -7001,6 +7001,7 @@ const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast })
         {cloth && (<>
           {H('サイズ表記')}
           {Chips(LD_SIZES, 'sizeTag')}
+          <input value={d.sizeTag} onChange={e => set('sizeTag', e.target.value)} placeholder="ほかの表記は入力（例：38 / 9AR）" style={{...inp,marginTop:8}}/>
           {H('ボタン（ケスカ）の数')}
           {Chips([['', '記載しない'],'無し','1','2','3','4','5','6'], 'buttons')}
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
