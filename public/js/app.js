@@ -14443,6 +14443,10 @@ const SalesTab = () => {
   const tradingSales     = validSales.filter(isSaleInProgress);
   const tradingAmt       = tradingSales.reduce((a, s) => a + saleRev(s), 0);
   const [salesSearch, setSalesSearch] = React.useState('');
+  const [recentN, setRecentN] = React.useState(8);          // 最近登録した売上の表示数
+  const [showAllMonths, setShowAllMonths] = React.useState(false);
+  const [salesSort, setSalesSort] = React.useState('new'); // 'new'=売れた日の新しい順 / 'buy'=仕入れ日順
+  const [listLimit, setListLimit] = React.useState(40);
   const _sqWords = searchTokens(salesSearch);
   const _salesMatch = (sl) => {
     if (!_sqWords.length) return true;
@@ -14475,6 +14479,27 @@ const SalesTab = () => {
     salesByMonth[m].platforms[p] = (salesByMonth[m].platforms[p] || 0) + 1;
   });
   const months = Object.keys(salesByMonth).sort().reverse();
+  // 2026-12-05 今月のまとめ・最近登録した売上（ほんとうに入ったかをすぐ確かめられるように）
+  const _nowD = new Date();
+  const curMonth = `${_nowD.getFullYear()}-${String(_nowD.getMonth()+1).padStart(2,'0')}`;
+  const curM = salesByMonth[curMonth] || { revenue: 0, profit: 0, count: 0, pcount: 0, urevenue: 0, ucount: 0 };
+  const avgProfitAll = summarySales.length ? Math.round(summarySales.reduce((a, x) => a + (x.profit || 0), 0) / summarySales.length) : 0;
+  const _regAt = (x) => x.createdAt || x.updatedAt || '';
+  const recentSales = validSales.filter(x => _regAt(x)).sort((a, b) => String(_regAt(b)).localeCompare(String(_regAt(a))));
+  const _regLabel = (iso) => {
+    const t = new Date(iso); if (isNaN(t)) return '';
+    const min = Math.round((Date.now() - t.getTime()) / 60000);
+    const hm = `${t.getHours()}:${String(t.getMinutes()).padStart(2,'0')}`;
+    if (min < 1) return 'たった今';
+    if (min < 60) return `${min}分前`;
+    const d0 = new Date(); d0.setHours(0,0,0,0);
+    if (t >= d0) return `今日 ${hm}`;
+    if (t >= new Date(d0.getTime() - 86400000)) return `昨日 ${hm}`;
+    return `${t.getMonth()+1}/${t.getDate()} ${hm}`;
+  };
+  const _shortD = (d) => { if (!d) return '−'; const [y, m, dd] = String(d).split('-'); return (y == _nowD.getFullYear() ? '' : y + '/') + Number(m) + '/' + Number(dd); };
+  const _saleTitle = (x, it) => it?.productName || x.productName || x.mailTitle || x.memo || '商品';
+  const _openSale = (x) => { if (isRevenueOnlySale(x)) setSalesView('unlinked'); else openEdit(x); };
 
   return (
     <div className="fade-in">
@@ -14497,35 +14522,90 @@ const SalesTab = () => {
           <UnlinkedSalesView data={data} setData={setData} toast={toast} onEditShipping={setShipEdit} />
         )}
         {salesView !== 'unlinked' && (<>
-        {/* 売上合計（未紐付けを含む）と未紐付けの内訳 */}
-        {revenueOnlySales.length > 0 && (
-          <div onClick={() => setSalesView('unlinked')}
-            style={{background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:12,padding:'10px 12px',marginBottom:12,fontSize:12,color:'#1e3a8a',lineHeight:1.6,cursor:'pointer'}}>
-            <div>売上合計（全期間） <b style={{fontSize:15}}>¥{formatMoney(allRevenueTotal)}</b></div>
-            <div>🔗 未紐付け {unlinkedPending.length}件 ¥{formatMoney(unlinkedPendingAmt)}
-              {noStockSales.length > 0 && <>　在庫なし記録 {noStockSales.length}件 ¥{formatMoney(noStockSales.reduce((a, s) => a + (s.salePrice || 0), 0))}</>}
-              <span style={{color:'#2563eb',fontWeight:700}}>　紐付ける →</span></div>
-            <div style={{color:'#64748b'}}>売上には含み、利益の合計・平均からは除外しています</div>
-            {tradingSales.length > 0 && (
-              <div onClick={(e) => { e.stopPropagation(); setSalesView('trading'); }} style={{color:'#b45309',fontWeight:700}}>うち取引中 {tradingSales.length}件 ¥{formatMoney(tradingAmt)}</div>
+        {/* 今月のまとめ（2026-12-05 見やすく整理。数字の出し方は月次サマリーと同じ） */}
+        {salesView === 'all' && (
+          <div className="card" style={{padding:'14px 16px',marginBottom:12}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginBottom:8}}>
+              <div style={{fontSize:13,fontWeight:800,color:'#111'}}>{_nowD.getMonth()+1}月の売上</div>
+              <div style={{fontSize:12,color:'#888',fontWeight:700}}>{curM.count}件</div>
+            </div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+              <div>
+                <div style={{fontSize:11,color:'#888',fontWeight:700,marginBottom:2}}>売上</div>
+                <div style={{fontSize:22,fontWeight:800,color:'#111',letterSpacing:'-0.02em'}}>¥{formatMoney(curM.revenue)}</div>
+              </div>
+              <div>
+                <div style={{fontSize:11,color:'#888',fontWeight:700,marginBottom:2}}>利益{curM.ucount > 0 && curM.pcount > 0 ? `（紐付け済み${curM.pcount}件）` : ''}</div>
+                <div style={{fontSize:22,fontWeight:800,letterSpacing:'-0.02em',color: curM.pcount === 0 ? '#9ca3af' : curM.profit >= 0 ? '#16a34a' : '#dc2626'}}>
+                  {curM.pcount === 0 ? '未計算' : '¥' + formatMoney(curM.profit)}
+                </div>
+              </div>
+            </div>
+            <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:10}}>
+              {unlinkedPending.length > 0 && (
+                <span onClick={() => setSalesView('unlinked')} style={{fontSize:11,background:'#eff6ff',color:'#1d4ed8',borderRadius:99,padding:'4px 10px',fontWeight:700,border:'1px solid #bfdbfe',cursor:'pointer'}}>
+                  🔗 未紐付け（全期間）{unlinkedPending.length}件 →
+                </span>
+              )}
+              {tradingSales.length > 0 && (
+                <span onClick={() => setSalesView('trading')} style={{fontSize:11,background:'#fef3c7',color:'#b45309',borderRadius:99,padding:'4px 10px',fontWeight:700,border:'1px solid #fde68a',cursor:'pointer'}}>
+                  🚚 取引中 {tradingSales.length}件 →
+                </span>
+              )}
+            </div>
+            <div style={{fontSize:11,color:'#9ca3af',marginTop:8,lineHeight:1.6}}>
+              全期間 ¥{formatMoney(allRevenueTotal)}・1個あたり平均利益 ¥{formatMoney(avgProfitAll)}（{summarySales.length}件）
+              {revenueOnlySales.length > 0 && <><br/>未紐付けの売上は、売上には含み、利益には入れていません{noStockSales.length > 0 ? `（在庫なし記録 ${noStockSales.length}件を含む）` : ''}</>}
+            </div>
+          </div>
+        )}
+
+        {/* 最近登録した売上（登録した時刻の新しい順） */}
+        {salesView === 'all' && !_sqWords.length && recentSales.length > 0 && (
+          <div style={{marginBottom:12}}>
+            <div className="section-title">最近登録した売上</div>
+            <div className="card" style={{padding:'2px 14px'}}>
+              {recentSales.slice(0, recentN).map((x, k) => {
+                const it = data.inventory.find(i => i.id === x.inventoryId);
+                const ro = isRevenueOnlySale(x);
+                return (
+                  <div key={x.id} onClick={() => _openSale(x)}
+                    style={{display:'flex',gap:10,alignItems:'center',padding:'9px 0',borderTop: k ? '1px solid #f3f4f6' : 'none',cursor:'pointer'}}>
+                    <ItemThumbnail thumbId={it?.photos?.[0]?.thumbId} thumbDataUrl={it?.photos?.[0]?.thumbDataUrl} size={40} fallback="💰" />
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:13,fontWeight:700,color:'#111',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{_saleTitle(x, it)}</div>
+                      <div style={{fontSize:11,color:'#888',marginTop:2}}>
+                        {x.platform}・{_shortD(x.saleDate)}に売れた{ro ? '・🔗 未紐付け' : ''}
+                      </div>
+                    </div>
+                    <div style={{textAlign:'right',flexShrink:0}}>
+                      <div style={{fontSize:14,fontWeight:800,color:'#111'}}>¥{formatMoney(x.salePrice)}</div>
+                      <div style={{fontSize:10,color:'#16a34a',fontWeight:700,marginTop:2}}>登録 {_regLabel(_regAt(x))}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {recentSales.length > recentN && (
+              <button onClick={() => setRecentN(n => n + 20)}
+                style={{width:'100%',marginTop:6,padding:'9px',borderRadius:10,border:'1px solid #e5e7eb',background:'#fff',color:'#555',fontSize:12,fontWeight:700,cursor:'pointer'}}>
+                もっと見る
+              </button>
             )}
           </div>
         )}
         {/* 販売履歴一括取込ボタン（主導線） */}
         <button ref={batchBtnRef}
           onClick={() => { if (!apiKey) { toast('⚠️ APIキーを設定してください'); return; } batchInputRef.current?.click(); }}
-          style={{width:'100%',marginBottom:14,padding:'15px 12px',borderRadius:14,border:'none',
-            background:'linear-gradient(135deg,#0f172a,#1e3a5f)',color:'#fff',
-            fontWeight:800,fontSize:15,cursor:'pointer',touchAction:'manipulation',
+          style={{width:'100%',marginBottom:14,padding:'11px 12px',borderRadius:12,border:'1px solid #cbd5e1',
+            background:'#fff',color:'#1e3a5f',
+            fontWeight:800,fontSize:14,cursor:'pointer',touchAction:'manipulation',
             WebkitTapHighlightColor:'transparent',
             boxShadow: batchPulse ? '0 0 0 4px rgba(37,99,235,0.35)' : '0 2px 8px rgba(0,0,0,0.12)',
             transition:'box-shadow 0.3s'}}>
           {batchLoading
             ? `📸 読み取り中… ${batchLoading.done}/${batchLoading.total}枚`
-            : <>📸 販売履歴のスクショから一括登録
-                <div style={{fontSize:11,fontWeight:600,opacity:0.75,marginTop:3}}>
-                  メルカリの「売却済み」画面を複数枚選ぶだけ
-                </div>
+            : <>📸 スクショから売上をまとめて登録
               </>}
         </button>
 
@@ -14539,30 +14619,8 @@ const SalesTab = () => {
         {/* 月次サマリー */}
         {salesView === 'all' && months.length > 0 && (
           <>
-            {/* 1個あたり平均利益 */}
-            {(() => {
-              const totalProfit = summarySales.reduce((s, sale) => s + (sale.profit || 0), 0);
-              const count = summarySales.length;
-              const avg = count > 0 ? Math.round(totalProfit / count) : 0;
-              const isPos = avg >= 0;
-              return (
-                <div style={{background: isPos ? 'linear-gradient(135deg,#0f172a,#1e3a5f)' : 'linear-gradient(135deg,#7f1d1d,#991b1b)',
-                  borderRadius:14, padding:'14px 18px', marginBottom:14,
-                  display:'flex', justifyContent:'space-between', alignItems:'center'}}>
-                  <div>
-                    <div style={{fontSize:11,color:'rgba(255,255,255,0.55)',fontWeight:700,letterSpacing:'0.06em',marginBottom:4}}>
-                      1個あたり平均利益（全{count}件）
-                    </div>
-                    <div style={{fontSize:26,fontWeight:800,color: isPos ? '#4ade80' : '#f87171',letterSpacing:'-0.03em'}}>
-                      {isPos ? '' : '-'}¥{Math.abs(avg).toLocaleString()}
-                    </div>
-                  </div>
-                  <div style={{fontSize:30}}>{isPos ? '📈' : '📉'}</div>
-                </div>
-              );
-            })()}
             <div className="section-title">月次サマリー</div>
-            {months.map(m => {
+            {(showAllMonths ? months : months.slice(0, 3)).map(m => {
               const mData = salesByMonth[m];
               const mProfitRate = (mData.revenue - mData.urevenue) > 0 ? Math.round(mData.profit / (mData.revenue - mData.urevenue) * 100) : 0;
               const platformEntries = Object.entries(mData.platforms).sort((a,b) => b[1]-a[1]);
@@ -14623,6 +14681,12 @@ const SalesTab = () => {
                 </div>
               );
             })}
+            {months.length > 3 && (
+              <button onClick={() => setShowAllMonths(v => !v)}
+                style={{width:'100%',marginBottom:12,padding:'9px',borderRadius:10,border:'1px solid #e5e7eb',background:'#fff',color:'#555',fontSize:12,fontWeight:700,cursor:'pointer'}}>
+                {showAllMonths ? '最近3か月だけにする' : `前の月も見る（あと${months.length - 3}か月）`}
+              </button>
+            )}
           </>
         )}
 
@@ -14683,8 +14747,20 @@ const SalesTab = () => {
         {/* 売上記録一覧（仕入れ日順） */}
         {listSales.length > 0 && (
           <>
-            <div className="section-title">{salesView === 'noship' ? '送料未入力の売上（タップで入力）' : salesView === 'trading' ? '取引中の売上（取引完了メールが来るまで）' : '売上記録一覧'}</div>
+            <div className="section-title" style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+              <span>{salesView === 'noship' ? '送料未入力の売上（タップで入力）' : salesView === 'trading' ? '取引中の売上（取引完了メールが来るまで）' : `売上一覧（${listSales.length}件）`}</span>
+              <select value={salesSort} onChange={e => { setSalesSort(e.target.value); setListLimit(40); }}
+                style={{fontSize:12,border:'1px solid #e5e7eb',borderRadius:8,padding:'4px 6px',background:'#fff',color:'#333',fontWeight:600}}>
+                <option value="new">売れた日が新しい順</option>
+                <option value="buy">仕入れ日順</option>
+              </select>
+            </div>
             {[...listSales].sort((a, b) => {
+              if (salesSort === 'new') {
+                const sa = a.saleDate || '', sb = b.saleDate || '';
+                if (sa !== sb) return sa < sb ? 1 : -1;
+                return String(_regAt(b)).localeCompare(String(_regAt(a)));
+              }
               const ia = data.inventory.find(i => i.id === a.inventoryId) || {};
               const ib = data.inventory.find(i => i.id === b.inventoryId) || {};
               const da = ia.purchaseDate || a.purchaseDate || '';
@@ -14692,25 +14768,23 @@ const SalesTab = () => {
               // 仕入れ日の昇順（古い仕入れ順）。同日は売却日の昇順
               if (da !== db) return da < db ? -1 : 1;
               return (a.saleDate||'') < (b.saleDate||'') ? -1 : 1;
-            }).map(s => {
+            }).slice(0, (_sqWords.length || salesView !== 'all') ? undefined : listLimit).map(s => {
               const item = data.inventory.find(i => i.id === s.inventoryId);
               const sProfitRate = s.salePrice > 0 ? Math.round((s.profit || 0) / s.salePrice * 100) : 0;
               const isProfit = (s.profit || 0) >= 0;
               const incomplete = isSaleIncomplete(s);
               const roOnly = isRevenueOnlySale(s);
               return (
-                <div key={s.id} className="card" style={{padding:'12px 14px',marginBottom:8,display:'flex',gap:12,alignItems:'center',cursor:'pointer',
+                <div key={s.id} className="card" style={{padding:'10px 12px',marginBottom:8,display:'flex',gap:10,alignItems:'center',cursor:'pointer',
                   borderLeft: incomplete ? '3px solid #f59e0b' : (roOnly ? '3px solid #2563eb' : 'none')}}
                   onClick={() => { if (s.shippingUnknown && salesView === 'noship') setShipEdit(s); else if (roOnly) setSalesView('unlinked'); else openEdit(s); }}>
-                  <ItemThumbnail thumbId={item?.photos?.[0]?.thumbId} thumbDataUrl={item?.photos?.[0]?.thumbDataUrl} size={52} fallback="💰" />
+                  <ItemThumbnail thumbId={item?.photos?.[0]?.thumbId} thumbDataUrl={item?.photos?.[0]?.thumbDataUrl} size={46} fallback="💰" />
                   <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontWeight:700,fontSize:13,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',color:'#111',marginBottom:3}}>
-                      {(item?.brand || s.brand) && <span style={{color:'#aaa',fontWeight:700,fontSize:11,marginRight:5,textTransform:'uppercase'}}>{item?.brand || s.brand}</span>}
+                    <div style={{fontWeight:700,fontSize:13,lineHeight:1.35,color:'#111',marginBottom:3,overflow:'hidden',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical'}}>
                       {item?.productName || s.productName || s.mailTitle || s.memo || '商品'}
                     </div>
-                    <div style={{display:'flex',alignItems:'center',gap:5,flexWrap:'wrap'}}>
-                      <span style={{fontSize:11,background:'#f3f4f6',color:'#555',borderRadius:99,padding:'2px 8px',fontWeight:700}}>{s.platform}</span>
-                      <span style={{fontSize:11,color:'#bbb'}}>{s.saleDate}</span>
+                    <div style={{fontSize:11,color:'#888',marginBottom:3}}>{s.platform}・{_shortD(s.saleDate)}に売れた</div>
+                    <div style={{display:'flex',alignItems:'center',gap:4,flexWrap:'wrap'}}>
                       {isSaleInProgress(s) && (
                         <span style={{fontSize:10,background:'#fef3c7',color:'#b45309',borderRadius:99,padding:'1px 7px',fontWeight:700,border:'1px solid #fde68a'}}>{s.mailStatus === 'pending_payment' ? '💴' : '🚚'} {saleStatusLabel(s)}</span>
                       )}
@@ -14735,33 +14809,38 @@ const SalesTab = () => {
                         </span>
                       )}
                     </div>
-                    {(item?.purchaseDate || item?.purchaseStore || item?.storeName || item?.category) && (
-                      <div style={{display:'flex',alignItems:'center',gap:4,flexWrap:'wrap',marginTop:3}}>
-                        {item.purchaseDate && <span style={{fontSize:10,color:'#9ca3af'}}>仕入れ日 {item.purchaseDate}</span>}
-                        {(item.purchaseStore || item.storeName) && <span style={{fontSize:10,color:'#9ca3af'}}>・{item.purchaseStore||item.storeName}</span>}
-                        {item.category && <span style={{fontSize:10,color:'#9ca3af'}}>・{item.category}</span>}
+                    {(item?.purchaseDate || item?.purchaseStore || item?.storeName) && (
+                      <div style={{fontSize:10,color:'#9ca3af',marginTop:3,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                        仕入れ {_shortD(item.purchaseDate)}{(item.purchaseStore || item.storeName) ? '・' + (item.purchaseStore || item.storeName) : ''}
                       </div>
                     )}
                   </div>
                   <div style={{textAlign:'right',flexShrink:0}}>
-                    <div style={{fontWeight:800,fontSize:15,color:'#111',letterSpacing:'-0.02em'}}>¥{formatMoney(s.salePrice)}</div>
+                    <div style={{fontWeight:800,fontSize:14,color:'#111',letterSpacing:'-0.02em'}}>¥{formatMoney(s.salePrice)}</div>
                     {roOnly ? (
                       <div style={{fontSize:11,color:'#64748b',fontWeight:700,marginTop:2}}>利益 未計算</div>
                     ) : incomplete ? (
                       <div style={{fontSize:11,color:'#f59e0b',fontWeight:700,marginTop:2}}>集計対象外</div>
                     ) : (
                       <div style={{
-                        fontSize:12,fontWeight:700,marginTop:2,
+                        fontSize:11,fontWeight:700,marginTop:3,
                         color: isProfit ? '#16a34a' : '#dc2626',
                         background: isProfit ? '#f0fdf4' : '#fef2f2',
-                        borderRadius:99, padding:'2px 8px', display:'inline-block'}}>
-                        {isProfit ? '+' : ''}¥{formatMoney(s.profit)} ({sProfitRate}%)
+                        borderRadius:99, padding:'2px 6px', display:'inline-block'}}>
+                        {isProfit ? '+' : ''}¥{formatMoney(s.profit)}
+                        <span style={{fontSize:10,fontWeight:600,opacity:0.8,marginLeft:3}}>{sProfitRate}%</span>
                       </div>
                     )}
                   </div>
                 </div>
               );
             })}
+            {salesView === 'all' && !_sqWords.length && listSales.length > listLimit && (
+              <button onClick={() => setListLimit(n => n + 100)}
+                style={{width:'100%',marginTop:4,padding:'10px',borderRadius:10,border:'1px solid #e5e7eb',background:'#fff',color:'#555',fontSize:12,fontWeight:700,cursor:'pointer'}}>
+                もっと見る（あと{listSales.length - listLimit}件）
+              </button>
+            )}
           </>
         )}
         {salesView === 'trading' && tradingSales.length === 0 && (
