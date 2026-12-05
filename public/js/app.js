@@ -6430,12 +6430,12 @@ const PurchaseTab = () => {
                 calcMgmtNo={(ld) => isLotItem(editingItem)
                   ? lotMgmtNo({ ...editingItem, listDate: ld, purchasePrice: totalPurchaseTaxIn }, divisor)
                   : (form.purchaseDate && totalPurchaseTaxIn ? generateMgmtNo(form.purchaseDate, ld, totalPurchaseTaxIn, divisor) : '')}
-                onDone={({ draft, listDate, listed }) => {
-                  setForm(prev => ({ ...prev, listDate, listingDraft: draft }));
+                onDone={({ draft, listDate, listed, meas }) => {
+                  setForm(prev => ({ ...prev, listDate, listingDraft: draft, ...(meas || {}) }));
                   if (listed) setRegistrationMode('listed');
                   toast('✅ 出品日を入れました。下の「更新保存する」を押すと残ります');
                 }}
-                onSave={(dd) => setForm(prev => ({ ...prev, listingDraft: dd }))} />
+                onSave={(dd, meas) => setForm(prev => ({ ...prev, listingDraft: dd, ...(meas || {}) }))} />
             )}
             <details style={{marginBottom:8}}>
               <summary style={{fontSize:12,color:'#94a3b8',cursor:'pointer',marginBottom:6}}>前の説明文の作り方（のびSHOP用・自分用・りこぴ用）</summary>
@@ -7062,15 +7062,68 @@ const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast })
   const copiedTimer = React.useRef(null);
   React.useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const set = (k, v) => setD(p => ({ ...p, [k]: v }));
-  const m = getMeasure(item);
-  const cloth = measureIsCloth(m.type);
+  const m0 = getMeasure(item);
+  const cloth = measureIsCloth(m0.type);
+  // 実寸（2026-12-05 ユーザー「サイズ表記の下に、実寸の数字入れれるようにして。ヤフオクから読み取れる場合は、それをここに記載して」）
+  // 欄で直した値は出品文に使い、閉じる時に在庫の採寸（measure）にも残す
+  const MS_FIELDS = cloth
+    ? [['length', '着丈'], ['chest', '身幅'], ['shoulder', '肩幅'], ['sleeve', '袖丈'], ['totalLength', '総丈'], ['yuki', '裄丈']]
+    : [['h', 'タテ'], ['w', 'ヨコ'], ['d', 'マチ'], ['handle', '持ち手'], ['strapMin', 'ショルダー最短'], ['strapMax', 'ショルダー最長']];
+  const [ms, setMs] = React.useState(() => { const o = {}; MS_FIELDS.forEach(([k]) => { o[k] = m0[k] || ''; }); return o; });
+  const [yinfo, setYinfo] = React.useState(null); // { msg, lines, sheet }
+  const m = { ...m0, ...ms };
+  const msChanged = MS_FIELDS.some(([k]) => String(ms[k] || '') !== String(m0[k] || ''));
+  const measOut = () => msChanged ? applyMeasure({ ...m0, ...Object.fromEntries(MS_FIELDS.map(([k]) => [k, cleanMeasureNum(ms[k])])) }) : null;
+  React.useEffect(() => {
+    const aid = String(item.yahooAuctionId || '').trim();
+    if (!aid || measureEntries(m0).length) return;
+    let off = false;
+    setYinfo({ msg: 'ヤフオクの商品ページから採寸を読んでいます…' });
+    fetch('/api/yahoo-photos?size=1&aid=' + encodeURIComponent(aid), { headers: authHeaders() }).then(r => r.json()).then(j => {
+      if (off) return;
+      if (!j || !j.ok) { setYinfo({ msg: 'ヤフオクの商品ページを読めませんでした' }); return; }
+      const p = j.parsed || {};
+      const got = MS_FIELDS.filter(([k]) => p[k]);
+      if (got.length) setMs(prev => { const o = { ...prev }; got.forEach(([k]) => { if (!o[k]) o[k] = p[k]; }); return o; });
+      setYinfo({
+        msg: got.length ? '🔎 ヤフオクの商品ページから入れました（' + got.map(([, l]) => l).join('・') + '）。下の元の文と見比べてください'
+          : j.lot ? 'まとめ売りのページなので、採寸は入れていません' : j.sheet ? '採寸は商品ページの最後の写真（手書きの表）にあります' : '商品ページに、項目名つきの採寸が見つかりませんでした',
+        lines: j.sizeLines || [], sheet: j.sheet || '',
+      });
+    }).catch(() => { if (!off) setYinfo({ msg: 'ヤフオクの商品ページを読めませんでした' }); });
+    return () => { off = true; };
+  }, []);
   const noMeasure = measureEntries(m).length === 0;
   let mg = item.mgmtNo || '';
   try { if (calcMgmtNo && listDate) mg = calcMgmtNo(listDate) || mg; } catch (e) {}
-  const text = buildListingText(item, { ...d, mgmtNo: mg }, site);
+  const text = buildListingText({ ...item, measure: m }, { ...d, mgmtNo: mg }, site);
   const draftOut = () => { const { mgmtNo, ...rest } = d; return { ...rest, site }; };
-  const close = () => { if (onSave) onSave(draftOut()); onClose(); };
-  const done = () => { if (onDone) onDone({ draft: draftOut(), listDate, listed }); else if (onSave) onSave(draftOut()); onClose(); };
+  const close = () => { if (onSave) onSave(draftOut(), measOut()); onClose(); };
+  const done = () => { if (onDone) onDone({ draft: draftOut(), listDate, listed, meas: measOut() }); else if (onSave) onSave(draftOut(), measOut()); onClose(); };
+  const MeasureInputs = () => (
+    <div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3, minmax(0,1fr))',gap:8}}>
+        {MS_FIELDS.map(([k, l]) => (
+          <label key={k} style={{display:'flex',flexDirection:'column',gap:4,fontSize:12,fontWeight:700,color:'#475569'}}>
+            {l}
+            <div style={{display:'flex',alignItems:'center',gap:4}}>
+              <input inputMode="decimal" value={ms[k] || ''} onChange={e => { const v = e.target.value; setMs(p => ({ ...p, [k]: v })); }}
+                style={{...inp,padding:'9px 8px',fontSize:16,minWidth:0}} placeholder="—"/>
+              <span style={{fontSize:12,color:'#94a3b8'}}>cm</span>
+            </div>
+          </label>
+        ))}
+      </div>
+      {yinfo && <div style={{marginTop:8,fontSize:12,color:'#475569',lineHeight:1.6}}>{yinfo.msg}</div>}
+      {yinfo && yinfo.sheet && <img src={yinfo.sheet} alt="採寸表" referrerPolicy="no-referrer" style={{marginTop:6,width:'100%',borderRadius:10,border:'1px solid #e2e8f0'}}/>}
+      {yinfo && yinfo.lines && yinfo.lines.length > 0 && (
+        <details style={{marginTop:6}}>
+          <summary style={{fontSize:12,color:'#2563eb',cursor:'pointer'}}>ヤフオクの元の文を見る</summary>
+          <div style={{fontSize:12,color:'#334155',background:'#fff',border:'1px solid #e2e8f0',borderRadius:10,padding:8,marginTop:6,lineHeight:1.6,whiteSpace:'pre-wrap'}}>{yinfo.lines.join('\n')}</div>
+        </details>
+      )}
+    </div>
+  );
   // 後ろの画面がいっしょに動かないように止める（iPhone で固まったように見えるのを防ぐ）
   React.useEffect(() => {
     const b = document.body, prev = b.style.overflow;
@@ -7102,7 +7155,7 @@ const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast })
           ))}
         </div>
         <div style={{fontSize:12,color:'#64748b',marginTop:8,lineHeight:1.6}}>
-          {noMeasure ? <b style={{color:'#c2410c'}}>採寸が入っていません（編集で入れると自動で入ります）</b> : '採寸は在庫から入れています'}
+          {noMeasure ? <b style={{color:'#c2410c'}}>採寸が入っていません（下の「実寸」に入れると入ります）</b> : '採寸は下の「実寸」の数字を使っています'}
         </div>
 
         {H('商品内容')}
@@ -7120,10 +7173,17 @@ const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast })
         {Chips(LD_COLORS, 'color')}
         <input value={d.color} onChange={e => set('color', e.target.value)} placeholder="ほかの色は入力" style={{...inp,marginTop:8}}/>
 
+        {!cloth && (<>
+          {H('実寸（cm）')}
+          {MeasureInputs()}
+        </>)}
+
         {cloth && (<>
           {H('サイズ表記')}
           {Chips(LD_SIZES, 'sizeTag')}
           <input value={d.sizeTag} onChange={e => set('sizeTag', e.target.value)} placeholder="ほかの表記は入力（例：38 / 9AR）" style={{...inp,marginTop:8}}/>
+          {H('実寸（平置き・cm）')}
+          {MeasureInputs()}
           {H('ボタン（ケスカ）の数')}
           {Chips([['', '記載しない'],'無し','1','2','3','4','5','6'], 'buttons')}
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
@@ -11570,14 +11630,14 @@ const InventoryTab = () => {
       {draftFor && (
         <ListingDraftModal item={draftFor} toast={toast} onClose={() => setDraftFor(null)}
           calcMgmtNo={(ld) => { const cur = (data.inventory || []).find(i => i.id === draftFor.id) || draftFor; return mgmtNoAfterChange(cur, { ...cur, listDate: ld }, data.settings?.priceSplitDivisor || 100, data.inventory); }}
-          onDone={({ draft, listDate, listed }) => {
+          onDone={({ draft, listDate, listed, meas }) => {
             if (!selected || selected.id !== draftFor.id) { toast('⚠️ 商品の画面が閉じていたので、出品日は入れませんでした'); return; }
-            saveInlineField({ listingDraft: draft, listDate, ...(listed && selected.status !== 'sold' ? { status: 'listed', soldAt: undefined } : {}) });
+            saveInlineField({ listingDraft: draft, listDate, ...(meas || {}), ...(listed && selected.status !== 'sold' ? { status: 'listed', soldAt: undefined } : {}) });
           }}
-          onSave={(dd) => {
+          onSave={(dd, meas) => {
             const cur = (data.inventory || []).find(i => i.id === draftFor.id);
-            if (!cur || JSON.stringify(cur.listingDraft || null) === JSON.stringify(dd)) return;
-            setData({ ...data, inventory: data.inventory.map(i => i.id === draftFor.id ? { ...i, listingDraft: dd, updatedAt: new Date().toISOString() } : i) });
+            if (!cur || (!meas && JSON.stringify(cur.listingDraft || null) === JSON.stringify(dd))) return;
+            setData({ ...data, inventory: data.inventory.map(i => i.id === draftFor.id ? { ...i, listingDraft: dd, ...(meas || {}), updatedAt: new Date().toISOString() } : i) });
           }} />
       )}
       {/* 詳細モーダル */}
