@@ -6307,8 +6307,16 @@ const PurchaseTab = () => {
               📝 出品文を作る（メルカリ・ラクマ／ヤフオク）
             </button>
             {showListingDraft && (
-              <ListingDraftModal item={{ ...(editingItem || {}), ...form, mgmtNo }} toast={toast}
+              <ListingDraftModal item={{ ...(editingItem || {}), ...form, mgmtNo, status: registrationMode === 'listed' ? 'listed' : 'unlisted' }} toast={toast}
                 onClose={() => setShowListingDraft(false)}
+                calcMgmtNo={(ld) => isLotItem(editingItem)
+                  ? lotMgmtNo({ ...editingItem, listDate: ld, purchasePrice: totalPurchaseTaxIn }, divisor)
+                  : (form.purchaseDate && totalPurchaseTaxIn ? generateMgmtNo(form.purchaseDate, ld, totalPurchaseTaxIn, divisor) : '')}
+                onDone={({ draft, listDate, listed }) => {
+                  setForm(prev => ({ ...prev, listDate, listingDraft: draft }));
+                  if (listed) setRegistrationMode('listed');
+                  toast('✅ 出品日を入れました。下の「更新保存する」を押すと残ります');
+                }}
                 onSave={(dd) => setForm(prev => ({ ...prev, listingDraft: dd }))} />
             )}
             <details style={{marginBottom:8}}>
@@ -6837,7 +6845,7 @@ const ldDefaults = (it) => ({
   state: 'a', stateNote: '',
   color: it.colorDisplay || it.color || '',
   sizeTag: it.sizeTag || '表記無し',
-  buttons: '', name: '無し', pad: '無し',
+  buttons: '', name: '無し', pad: '無し', // buttons '' = 記載しない
   ...(it.listingDraft && typeof it.listingDraft === 'object' ? it.listingDraft : {}),
 });
 const buildListingText = (it, d, site) => {
@@ -6918,29 +6926,44 @@ const buildListingText = (it, d, site) => {
       '※入札後は以上をご了承いただけますと幸いです。',
       '',
     ] : []),
-    `管理番号：${it.mgmtNo || ''}`,
+    `管理番号：${d.mgmtNo != null ? d.mgmtNo : (it.mgmtNo || '')}`,
   ];
   return L.join('\n').replace(/\n{4,}/g, '\n\n\n');
 };
-const ListingDraftModal = ({ item, onClose, onSave, toast }) => {
+// onDone({ draft, listDate, listed }) …「完了」。calcMgmtNo(出品日) … その出品日での管理番号
+const ldYmd = (dt) => `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
+const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast }) => {
   const [d, setD] = React.useState(() => ldDefaults(item));
   const [site, setSite] = React.useState(() => (item.listingDraft && item.listingDraft.site) || 'mercari');
+  const [listDate, setListDate] = React.useState(() => item.listDate || ldYmd(new Date()));
+  const [listed, setListed] = React.useState(() => item.status !== 'listed');
   const set = (k, v) => setD(p => ({ ...p, [k]: v }));
   const m = getMeasure(item);
   const cloth = measureIsCloth(m.type);
   const noMeasure = measureEntries(m).length === 0;
-  const text = buildListingText(item, d, site);
-  const close = () => { if (onSave) onSave({ ...d, site }); onClose(); };
+  let mg = item.mgmtNo || '';
+  try { if (calcMgmtNo && listDate) mg = calcMgmtNo(listDate) || mg; } catch (e) {}
+  const text = buildListingText(item, { ...d, mgmtNo: mg }, site);
+  const draftOut = () => { const { mgmtNo, ...rest } = d; return { ...rest, site }; };
+  const close = () => { if (onSave) onSave(draftOut()); onClose(); };
+  const done = () => { if (onDone) onDone({ draft: draftOut(), listDate, listed }); else if (onSave) onSave(draftOut()); onClose(); };
+  // 後ろの画面がいっしょに動かないように止める（iPhone で固まったように見えるのを防ぐ）
+  React.useEffect(() => {
+    const b = document.body, prev = b.style.overflow;
+    b.style.overflow = 'hidden';
+    return () => { b.style.overflow = prev; };
+  }, []);
   const chip = (on) => ({ padding:'7px 11px', borderRadius:99, fontSize:13, fontWeight:700, cursor:'pointer', WebkitTapHighlightColor:'transparent',
     border: on ? '1.5px solid #1e293b' : '1px solid #e2e8f0', background: on ? '#1e293b' : '#fff', color: on ? '#fff' : '#334155' });
-  const H = ({ children }) => <div style={{fontSize:12,fontWeight:800,color:'#64748b',margin:'16px 0 8px',letterSpacing:'0.04em'}}>{children}</div>;
-  const Chips = ({ list, k }) => (
+  const H = (t) => <div style={{fontSize:12,fontWeight:800,color:'#64748b',margin:'16px 0 8px',letterSpacing:'0.04em'}}>{t}</div>;
+  // list の要素は 値 か [値, 表示]。'' は「記載しない」
+  const Chips = (list, k) => (
     <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
-      {list.map(v => <button key={v} style={chip(d[k] === v)} onClick={() => set(k, d[k] === v ? '' : v)}>{v}</button>)}
+      {list.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return <button key={l} style={chip(d[k] === v)} onClick={() => set(k, v === '' ? '' : (d[k] === v ? '' : v))}>{l}</button>; })}
     </div>
   );
   const inp = { width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:10, border:'1px solid #e2e8f0', fontSize:14, background:'#fff', color:'#111' };
-  return (
+  return ReactDOM.createPortal(
     <div style={{position:'fixed',inset:0,zIndex:100001,background:'#f8fafc',display:'flex',flexDirection:'column'}}>
       <div style={{display:'flex',alignItems:'center',gap:8,padding:'calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px',background:'#fff',borderBottom:'1px solid #e2e8f0'}}>
         <button onClick={close} style={{border:'none',background:'none',color:'#2563eb',fontSize:16,fontWeight:700,cursor:'pointer',padding:0}}>‹ 戻る</button>
@@ -6955,13 +6978,13 @@ const ListingDraftModal = ({ item, onClose, onSave, toast }) => {
           ))}
         </div>
         <div style={{fontSize:12,color:'#64748b',marginTop:8,lineHeight:1.6}}>
-          管理番号 {item.mgmtNo || '（なし）'}・{noMeasure ? <b style={{color:'#c2410c'}}>採寸が入っていません（編集で入れると自動で入ります）</b> : '採寸は在庫から入れています'}
+          {noMeasure ? <b style={{color:'#c2410c'}}>採寸が入っていません（編集で入れると自動で入ります）</b> : '採寸は在庫から入れています'}
         </div>
 
-        <H>商品内容</H>
+        {H('商品内容')}
         <textarea value={d.content} onChange={e => set('content', e.target.value)} rows={2} style={{...inp,resize:'vertical'}}/>
 
-        <H>状態</H>
+        {H('状態')}
         <div style={{display:'flex',flexDirection:'column',gap:6}}>
           {LD_STATES.map(([k, t]) => (
             <button key={k} onClick={() => set('state', k)} style={{...chip(d.state === k),borderRadius:10,textAlign:'left',fontWeight:600}}>{t}</button>
@@ -6969,32 +6992,50 @@ const ListingDraftModal = ({ item, onClose, onSave, toast }) => {
         </div>
         <input value={d.stateNote} onChange={e => set('stateNote', e.target.value)} placeholder="気になる点があれば（例：裏地に小さなシミ）" style={{...inp,marginTop:8}}/>
 
-        <H>カラー</H>
-        <Chips list={LD_COLORS} k="color"/>
+        {H('カラー')}
+        {Chips(LD_COLORS, 'color')}
         <input value={d.color} onChange={e => set('color', e.target.value)} placeholder="ほかの色は入力" style={{...inp,marginTop:8}}/>
 
         {cloth && (<>
-          <H>サイズ表記</H>
-          <Chips list={LD_SIZES} k="sizeTag"/>
-          <H>ボタン（ケスカ）の数</H>
-          <Chips list={['無し','1','2','3','4','5','6']} k="buttons"/>
+          {H('サイズ表記')}
+          {Chips(LD_SIZES, 'sizeTag')}
+          {H('ボタン（ケスカ）の数')}
+          {Chips([['', '記載しない'],'無し','1','2','3','4','5','6'], 'buttons')}
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
-            <div><H>ネーム刺繍</H><Chips list={['無し','有り']} k="name"/></div>
-            <div><H>肩パット</H><Chips list={['無し','有り']} k="pad"/></div>
+            <div>{H('ネーム刺繍')}{Chips(['無し','有り'], 'name')}</div>
+            <div>{H('肩パット')}{Chips(['無し','有り'], 'pad')}</div>
           </div>
         </>)}
 
-        <H>できあがり（{site === 'yahoo' ? 'ヤフオク用' : 'メルカリ・ラクマ用'}）</H>
+        {H('出品日と管理番号')}
+        <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
+          <button style={chip(listDate === ldYmd(new Date()))} onClick={() => setListDate(ldYmd(new Date()))}>今日</button>
+          <button style={chip(listDate === ldYmd(new Date(Date.now() - 86400000)))} onClick={() => setListDate(ldYmd(new Date(Date.now() - 86400000)))}>昨日</button>
+          <input type="date" value={listDate} onChange={e => setListDate(e.target.value)} style={{...inp,width:'auto',flex:'1 1 150px',padding:'7px 10px'}}/>
+        </div>
+        <div style={{marginTop:8,fontSize:13,color:'#111',fontWeight:700}}>管理番号：<span style={{fontFamily:'monospace'}}>{mg || '（仕入れ日・仕入れ値が無いので作れません）'}</span></div>
+        {onDone && item.status !== 'sold' && (
+          <label style={{display:'flex',alignItems:'center',gap:8,marginTop:8,fontSize:13,color:'#334155'}}>
+            <input type="checkbox" checked={listed} onChange={e => setListed(e.target.checked)} style={{width:18,height:18}}/>
+            完了の時に「出品中」にする
+          </label>
+        )}
+
+        {H(`できあがり（${site === 'yahoo' ? 'ヤフオク用' : 'メルカリ・ラクマ用'}）`)}
         <pre style={{whiteSpace:'pre-wrap',wordBreak:'break-word',background:'#fff',border:'1px solid #e2e8f0',borderRadius:12,padding:12,fontSize:12,lineHeight:1.6,color:'#111',margin:0,fontFamily:'inherit'}}>{text}</pre>
       </div>
-      <div style={{position:'fixed',left:0,right:0,bottom:0,padding:'10px 16px calc(env(safe-area-inset-bottom, 0px) + 10px)',background:'rgba(255,255,255,0.96)',borderTop:'1px solid #e2e8f0'}}>
+      <div style={{position:'fixed',left:0,right:0,bottom:0,display:'flex',gap:8,padding:'10px 16px calc(env(safe-area-inset-bottom, 0px) + 10px)',background:'rgba(255,255,255,0.96)',borderTop:'1px solid #e2e8f0'}}>
         <button onClick={() => { copyToClipboard(text).then(ok => toast && toast(ok ? '📋 ' + (site === 'yahoo' ? 'ヤフオク用' : 'メルカリ・ラクマ用') + 'をコピーしました（' + text.length + '文字）' : 'コピー失敗：手動でコピーしてください')); if (onSave) onSave({ ...d, site }); }}
-          style={{width:'100%',padding:'14px',borderRadius:12,border:'none',background:'#1e293b',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer'}}>
-          📋 全文コピー（{text.length}文字）
+          style={{flex:1,padding:'14px 8px',borderRadius:12,border:'none',background:'#1e293b',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer'}}>
+          📋 コピー（{text.length}文字）
+        </button>
+        <button onClick={done}
+          style={{flex:'0 0 34%',padding:'14px 8px',borderRadius:12,border:'none',background:'#16a34a',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer'}}>
+          ✓ 完了
         </button>
       </div>
     </div>
-  );
+  , document.body);
 };
 const MeasureForm = ({ value, onChange, big }) => {
   const m = value;
@@ -11365,6 +11406,11 @@ const InventoryTab = () => {
 
       {draftFor && (
         <ListingDraftModal item={draftFor} toast={toast} onClose={() => setDraftFor(null)}
+          calcMgmtNo={(ld) => { const cur = (data.inventory || []).find(i => i.id === draftFor.id) || draftFor; return mgmtNoAfterChange(cur, { ...cur, listDate: ld }, data.settings?.priceSplitDivisor || 100, data.inventory); }}
+          onDone={({ draft, listDate, listed }) => {
+            if (!selected || selected.id !== draftFor.id) { toast('⚠️ 商品の画面が閉じていたので、出品日は入れませんでした'); return; }
+            saveInlineField({ listingDraft: draft, listDate, ...(listed && selected.status !== 'sold' ? { status: 'listed', soldAt: undefined } : {}) });
+          }}
           onSave={(dd) => {
             const cur = (data.inventory || []).find(i => i.id === draftFor.id);
             if (!cur || JSON.stringify(cur.listingDraft || null) === JSON.stringify(dd)) return;
