@@ -3561,6 +3561,7 @@ const PurchaseTab = () => {
   });
   const [generatedDesc, setGeneratedDesc] = React.useState('');
   const [descFormat, setDescFormat] = React.useState('nobi'); // 'nobi' | 'self' | 'riko'
+  const [showListingDraft, setShowListingDraft] = React.useState(false); // 出品文を作る（2026-12-05）
   const [showDesc, setShowDesc] = React.useState(false);
   const [purchaseType, setPurchaseType] = React.useState('store'); // 'store' | 'online'
   const [storeCustomText, setStoreCustomText] = React.useState(null); // null=選択モード, string=手入力モード
@@ -6300,6 +6301,18 @@ const PurchaseTab = () => {
               </div>
             )}
 
+            {/* 出品文を作る（在庫の情報から自動＋タップで選ぶ） */}
+            <button onClick={() => setShowListingDraft(true)}
+              style={{width:'100%',marginBottom:10,padding:'13px',borderRadius:12,border:'none',background:'#1e293b',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer'}}>
+              📝 出品文を作る（メルカリ・ラクマ／ヤフオク）
+            </button>
+            {showListingDraft && (
+              <ListingDraftModal item={{ ...(editingItem || {}), ...form, mgmtNo }} toast={toast}
+                onClose={() => setShowListingDraft(false)}
+                onSave={(dd) => setForm(prev => ({ ...prev, listingDraft: dd }))} />
+            )}
+            <details style={{marginBottom:8}}>
+              <summary style={{fontSize:12,color:'#94a3b8',cursor:'pointer',marginBottom:6}}>前の説明文の作り方（のびSHOP用・自分用・りこぴ用）</summary>
             {/* 商品説明生成 */}
             <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:8}}>
               {/* フォーマット切替 */}
@@ -6315,6 +6328,7 @@ const PurchaseTab = () => {
             </div>
             <button className="btn-secondary" style={{width:'100%',marginBottom:8}}
               onClick={generateDescription}>📝 商品説明文を生成（{descFormat==='nobi'?'のびSHOP用':descFormat==='riko'?'りこぴ用':'自分用'}）</button>
+            </details>
 
             {showDesc && (
               <div style={{marginBottom:12}}>
@@ -6802,6 +6816,185 @@ const applyMeasure = (m) => {
   const cloth = measureIsCloth(m.type);
   const v = cloth ? [m.length, m.chest, m.shoulder, m.sleeve] : [m.h, m.w, m.d, m.strapMax || m.strapMin];
   return { measure: m, sizeM1: v[0] || '', sizeM2: v[1] || '', sizeM3: v[2] || '', sizeM4: v[3] || '' };
+};
+
+// ============================================================
+// 出品文を作る（2026-12-05）：在庫の情報（商品名・採寸・サイズ表記・管理番号）から自動で作り、
+// 状態・カラー・ボタン数などはタップで選ぶ。メルカリ・ラクマ用／ヤフオク用（#なし＋発送の備考）
+// 選んだ内容は item.listingDraft に残す（次に開いた時も同じ）
+// ============================================================
+const LD_STATES = [
+  ['a', '大きく目立つ傷汚れは無いように思います。'],
+  ['b', '目立った傷や汚れは無く、綺麗な状態だと思います。'],
+  ['c', '多少の使用感はありますが、まだまだ綺麗な状態です。'],
+  ['d', '使用感・傷や汚れがあります。写真をご確認ください。'],
+];
+const LD_COLORS = ['ブラウン系', '暗め茶系', 'ダークブラウン系', '黒系', '白系', 'グレー系', 'ベージュ系', 'シルバー系', 'ピンク系', 'ネイビー系', 'カーキ系', 'ワインレッド系', 'マルチカラー'];
+const LD_SIZES = ['表記無し', '7号', '9号', '11号', '13号', '15号', 'S', 'M', 'L', 'XL', 'F'];
+const LD_CLOTH_LABEL = { totalLength: '総丈', length: '着丈', chest: '身幅', shoulder: '肩幅', sleeve: '袖丈', yuki: 'ゆき丈' };
+const ldDefaults = (it) => ({
+  content: it.productName || '',
+  state: 'a', stateNote: '',
+  color: it.colorDisplay || it.color || '',
+  sizeTag: it.sizeTag || '表記無し',
+  buttons: '', name: '無し', pad: '無し',
+  ...(it.listingDraft && typeof it.listingDraft === 'object' ? it.listingDraft : {}),
+});
+const buildListingText = (it, d, site) => {
+  const m = getMeasure(it);
+  const cloth = measureIsCloth(m.type);
+  const fur = it.category === '毛皮' || m.type === '毛皮類';
+  const ms = cloth
+    ? MEASURE_CLOTH_FIELDS.filter(([k]) => m[k]).map(([k]) => `${LD_CLOTH_LABEL[k]}　${m[k]}cm`)
+    : measureEntries(m).map(([l, v]) => `${l}　${v}cm`);
+  const stateText = (LD_STATES.find(([k]) => k === d.state) || LD_STATES[0])[1];
+  const L = [
+    'We offer immediate purchase approval. Our store deals exclusively in authentic products, so please feel confident in making your purchase.',
+    '',
+    '無言購入&即購入OK！',
+    '',
+    '※他サイトでも出品中のため、売り切れた場合は急な出品停止もあります。ご了承下さい。',
+    '',
+    ...(site === 'yahoo' ? [] : [getHashtag(it.category, it.gender), '']),
+    '☆商品内容☆',
+    '',
+    d.content || it.productName || '',
+    '',
+    '○状態',
+    '',
+    stateText,
+    ...(d.stateNote ? [d.stateNote] : []),
+    '',
+    '画像ご確認お願いいたします。',
+    ...(fur ? ['リアルファー特有の若干の抜け毛、色むら匂いについては毛皮本来の風合いになりますご了承ください'] : []),
+    'まだまだ' + (cloth ? '着て' : '使って') + '頂けるお品だと思いますが中古品であることをご理解の上ご検討ください',
+    '',
+    '○カラー',
+    d.color || '（色味を入れる）',
+    '',
+    '○サイズ',
+    '',
+    ...(cloth ? [`サイズ ${d.sizeTag || '表記無し'}`, '', '実寸サイズを参考にして下さい。', ''] : []),
+    cloth ? '平置き採寸' : '採寸',
+    ...(ms.length ? ms : ['（採寸を入れてください）']),
+    ...(cloth ? [
+      ...(d.buttons ? [`ボタン(ケスカ)の数　${d.buttons}`] : []),
+      `ネーム刺繍 ${d.name || '無し'}`,
+      `肩パット ${d.pad || '無し'}`,
+      '',
+      '※総丈　襟先〜裾先',
+      '※着丈　首後ろ襟の縫い目〜裾先',
+      '※身幅　右脇下〜左脇下',
+      '※肩幅　左肩の端～右肩の端',
+      '※袖丈　肩先〜袖先',
+      '※ゆき丈　袖先〜首中心 曲線に沿って計測',
+    ] : []),
+    '',
+    '',
+    '素人採寸な為多少の誤差はご了承ください。',
+    '',
+    '☆注意事項☆',
+    '商品は大手リサイクルや古物市場で購入した物になります。',
+    '商品の状態は※写真を参照にお願い致します。',
+    '中古商品になりますのでキズや擦れなどはあります。',
+    '見落としもある場合もございますので',
+    '※写真にてご判断をお願い致します。',
+    '',
+    '☆梱包・発送☆',
+    '基本的には当日〜翌日発送を心がけております。',
+    'コンパクトにして発送致します。',
+    '折りたたみシワが付く事がありますのでご了承ください。',
+    'よろしくお願い申し上げます。',
+    '',
+    ...(site === 'yahoo' ? [
+      '■備考〜発送について〜',
+      '・発送サイズに関して、',
+      'お伝えした送料に対して',
+      '実際の発送サイズに多少の誤差が',
+      '生じる可能性がございますが、',
+      'ご了承お願い申し上げます。',
+      '※お支払いいただく送料に',
+      '変更はありませんのでご安心ください。',
+      '※入札後は以上をご了承いただけますと幸いです。',
+      '',
+    ] : []),
+    `管理番号：${it.mgmtNo || ''}`,
+  ];
+  return L.join('\n').replace(/\n{4,}/g, '\n\n\n');
+};
+const ListingDraftModal = ({ item, onClose, onSave, toast }) => {
+  const [d, setD] = React.useState(() => ldDefaults(item));
+  const [site, setSite] = React.useState(() => (item.listingDraft && item.listingDraft.site) || 'mercari');
+  const set = (k, v) => setD(p => ({ ...p, [k]: v }));
+  const m = getMeasure(item);
+  const cloth = measureIsCloth(m.type);
+  const noMeasure = measureEntries(m).length === 0;
+  const text = buildListingText(item, d, site);
+  const close = () => { if (onSave) onSave({ ...d, site }); onClose(); };
+  const chip = (on) => ({ padding:'7px 11px', borderRadius:99, fontSize:13, fontWeight:700, cursor:'pointer', WebkitTapHighlightColor:'transparent',
+    border: on ? '1.5px solid #1e293b' : '1px solid #e2e8f0', background: on ? '#1e293b' : '#fff', color: on ? '#fff' : '#334155' });
+  const H = ({ children }) => <div style={{fontSize:12,fontWeight:800,color:'#64748b',margin:'16px 0 8px',letterSpacing:'0.04em'}}>{children}</div>;
+  const Chips = ({ list, k }) => (
+    <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+      {list.map(v => <button key={v} style={chip(d[k] === v)} onClick={() => set(k, d[k] === v ? '' : v)}>{v}</button>)}
+    </div>
+  );
+  const inp = { width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:10, border:'1px solid #e2e8f0', fontSize:14, background:'#fff', color:'#111' };
+  return (
+    <div style={{position:'fixed',inset:0,zIndex:100001,background:'#f8fafc',display:'flex',flexDirection:'column'}}>
+      <div style={{display:'flex',alignItems:'center',gap:8,padding:'calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px',background:'#fff',borderBottom:'1px solid #e2e8f0'}}>
+        <button onClick={close} style={{border:'none',background:'none',color:'#2563eb',fontSize:16,fontWeight:700,cursor:'pointer',padding:0}}>‹ 戻る</button>
+        <div style={{flex:1,textAlign:'center',fontWeight:800,fontSize:16}}>出品文を作る</div>
+        <div style={{width:52}}/>
+      </div>
+      <div style={{flex:1,overflowY:'auto',padding:'12px 16px 120px',WebkitOverflowScrolling:'touch'}}>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:4,background:'#e2e8f0',borderRadius:12,padding:4}}>
+          {[['mercari','メルカリ・ラクマ'],['yahoo','ヤフオク']].map(([v, l]) => (
+            <button key={v} onClick={() => setSite(v)} style={{padding:'9px 0',borderRadius:9,border:'none',fontWeight:800,fontSize:14,cursor:'pointer',
+              background: site === v ? '#fff' : 'transparent', color: site === v ? '#111' : '#64748b', boxShadow: site === v ? '0 1px 3px rgba(0,0,0,0.12)' : 'none'}}>{l}</button>
+          ))}
+        </div>
+        <div style={{fontSize:12,color:'#64748b',marginTop:8,lineHeight:1.6}}>
+          管理番号 {item.mgmtNo || '（なし）'}・{noMeasure ? <b style={{color:'#c2410c'}}>採寸が入っていません（編集で入れると自動で入ります）</b> : '採寸は在庫から入れています'}
+        </div>
+
+        <H>商品内容</H>
+        <textarea value={d.content} onChange={e => set('content', e.target.value)} rows={2} style={{...inp,resize:'vertical'}}/>
+
+        <H>状態</H>
+        <div style={{display:'flex',flexDirection:'column',gap:6}}>
+          {LD_STATES.map(([k, t]) => (
+            <button key={k} onClick={() => set('state', k)} style={{...chip(d.state === k),borderRadius:10,textAlign:'left',fontWeight:600}}>{t}</button>
+          ))}
+        </div>
+        <input value={d.stateNote} onChange={e => set('stateNote', e.target.value)} placeholder="気になる点があれば（例：裏地に小さなシミ）" style={{...inp,marginTop:8}}/>
+
+        <H>カラー</H>
+        <Chips list={LD_COLORS} k="color"/>
+        <input value={d.color} onChange={e => set('color', e.target.value)} placeholder="ほかの色は入力" style={{...inp,marginTop:8}}/>
+
+        {cloth && (<>
+          <H>サイズ表記</H>
+          <Chips list={LD_SIZES} k="sizeTag"/>
+          <H>ボタン（ケスカ）の数</H>
+          <Chips list={['無し','1','2','3','4','5','6']} k="buttons"/>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+            <div><H>ネーム刺繍</H><Chips list={['無し','有り']} k="name"/></div>
+            <div><H>肩パット</H><Chips list={['無し','有り']} k="pad"/></div>
+          </div>
+        </>)}
+
+        <H>できあがり（{site === 'yahoo' ? 'ヤフオク用' : 'メルカリ・ラクマ用'}）</H>
+        <pre style={{whiteSpace:'pre-wrap',wordBreak:'break-word',background:'#fff',border:'1px solid #e2e8f0',borderRadius:12,padding:12,fontSize:12,lineHeight:1.6,color:'#111',margin:0,fontFamily:'inherit'}}>{text}</pre>
+      </div>
+      <div style={{position:'fixed',left:0,right:0,bottom:0,padding:'10px 16px calc(env(safe-area-inset-bottom, 0px) + 10px)',background:'rgba(255,255,255,0.96)',borderTop:'1px solid #e2e8f0'}}>
+        <button onClick={() => { copyToClipboard(text).then(ok => toast && toast(ok ? '📋 ' + (site === 'yahoo' ? 'ヤフオク用' : 'メルカリ・ラクマ用') + 'をコピーしました（' + text.length + '文字）' : 'コピー失敗：手動でコピーしてください')); if (onSave) onSave({ ...d, site }); }}
+          style={{width:'100%',padding:'14px',borderRadius:12,border:'none',background:'#1e293b',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer'}}>
+          📋 全文コピー（{text.length}文字）
+        </button>
+      </div>
+    </div>
+  );
 };
 const MeasureForm = ({ value, onChange, big }) => {
   const m = value;
@@ -8191,6 +8384,7 @@ const InventoryTab = () => {
   const [storeFilter, setStoreFilter] = React.useState(''); // 仕入れ先で絞り込み
   const [catFilter, setCatFilter] = React.useState('');     // カテゴリで絞り込み（毛皮・バッグなど。2026-11-25）
   const [selected, setSelected] = React.useState(null);
+  const [draftFor, setDraftFor] = React.useState(null); // 出品文を作る画面を開いている商品
   const [detailEditField, setDetailEditField] = React.useState(null);  // 商品詳細のタップ編集中の項目（'purchasePrice'|'listPrice'）
   const [detailEditDraft, setDetailEditDraft] = React.useState('');
   React.useEffect(() => { setDetailEditField(null); }, [selected?.id]);
@@ -11169,6 +11363,14 @@ const InventoryTab = () => {
         </div>
       )}
 
+      {draftFor && (
+        <ListingDraftModal item={draftFor} toast={toast} onClose={() => setDraftFor(null)}
+          onSave={(dd) => {
+            const cur = (data.inventory || []).find(i => i.id === draftFor.id);
+            if (!cur || JSON.stringify(cur.listingDraft || null) === JSON.stringify(dd)) return;
+            setData({ ...data, inventory: data.inventory.map(i => i.id === draftFor.id ? { ...i, listingDraft: dd, updatedAt: new Date().toISOString() } : i) });
+          }} />
+      )}
       {/* 詳細モーダル */}
       {selected && (
         <div className="modal-overlay" onClick={() => { setSelected(null); setSplitMode(false); setSplitItems([]); }}>
@@ -11207,6 +11409,9 @@ const InventoryTab = () => {
                   )}
                   <div style={{flex:1,minWidth:0,display:'grid',gridTemplateColumns:'repeat(2, minmax(0, 1fr))',gap:8,alignContent:'start'}}>
                     <button className="btn-secondary" style={cb} onClick={() => openEditFromDetail(selected)}>✏️ 編集</button>
+                    {selected.status !== 'sold' && (
+                      <button style={{...cb,border:'1.5px solid #1e293b',background:'#1e293b',color:'#fff'}} onClick={() => { const dv = data.settings?.priceSplitDivisor || 100; const no = selected.mgmtNo || (isLotItem(selected) ? lotMgmtNo(selected, dv) : (selected.purchaseDate && selected.purchasePrice ? generateMgmtNo(selected.purchaseDate, selected.listDate, selected.purchasePrice, dv) : '')); setDraftFor({ ...selected, mgmtNo: no }); }}>📝 出品文</button>
+                    )}
                     {selected.status !== 'sold' && (
                       <button className="btn-primary" style={cb} onClick={() => markAsSold(selected)}>🎉 売れた！</button>
                     )}
