@@ -365,8 +365,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var ids={}; (r.items||[]).forEach(function(x){ ids[x.title]=x.id; });
     var lk=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="https://jp.mercari.com/item/'+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
     if(res.length){ var nc=res.filter(function(x){return x.comment;}).length;
+      // 上位表示：値下げの後に検索（新しい順）の上の方に出たのを確かめた点数（2026-12-05 ユーザー「値下げされたものは上位表示されてるかも知りたい」）
+      var nd=res.filter(function(x){return x.after>0&&x.after<x.before;}).length, nt=res.filter(function(x){return x.top;}).length;
       h+='<div class="rsum">'+(dl?nc+'点で前のコメントを消しました':c?nc+'点にコメントを書きました':res.length+'点を値下げ'+(nc?'・コメント'+nc+'点':''))+'</div>';
-      h+='<details><summary>くわしく（品名を押すと商品ページ）</summary><ul class="res">'+res.map(function(x){ return '<li>'+lk(x)+'<span class="p">'+(dl?(x.comment?'消した':'消す物なし'):c?(x.comment?'書いた':'書けず'):yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）'))+'</span></li>'; }).join('')+'</ul></details>'; }
+      if(!c&&nd) h+='<div class="rsum">上位表示：'+nt+'点 確認'+(nt<nd?'（残り'+(nd-nt)+'点は反映待ち。25分ほどかかる物もあります）':'')+'</div>';
+      h+='<details><summary>くわしく（品名を押すと商品ページ）</summary><ul class="res">'+res.map(function(x){ return '<li>'+lk(x)+'<span class="p">'+(dl?(x.comment?'消した':'消す物なし'):c?(x.comment?'書いた':'書けず'):yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）')+(x.after<x.before?(x.top?'・上位':'・反映待ち'):''))+'</span></li>'; }).join('')+'</ul></details>'; }
     else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details><summary>商品を見る（'+r.items.length+'点）</summary><ul class="res">'+r.items.map(function(x){ return '<li>'+lk(x)+'<span class="p">'+(x.price?yen(x.price):'')+'</span></li>'; }).join('')+'</ul></details>';
     if(r.status==='waiting'&&r.comment) h+='<div class="note">コメント：'+esc(line1(r.comment))+'…</div>';
     if(r.note) h+='<div class="note">'+esc(r.note)+'</div>';

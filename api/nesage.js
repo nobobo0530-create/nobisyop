@@ -52,7 +52,29 @@ export default async function handler(req, res) {
       if (req.query && req.query.items) {
         const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
         const it = (Array.isArray(r) && r[0] && r[0].data) || {};
-        return res.status(200).json({ ok: true, items: it.items || [], at: it.at || null });
+        // 済んだ予約（値下げできた・コメントを書けた物）を一覧に重ねる：更新日を済んだ時刻に、値段を下げた後の値段にする。
+        // 「古い順」で同じ商品が先頭に残り、次の予約と重ならないように（2026-12-05 ユーザー「終わったら古い順を更新して欲しい」）。
+        // 一覧を Mac が読み直した後でも、コメントだけではメルカリの更新日は変わらないので、ここで毎回重ねる（残っている予約40件ぶん）。
+        const items = (it.items || []).map(x => ({ ...x }));
+        try {
+          const byId = {}, byTitle = {};
+          items.forEach(x => { byId[x.id] = x; if (x.title) byTitle[x.title] = x; });
+          const snapAt = it.at ? new Date(it.at).getTime() / 1000 : 0;
+          (await load()).reservations.forEach(rv => {
+            if (!(rv.status === 'done' || rv.status === 'failed') || !rv.finishedAt || rv.kind === 'del') return;
+            const t = Math.floor(new Date(rv.finishedAt).getTime() / 1000);
+            const ids = {}; (rv.items || []).forEach(x => { ids[x.title] = x.id; });
+            (rv.results || []).forEach(x => {
+              const dropped = x.after > 0 && x.after < x.before;
+              if (!(dropped || x.comment)) return;
+              const y = byId[x.id || ids[x.title]] || byTitle[x.title];
+              if (!y) return;
+              if (!(y.updated >= t)) { y.updated = t; y.handled = rv.kind === 'comment' ? 'comment' : 'nesage'; }
+              if (dropped && t > snapAt && x.after < y.price) y.price = x.after;
+            });
+          });
+        } catch (e) { /* 重ねられなくても一覧はそのまま出す */ }
+        return res.status(200).json({ ok: true, items, at: it.at || null });
       }
       return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
     }
