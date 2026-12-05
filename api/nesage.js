@@ -90,6 +90,8 @@ export default async function handler(req, res) {
         if (!r.comment || !r.comment.trim()) return res.status(400).json({ ok: false, error: 'コメントの文を入れてください' });
         r.kind = 'comment';
       }
+      // kind='del'：値下げもコメントもせず、前に書いた自分のコメント（候補の文と同じ・似ている物）だけ消す
+      if (b.kind === 'del') { r.kind = 'del'; r.comment = ''; }
       d.reservations.unshift(r);
       d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
       await save(d);
@@ -102,7 +104,7 @@ export default async function handler(req, res) {
       if (o.status !== 'failed') return res.status(409).json({ ok: false, error: 'うまくいかなかった予約だけ、やり直せます' });
       if (d.reservations.some(r => r.status === 'running' || (r.status === 'waiting' && r.retryOf === o.id)))
         return res.status(409).json({ ok: false, error: 'いま動いている予約か、やり直し待ちがあります。終わってからにしてください' });
-      const doneTitles = new Set((o.results || []).filter(x => (o.kind === 'comment' ? x.comment : x.after && x.after < x.before)).map(x => x.title));
+      const doneTitles = new Set((o.results || []).filter(x => (o.kind === 'comment' || o.kind === 'del' ? x.comment : x.after && x.after < x.before)).map(x => x.title));
       const r = { id: 'r' + Date.now().toString(36), at: nowIso(), status: 'waiting', createdAt: nowIso(), retryOf: o.id };
       if (o.kind) r.kind = o.kind;
       if ('comment' in o) r.comment = o.comment;

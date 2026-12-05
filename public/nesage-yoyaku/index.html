@@ -38,6 +38,8 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .card.c3{--accent:var(--c3);--soft:var(--t3);--accent-ink:var(--on)}
 .card.c4{--accent:var(--c4);--soft:var(--t4);--accent-ink:var(--on)}
 #kinds button[data-k=comment].on{background:var(--cv)}
+#kinds button[data-k=del].on{background:var(--ink);color:var(--card)}
+.bar.dl button.go{background:var(--ink);color:var(--card);box-shadow:none}
 .no{width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .sh .grow{flex:1}
 .hint{font-size:13px;color:var(--sub);line-height:1.65;margin:10px 0 0}
@@ -164,7 +166,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <section id="pNew">
     <div class="card c1">
       <div class="sh"><span class="no">1</span>やること</div>
-      <div class="seg" id="kinds"><button data-k="nesage" class="on">値下げする</button><button data-k="comment">コメントだけ</button></div>
+      <div class="seg three" id="kinds"><button data-k="nesage" class="on">値下げ</button><button data-k="comment">コメントだけ</button><button data-k="del">消すだけ</button></div>
       <p class="hint" id="kindHint"></p>
     </div>
 
@@ -205,6 +207,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
         <div class="saved" id="cmSaved"></div>
       </div>
       <p class="hint" id="cmOff" hidden style="margin-top:0">コメントは書きません。値下げだけします。</p>
+      <p class="hint" id="delNote" hidden style="margin-top:0">新しいコメントは書きません。選んだ商品から、自分の前のコメントのうち、保存してある候補（値下げ用・コメントだけ用）と同じか、日付や「明日まで」「本日ラスト」だけ違う文を消します。お客さんのコメントや、自分の返事は消しません。</p>
     </div>
 
     <div class="card c4">
@@ -262,9 +265,9 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   // ---- 1 やること ----
   [].forEach.call($('kinds').children,function(b){ b.onclick=function(){ kind=b.getAttribute('data-k'); onOnly($('kinds'),b); kindShow(); }; });
-  function kindShow(){ var c=kind==='comment';
-    $('kindHint').textContent=c?'値段は変えずに、選んだ商品へコメントだけ書きます。':'選んだ商品を5%値下げします（100円未満は切り捨て）。';
-    $('autoHint').textContent=c?'最後の更新が古い物から順に、この点数だけコメントを書きます。この24時間に更新した物と3,000円未満の物は除きます。':'最後の更新が古い物から順に、この点数だけ下げます。この24時間に更新した物と3,000円未満の物は除きます。';
+  function kindShow(){ var c=kind==='comment', dl=kind==='del';
+    $('kindHint').textContent=dl?'値段もコメントも足さずに、前に書いた自分のコメントだけ消します。':c?'値段は変えずに、選んだ商品へコメントだけ書きます（前のコメントは消してから書きます）。':'選んだ商品を5%値下げします（100円未満は切り捨て）。';
+    $('autoHint').textContent=(dl?'最後の更新が古い物から順に、この点数だけ前のコメントを消します。':c?'最後の更新が古い物から順に、この点数だけコメントを書きます。':'最後の更新が古い物から順に、この点数だけ下げます。')+'この24時間に更新した物と3,000円未満の物は除きます。';
     cmShow(); if(ITEMS.length) renderItems(); summary(); }
 
   // ---- 2 商品 ----
@@ -279,7 +282,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     if(!ITEMS.length){ P.innerHTML='<div class="empty">一覧がまだありません。下の「一覧を新しくする」を押すと、Mac が15分以内に読み込みます。</div>'; return; }
     var a=sortList(matches());
     if(!a.length){ P.innerHTML='<div class="empty">見つかりません。</div>'; return; }
-    var c=kind==='comment';
+    var c=kind!=='nesage';
     P.innerHTML=a.slice(0,shown).map(function(x){ var s=!!picked[x.id];
       return '<div class="pi'+(s?' sel':'')+(BOOKED[x.id]&&!s?' dim':'')+'" data-id="'+x.id+'"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""><div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+(c?'<b class="cur">'+yen(x.price)+'</b>':yen(x.price)+' → <b>'+yen(newP(x.price))+'</b>')+(x.updated?'　'+daysAgo(x.updated):'')+(BOOKED[x.id]?'<span class="tag">予約済み</span>':'')+'</div></div><div class="ck">'+(s?'✓':'')+'</div></div>'; }).join('')
       +(a.length>shown?'<button class="more" id="more">もっと見る（あと'+(a.length-shown)+'点）</button>':'');
@@ -291,13 +294,13 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   ADDS.forEach(function(n){ var b=document.createElement('button'); b.textContent='+'+n; b.onclick=function(){ addOld(n); }; $('adds').appendChild(b); });
   function addOld(n){
     // 今の並び順の上から足す（並び順は変えない）。値下げの時は、この24時間に更新した物（さっき下げた物）を除く
-    var d=+$('bulkDays').value, now=Date.now()/1000, lim=d?now-d*86400:(kind==='comment'?9e9:now-86400);
+    var d=+$('bulkDays').value, now=Date.now()/1000, lim=d?now-d*86400:(kind!=='nesage'?9e9:now-86400);
     var cand=sortList(matches().filter(function(x){ return (d?(x.updated&&x.updated<=lim):(!x.updated||x.updated<=lim))&&x.price>=3000&&!picked[x.id]&&!BOOKED[x.id]; }));
     var add=0, first=null; cand.some(function(x){ if(add>=n||nPicked()>=100) return true; picked[x.id]={id:x.id,title:x.title,price:x.price}; if(!first) first=x.id; add++; });
     var left=cand.length-add;
     // 足した物より上で、条件に合わず飛ばした物の数（「上から」なのに上がチェックされない時に理由が分かるように）
     var all=sortList(matches()), fi=0, skip=0; all.some(function(x,i){ if(x.id===first){ fi=i; return true; } if(!picked[x.id]) skip++; });
-    var why=[]; if(d) why.push('更新'+d+'日以上前でない'); else if(kind!=='comment') why.push('今日更新した'); why.push('3,000円未満'); why.push('予約済み');
+    var why=[]; if(d) why.push('更新'+d+'日以上前でない'); else if(kind==='nesage') why.push('今日更新した'); why.push('3,000円未満'); why.push('予約済み');
     $('qmsg').textContent=add?(add+'点を足しました。'+(skip?'上の'+skip+'点は条件に合わないので飛ばしました（'+why.join('・')+'）。':'')+(nPicked()>=100?'1回の予約は100点までです。':left>0?'条件に合う残りは '+left+'点です。':'条件に合う物は全部選びました。')):'条件に合う物がもうありません（'+why.join('・')+'の物は除いています）。';
     if(first&&fi>=shown) shown=Math.ceil((fi+1)/60)*60;
     renderItems(); summary();
@@ -320,15 +323,15 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   try{ var sv=JSON.parse(localStorage.getItem('nesageCm')||'null'); if(sv){ cmOn=sv.on!==false; if(sv.idx) IDX=sv.idx; } }catch(e){}
   function remember(){ try{localStorage.setItem('nesageCm',JSON.stringify({on:cmOn,idx:IDX}));}catch(e){} }
   function line1(t){ return (t||'').split('\n')[0].split('{値段}').join('〇〇').trim(); }
-  function drawT(){ var c=$('cmT'); c.innerHTML=''; SLOTS[kind].forEach(function(t,i){ var b=document.createElement('button'); b.className='slot'+(i===IDX[kind]?' on':''); var l=line1(t);
+  function drawT(){ var c=$('cmT'); c.innerHTML=''; if(!SLOTS[kind]) return; SLOTS[kind].forEach(function(t,i){ var b=document.createElement('button'); b.className='slot'+(i===IDX[kind]?' on':''); var l=line1(t);
     b.innerHTML='<span class="sn">'+(i+1)+'</span><span class="st'+(l?'':' empty')+'">'+(l?esc(l):'空き（押して書く）')+'</span>';
     b.onclick=function(){ IDX[kind]=i; remember(); drawT(); $('cmText').value=SLOTS[kind][i]; prev(); summary(); if(!SLOTS[kind][i]) $('cmText').focus(); }; c.appendChild(b); }); }
   function prev(){ var t=$('cmText').value; $('cmPrev').hidden=!t.trim(); $('cmPrev').textContent=t.split('{値段}').join(kind==='comment'?'27,500':'26,100'); }
-  function cmShow(){ var c=kind==='comment', on=c||cmOn;
-    $('cmSwWrap').hidden=c; $('cmSw').checked=cmOn; $('cmLbl').textContent=c?'書くコメント':'値下げ後にコメントを書く';
+  function cmShow(){ var dl=kind==='del', c=kind==='comment', on=!dl&&(c||cmOn);
+    $('delNote').hidden=!dl; $('cmSwWrap').hidden=c||dl; $('cmSw').checked=cmOn; $('cmLbl').textContent=dl?'消すコメント':c?'書くコメント':'値下げ後にコメントを書く';
     $('cmHint').textContent=c?'{値段} の所に、その商品の今の値段（例 27,500）が入ります。':'{値段} の所に、値下げ後の値段（例 26,100）が入ります。';
-    $('cmBox').hidden=!on; $('cmOff').hidden=on;
-    drawT(); $('cmText').value=SLOTS[kind][IDX[kind]]||''; prev(); }
+    $('cmBox').hidden=!on; $('cmOff').hidden=on||dl;
+    if(dl) return; drawT(); $('cmText').value=SLOTS[kind][IDX[kind]]||''; prev(); }
   $('cmSw').onchange=function(){ cmOn=$('cmSw').checked; remember(); cmShow(); summary(); };
   $('cmText').oninput=function(){ var k=kind, i=IDX[kind]; SLOTS[k][i]=$('cmText').value; prev();
     var st=$('cmT').children[i].querySelector('.st'), l=line1($('cmText').value); st.textContent=l||'空き（押して書く）'; st.classList.toggle('empty',!l);
@@ -342,25 +345,25 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   // ---- 下のバー ----
   function summary(){
-    var c=kind==='comment', n=mode==='pick'?nPicked():count, useCm=c||cmOn, txt=($('cmText').value||'').trim();
+    var dl=kind==='del', c=kind==='comment', n=mode==='pick'?nPicked():count, useCm=!dl&&(c||cmOn), txt=($('cmText').value||'').trim();
     $('selN').textContent=nPicked()?(nPicked()+'点 選択中'+(nPicked()>=100?'（上限）':'')):'まだ選んでいません'; $('clearSel').hidden=!nPicked();
     $('manyWarn').hidden=n<30;
     var w=when==='now'?'今すぐ':fmt(atDate().toISOString())+' から';
     var problem=!n?'商品を選んでください':(useCm&&!txt)?'コメントの文が空です（候補を選ぶか書いてください）':'';
-    $('sum').innerHTML=(problem?'<span style="color:var(--red)">'+problem+'</span>':(c?'コメントだけ':'5%値下げ')+'　'+(mode==='pick'?'選んだ':'古い順に')+n+'点　'+w)
-      +'<span class="s2">'+(c?'値段は変えません':(useCm?'コメント：'+esc(line1(txt)||'—'):'コメントなし'))+'</span>';
-    $('bar').classList.toggle('cm',c); $('go').disabled=!!problem; $('go').textContent=c?'コメントを予約する':'値下げを予約する';
+    $('sum').innerHTML=(problem?'<span style="color:var(--red)">'+problem+'</span>':(dl?'前のコメントを消す':c?'コメントだけ':'5%値下げ')+'　'+(mode==='pick'?'選んだ':'古い順に')+n+'点　'+w)
+      +'<span class="s2">'+(dl?'新しいコメントは書きません':c?'値段は変えません':(useCm?'コメント：'+esc(line1(txt)||'—'):'コメントなし'))+'</span>';
+    $('bar').classList.toggle('cm',c); $('bar').classList.toggle('dl',dl); $('go').disabled=!!problem; $('go').textContent=dl?'消す予約をする':c?'コメントを予約する':'値下げを予約する';
   }
 
   // ---- 予約と結果 ----
   var ST={waiting:'待ち',running:'実行中',done:'完了',failed:'うまくいかず',cancelled:'取り消し'};
   function card(r){
-    var c=r.kind==='comment', res=r.results||[];
-    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
+    var dl=r.kind==='del', c=r.kind==='comment'||dl, res=r.results||[];
+    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
       +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):'')+'</div></div><span class="pill '+r.status+'">'+ST[r.status]+'</span></div>';
     if(res.length){ var nc=res.filter(function(x){return x.comment;}).length;
-      h+='<div class="rsum">'+(c?nc+'点にコメントを書きました':res.length+'点を値下げ'+(nc?'・コメント'+nc+'点':''))+'</div>';
-      h+='<details><summary>くわしく</summary><ul class="res">'+res.map(function(x){ return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+(c?(x.comment?'書いた':'書けず'):yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）'))+'</span></li>'; }).join('')+'</ul></details>'; }
+      h+='<div class="rsum">'+(dl?nc+'点で前のコメントを消しました':c?nc+'点にコメントを書きました':res.length+'点を値下げ'+(nc?'・コメント'+nc+'点':''))+'</div>';
+      h+='<details><summary>くわしく</summary><ul class="res">'+res.map(function(x){ return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+(dl?(x.comment?'消した':'消す物なし'):c?(x.comment?'書いた':'書けず'):yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）'))+'</span></li>'; }).join('')+'</ul></details>'; }
     else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details><summary>商品を見る（'+r.items.length+'点）</summary><ul class="res">'+r.items.map(function(x){ return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+(x.price?yen(x.price):'')+'</span></li>'; }).join('')+'</ul></details>';
     if(r.status==='waiting'&&r.comment) h+='<div class="note">コメント：'+esc(line1(r.comment))+'…</div>';
     if(r.note) h+='<div class="note">'+esc(r.note)+'</div>';
@@ -392,16 +395,16 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function load(){ return api('GET').then(render,function(e){ $('list').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
 
   $('go').onclick=function(){
-    var at=atDate(), c=kind==='comment', useCm=c||cmOn;
+    var at=atDate(), dl=kind==='del', c=kind==='comment', useCm=!dl&&(c||cmOn);
     if(when!=='now'&&at<new Date()){ $('msg').textContent='その時間はもう過ぎています。'; return; }
     var body={action:'reserve',at:at.toISOString(),comment:useCm?$('cmText').value.trim():''};
-    if(c) body.kind='comment';
+    if(c||dl) body.kind=kind;
     if(mode==='pick') body.items=Object.keys(picked).map(function(k){return picked[k];}); else body.count=count;
     var n=mode==='pick'?body.items.length:count;
     $('go').disabled=true; $('msg').textContent='';
     api('POST',body).then(function(){
       if(mode==='pick'){ picked={}; $('qmsg').textContent=''; renderItems(); }
-      $('doneMsg').textContent=(when==='now'?'今すぐ':fmt(at.toISOString())+' から')+'、'+n+'点の'+(c?'コメント':'値下げ')+'を予約しました。'; $('doneMsg').hidden=false;
+      $('doneMsg').textContent=(when==='now'?'今すぐ':fmt(at.toISOString())+' から')+'、'+n+'点の'+(dl?'前のコメント消し':c?'コメント':'値下げ')+'を予約しました。'; $('doneMsg').hidden=false;
       summary(); setTab('list');
     },function(e){ $('msg').textContent=e.message; summary(); });
   };

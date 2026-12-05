@@ -56,8 +56,8 @@ if cmd == 'claim':
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
         if 'comment' in x:
             out['comment'] = x['comment']  # 空文字＝コメントをつけない。{値段} を新しい値段（3桁区切り）に置き換える
-        if x.get('kind') == 'comment':
-            out['kind'] = 'comment'  # 値下げはしない。コメントだけ書く
+        if x.get('kind') in ('comment', 'del'):
+            out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
         # 前に書いた自分のコメントを消す時の見分け用：保存してある候補の文（値下げ用・コメントだけ用）と既定の文
