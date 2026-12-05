@@ -9170,8 +9170,10 @@ const InventoryTab = () => {
   //   2026-11-28 ユーザー指定：「分割した商品は、あとから値段変えれるようにしたい。分割前の金額が崩れないように」
   const openBundleReprice = (bg) => {
     const draft = {};
-    bundleShipMembers(bg).forEach(i => { draft[i.id] = String(Number(i.purchasePrice) || 0); });
-    setBundleReprice({ bg, draft, touched: [] });
+    const names = {};
+    bundleShipMembers(bg).forEach(i => { draft[i.id] = String(Number(i.purchasePrice) || 0); names[i.id] = i.productName || ''; });
+    // names：題名の下書き／photos：写真を変えた物だけ {id: [写真…]}／photoOpen：写真を並べている1点（2026-12-05 ユーザー要望：この画面で名前と写真も直したい）
+    setBundleReprice({ bg, draft, touched: [], names, photos: {}, photoOpen: null });
   };
   // 1点の金額を打つと、まだ触っていない物に差額を振り分けて合計を保つ（2点の時は、いつも相手の1点が自動で変わる）
   const changeBundleReprice = (id, raw) => {
@@ -9203,7 +9205,30 @@ const InventoryTab = () => {
     const total = members.reduce((s, m) => s + oldOf(m), 0);
     const sum = members.reduce((s, m) => s + newOf(m), 0);
     if (sum !== total) { toast(`❌ 合計が ¥${total.toLocaleString()} になるようにしてください`); return; }
-    if (members.every(m => newOf(m) === oldOf(m))) { setBundleReprice(null); return; }
+    // 題名・写真だけ変えた物（金額は変えない）
+    const nameOf = m => String((st.names || {})[m.id] ?? (m.productName || '')).replace(/\s+/g, ' ').trim();
+    const extraPatch = (i) => {
+      const pt = {};
+      const nm = nameOf(i);
+      if (nm && nm !== (i.productName || '')) pt.productName = nm;
+      if (st.photos && st.photos[i.id]) pt.photos = st.photos[i.id];
+      return pt;
+    };
+    const extraCount = members.filter(m => Object.keys(extraPatch(m)).length > 0).length;
+    const withExtra = (list) => list.map(i => {
+      if (i.bundleGroup !== st.bg) return i;
+      const pt = extraPatch(i);
+      return Object.keys(pt).length ? { ...i, ...pt } : i;
+    });
+    if (members.every(m => newOf(m) === oldOf(m))) {
+      if (extraCount === 0) { setBundleReprice(null); return; }
+      const updated = withExtra(data.inventory || []);
+      setData({ ...data, inventory: updated });
+      setSelected(prev => { const n = prev && updated.find(i => i.id === prev.id); return n ? { ...prev, ...n } : prev; });
+      setBundleReprice(null);
+      toast(`✅ ${extraCount}点の題名・写真を直しました`);
+      return;
+    }
     const div = data.settings?.priceSplitDivisor || 100;
     const deltaById = {};
     // 1) 金額と内訳。内訳（商品代＋送料＋手数料−クーポン＝仕入れ値）が合っている物は、送料などを保ったまま商品代を合わせる
@@ -9244,9 +9269,10 @@ const InventoryTab = () => {
       if (no && no !== b.mgmtNo) usedNos.add(no);
       return no === i.mgmtNo ? i : { ...i, mgmtNo: no };
     });
+    const updated2 = withExtra(updated);
     setData({
       ...data,
-      inventory: updated,
+      inventory: updated2,
       // 売却済みの物は、売上に控えてある仕入れ値と利益も同じ差額だけ動かす（内訳の編集と同じ決まり）
       sales: (data.sales || []).map(s => {
         const d = deltaById[s.inventoryId];
@@ -9254,9 +9280,9 @@ const InventoryTab = () => {
         return { ...s, purchasePrice: (Number(s.purchasePrice) || 0) + d, profit: (Number(s.profit) || 0) - d };
       }),
     });
-    setSelected(prev => { const n = prev && updated.find(i => i.id === prev.id); return n ? { ...prev, ...n } : prev; });
+    setSelected(prev => { const n = prev && updated2.find(i => i.id === prev.id); return n ? { ...prev, ...n } : prev; });
     setBundleReprice(null);
-    toast(`✅ 金額を分け直しました（合計 ¥${total.toLocaleString()} のまま）`);
+    toast(`✅ 金額を分け直しました（合計 ¥${total.toLocaleString()} のまま）${extraCount ? `。${extraCount}点の題名・写真も直しました` : ''}`);
   };
 
   // まとめ確定の入力を1行ぶんにまとめる（商品代が入っている行だけが対象）
@@ -11802,30 +11828,93 @@ const InventoryTab = () => {
                     const valOf = m => Math.max(0, Number(rp.draft[m.id]) || 0);
                     const sum = mates.reduce((s, m) => s + valOf(m), 0);
                     const diff = total - sum;
-                    const changed = mates.some(m => valOf(m) !== (Number(m.purchasePrice) || 0));
+                    const nameDraft = m => String((rp.names || {})[m.id] ?? (m.productName || ''));
+                    const photosOf = m => (rp.photos && rp.photos[m.id]) || m.photos || [];
+                    const changed = mates.some(m => valOf(m) !== (Number(m.purchasePrice) || 0)
+                      || (nameDraft(m).replace(/\s+/g, ' ').trim() && nameDraft(m).replace(/\s+/g, ' ').trim() !== (m.productName || ''))
+                      || !!(rp.photos && rp.photos[m.id]));
                     const blank = mates.some(m => String(rp.draft[m.id] ?? '') === ''); // 打っている途中の空欄を ¥0 として保存しない
                     const canSave = diff === 0 && changed && !blank;
+                    // ほかの商品と同じ写真（まとめの全体写真）か。この写真は、1点の写真を入れた時に外す
+                    const isShared = (m, p) => (data.inventory || []).some(o => o.id !== m.id && (o.photos || []).some(q => isSamePhotoRef(p, q)))
+                      || (() => { const so = splitOriginOf(m, data.settings); return !!(so && so.photo && isSamePhotoRef(p, so.photo)); })();
+                    const setPhotos = (m, fn) => setBundleReprice(prev => prev ? { ...prev, photos: { ...(prev.photos || {}), [m.id]: fn((prev.photos && prev.photos[m.id]) || m.photos || []) } } : prev);
+                    const addPhoto = async (m, file, url) => {
+                      const cur = photosOf(m);
+                      if (url && cur.some(p => p.yahooSrc === url)) { setPhotos(m, ph => ph.filter(p => p.yahooSrc !== url)); return; }
+                      if (cur.filter(p => !isShared(m, p)).length >= 5) { toast('写真は1商品につき最大5枚までです。先に1枚外してください'); return; }
+                      const photo = { ...(await makeSplitPhoto(file)), ...(url ? { yahooSrc: url } : {}) };
+                      setPhotos(m, ph => [...ph.filter(p => !isShared(m, p)), photo].slice(0, 5));
+                    };
                     return (
                       <div>
                         <div style={{fontSize:11,color:'#4338ca',lineHeight:1.5,marginBottom:8}}>
-                          1点の金額を変えると、残りの物に自動で振り分けます。合計 ¥{formatMoney(total)} は変わりません。
+                          題名・写真・金額を1点ずつ直せます。金額を変えると、残りの物に自動で振り分けます（合計 ¥{formatMoney(total)} は変わりません）。写真は左の小さい写真か「🖼 写真」を押すと選べます。
                         </div>
-                        {mates.map(m => (
-                          <div key={m.id} style={{display:'flex',alignItems:'center',gap:8,padding:'6px 8px',borderRadius:8,marginBottom:4,
+                        {mates.map(m => {
+                          const ph = photosOf(m);
+                          const open = rp.photoOpen === m.id;
+                          const aid = photoAidOf(m) || photoAidOf(selected);
+                          return (
+                          <div key={m.id} style={{padding:'8px',borderRadius:10,marginBottom:6,
                             background: m.id === selected.id ? '#c7d2fe' : '#fff'}}>
-                            <span style={{fontSize:12,color:'#1e1b4b',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,minWidth:0,
-                              fontWeight: m.id === selected.id ? 700 : 500}}>
-                              {m.bundleLabel ? `${m.bundleLabel}：` : ''}{m.productName || '(名称未設定)'}
-                              {m.status === 'sold' && <span style={{fontSize:10,color:'#b45309',marginLeft:4}}>売却済み</span>}
-                            </span>
-                            <span style={{fontSize:13,color:'#4338ca',fontWeight:700,flexShrink:0}}>¥</span>
-                            <input type="text" inputMode="numeric" value={rp.draft[m.id] ?? ''}
-                              onChange={e => changeBundleReprice(m.id, e.target.value)}
-                              onFocus={e => { try { e.target.select(); } catch(_e) {} }}
-                              style={{width:104,flexShrink:0,boxSizing:'border-box',fontSize:16,fontWeight:700,textAlign:'right',
-                                padding:'8px 8px',minHeight:40,border:'1.5px solid #a5b4fc',borderRadius:8,color:'#1e1b4b',background:'#fff'}}/>
+                            <div style={{display:'flex',alignItems:'center',gap:8}}>
+                              <div onClick={() => setBundleReprice(prev => prev ? { ...prev, photoOpen: open ? null : m.id } : prev)}
+                                style={{position:'relative',flexShrink:0,cursor:'pointer',touchAction:'manipulation'}}>
+                                <ItemThumbnail key={(ph[0] && (ph[0].id || ph[0].thumbId)) || 'none'} thumbId={ph[0] && ph[0].thumbId} thumbDataUrl={ph[0] && ph[0].thumbDataUrl} size={48} fallback="📷" />
+                                {ph[0] && isShared(m, ph[0]) && <div style={{position:'absolute',left:0,right:0,bottom:0,background:'rgba(220,38,38,.85)',color:'white',fontSize:9,fontWeight:700,textAlign:'center',borderRadius:'0 0 6px 6px'}}>全体</div>}
+                              </div>
+                              <div style={{flex:1,minWidth:0}}>
+                                <input type="text" value={nameDraft(m)} placeholder="題名"
+                                  onChange={e => { const v = e.target.value; setBundleReprice(prev => prev ? { ...prev, names: { ...(prev.names || {}), [m.id]: v } } : prev); }}
+                                  style={{width:'100%',boxSizing:'border-box',fontSize:16,padding:'6px 8px',minHeight:38,border:'1px solid #c7d2fe',borderRadius:8,color:'#1e1b4b',background:'#fff'}}/>
+                                <div style={{display:'flex',alignItems:'center',gap:6,marginTop:6}}>
+                                  <button type="button" onClick={() => setBundleReprice(prev => prev ? { ...prev, photoOpen: open ? null : m.id } : prev)}
+                                    style={{flexShrink:0,minHeight:38,padding:'0 10px',border:'1px solid #a5b4fc',borderRadius:8,background: open ? '#e0e7ff' : '#fff',color:'#4338ca',fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>
+                                    🖼 写真{ph.length ? `（${ph.length}）` : ''}
+                                  </button>
+                                  {m.status === 'sold' && <span style={{fontSize:10,color:'#b45309'}}>売却済み</span>}
+                                  <span style={{flex:1}}/>
+                                  <span style={{fontSize:13,color:'#4338ca',fontWeight:700,flexShrink:0}}>¥</span>
+                                  <input type="text" inputMode="numeric" value={rp.draft[m.id] ?? ''}
+                                    onChange={e => changeBundleReprice(m.id, e.target.value)}
+                                    onFocus={e => { try { e.target.select(); } catch(_e) {} }}
+                                    style={{width:96,flexShrink:0,boxSizing:'border-box',fontSize:16,fontWeight:700,textAlign:'right',
+                                      padding:'6px 8px',minHeight:38,border:'1.5px solid #a5b4fc',borderRadius:8,color:'#1e1b4b',background:'#fff'}}/>
+                                </div>
+                              </div>
+                            </div>
+                            {open && (
+                              <div style={{marginTop:8,padding:8,background:'#f1f5f9',borderRadius:8}}>
+                                {ph.length > 0 && (
+                                  <div style={{display:'flex',gap:6,overflowX:'auto',marginBottom:8,paddingTop:6}}>
+                                    {ph.map((p, k) => (
+                                      <div key={p.id || k} style={{position:'relative',flex:'0 0 auto'}}>
+                                        <ItemThumbnail thumbId={p.thumbId} thumbDataUrl={p.thumbDataUrl} size={56} fallback="📦" />
+                                        <button type="button" onClick={() => setPhotos(m, cur => cur.filter((_, j) => j !== k))}
+                                          style={{position:'absolute',top:-6,right:-6,width:22,height:22,borderRadius:99,border:'none',background:'#475569',color:'white',fontSize:13,lineHeight:'22px',padding:0,cursor:'pointer',touchAction:'manipulation'}}>×</button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                                {aid && (
+                                  <div style={{marginBottom:8}}>
+                                    <YahooPhotoPicker aid={aid}
+                                      note="仕入れページの写真（タップで入れる・もう一度タップで外す）。全体の写真は自動で外れます"
+                                      pickedUrls={ph.map(p => p.yahooSrc).filter(Boolean)}
+                                      onPick={(file, url) => addPhoto(m, file, url)}/>
+                                  </div>
+                                )}
+                                <label style={{display:'inline-block',padding:'8px 12px',borderRadius:8,background:'#1e293b',color:'white',fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>
+                                  📷 カメラ・ライブラリから追加
+                                  <input type="file" accept="image/*" multiple style={{display:'none'}}
+                                    onChange={async e => { const fs = Array.from(e.target.files || []); e.target.value = ''; for (const f of fs) { try { await addPhoto(m, f, null); } catch (er) { toast('❌ 写真を入れられませんでした'); } } }}/>
+                                </label>
+                              </div>
+                            )}
                           </div>
-                        ))}
+                          );
+                        })}
                         <div style={{fontSize:12,fontWeight:700,margin:'8px 2px',color: diff === 0 ? '#16a34a' : '#dc2626'}}>
                           {diff === 0 ? `✓ 合計 ¥${formatMoney(total)} のまま`
                             : diff > 0 ? `あと ¥${formatMoney(diff)} 足りません（合計 ¥${formatMoney(total)} にしてください）`
@@ -11844,7 +11933,7 @@ const InventoryTab = () => {
                           <button onClick={saveBundleReprice} disabled={!canSave}
                             style={{flex:2,minHeight:44,border:'none',background: canSave ? '#4f46e5' : '#c7d2fe',color:'#fff',borderRadius:10,fontSize:13,fontWeight:800,
                               cursor: canSave ? 'pointer' : 'default'}}>
-                            この金額で保存
+                            保存する
                           </button>
                         </div>
                       </div>
@@ -11860,7 +11949,10 @@ const InventoryTab = () => {
                         cursor: m.id === selected.id ? 'default' : 'pointer',
                         fontWeight: m.id === selected.id ? 700 : 500,
                         touchAction:'manipulation',WebkitTapHighlightColor:'transparent'}}>
-                      <span style={{fontSize:12,color:'#1e1b4b',overflow:'hidden',
+                      <span style={{flexShrink:0,alignSelf:'center'}}>
+                        <ItemThumbnail thumbId={(m.photos || [])[0] && m.photos[0].thumbId} thumbDataUrl={(m.photos || [])[0] && m.photos[0].thumbDataUrl} size={32} fallback="📷" />
+                      </span>
+                      <span style={{fontSize:12,color:'#1e1b4b',overflow:'hidden',alignSelf:'center',
                         textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,minWidth:0}}>
                         {m.id === selected.id ? '▶ ' : ''}{m.productName || '(名称未設定)'}
                       </span>
@@ -11879,7 +11971,7 @@ const InventoryTab = () => {
                       <button onClick={() => openBundleReprice(selected.bundleGroup)}
                         style={{width:'100%',minHeight:44,marginTop:4,border:'1px dashed #a5b4fc',background:'#fff',color:'#4338ca',
                           borderRadius:10,fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>
-                        ✏️ 1点ずつの金額を変える（合計はそのまま）
+                        ✏️ 1点ずつ直す（題名・写真・金額）
                       </button>
                     </React.Fragment>
                   )}
