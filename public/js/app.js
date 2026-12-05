@@ -7057,6 +7057,10 @@ const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast })
   const [site, setSite] = React.useState(() => (item.listingDraft && item.listingDraft.site) || 'mercari');
   const [listDate, setListDate] = React.useState(() => item.listDate || ldYmd(new Date()));
   const [listed, setListed] = React.useState(() => item.status !== 'listed');
+  // コピーした時にボタン自体で知らせる（2026-12-05 ユーザー「コピーをタッチした時に何の反応もない」。通知はこの画面の後ろに隠れていた）
+  const [copied, setCopied] = React.useState(null); // null | 'ok' | 'ng'
+  const copiedTimer = React.useRef(null);
+  React.useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const set = (k, v) => setD(p => ({ ...p, [k]: v }));
   const m = getMeasure(item);
   const cloth = measureIsCloth(m.type);
@@ -7146,9 +7150,17 @@ const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast })
         <pre style={{whiteSpace:'pre-wrap',wordBreak:'break-word',background:'#fff',border:'1px solid #e2e8f0',borderRadius:12,padding:12,fontSize:12,lineHeight:1.6,color:'#111',margin:0,fontFamily:'inherit'}}>{text}</pre>
       </div>
       <div style={{position:'fixed',left:0,right:0,bottom:0,display:'flex',gap:8,padding:'10px 16px calc(env(safe-area-inset-bottom, 0px) + 10px)',background:'rgba(255,255,255,0.96)',borderTop:'1px solid #e2e8f0'}}>
-        <button onClick={() => { copyToClipboard(text).then(ok => toast && toast(ok ? '📋 ' + (site === 'yahoo' ? 'ヤフオク用' : 'メルカリ・ラクマ用') + 'をコピーしました（' + text.length + '文字）' : 'コピー失敗：手動でコピーしてください')); if (onSave) onSave({ ...d, site }); }}
-          style={{flex:1,padding:'14px 8px',borderRadius:12,border:'none',background:'#1e293b',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer'}}>
-          📋 コピー（{text.length}文字）
+        <button onClick={() => {
+            copyToClipboard(text).then(ok => {
+              setCopied(ok ? 'ok' : 'ng');
+              try { if (ok && navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+              clearTimeout(copiedTimer.current); copiedTimer.current = setTimeout(() => setCopied(null), 2500);
+              if (toast) toast(ok ? '📋 ' + (site === 'yahoo' ? 'ヤフオク用' : 'メルカリ・ラクマ用') + 'をコピーしました（' + text.length + '文字）' : 'コピー失敗：手動でコピーしてください');
+            });
+            if (onSave) onSave({ ...d, site });
+          }}
+          style={{flex:1,padding:'14px 8px',borderRadius:12,border:'none',background: copied === 'ok' ? '#2563eb' : copied === 'ng' ? '#dc2626' : '#1e293b',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer',transition:'background 0.15s'}}>
+          {copied === 'ok' ? '✅ コピーしました' : copied === 'ng' ? '⚠️ コピーできませんでした' : `📋 コピー（${text.length}文字）`}
         </button>
         <button onClick={done}
           style={{flex:'0 0 34%',padding:'14px 8px',borderRadius:12,border:'none',background:'#16a34a',color:'#fff',fontWeight:800,fontSize:15,cursor:'pointer'}}>
