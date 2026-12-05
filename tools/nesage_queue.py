@@ -34,7 +34,23 @@ def call(method, body=None, qs=''):
 
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 if cmd == 'claim':
+    # 予約してすぐ始められるように、予約が無い時は最大 WAIT 秒、15秒おきに「読むだけ」で見張る（書き込みは最初と、見つけた時だけ）。
+    # 見回りは10分おきに動くので、どの時間に予約しても、たいてい20秒以内に始まる。
+    import time
+    WAIT = int(os.environ.get('NESAGE_WAIT', '540'))
+    end = time.time() + WAIT
     r = call('POST', {'action': 'claim'})
+    while not r.get('reservation') and not r.get('running') and not r.get('refresh') and time.time() < end:
+        time.sleep(15)
+        try:
+            g = call('GET')
+        except SystemExit:
+            continue
+        now = time.time()
+        due = any(z.get('status') == 'waiting' and time.mktime(time.strptime(z['at'][:19], '%Y-%m-%dT%H:%M:%S')) - time.timezone <= now
+                  for z in g.get('reservations', []))
+        if due or g.get('refreshWanted'):
+            r = call('POST', {'action': 'claim'})
     x = r.get('reservation')
     if x:
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
