@@ -9,6 +9,7 @@ const SB_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL 
 const SB_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 const KEY_HASH = 'c6cbfbbaaea6b0ce70c97bd7dcf12c50fecc3c96de54e41650906d8a80876b37';
 const ROW = 'nesage';
+const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
 const KEEP = 40;        // 残す予約の数
 const MAX_COUNT = 100;  // 1回の予約の上限
 
@@ -24,7 +25,7 @@ async function sb(path, options = {}) {
 async function load() {
   const r = await sb(`app_settings?select=data&id=eq.${ROW}`);
   const d = (Array.isArray(r) && r[0] && r[0].data) || {};
-  return { reservations: Array.isArray(d.reservations) ? d.reservations : [], macSeenAt: d.macSeenAt || null };
+  return { reservations: Array.isArray(d.reservations) ? d.reservations : [], macSeenAt: d.macSeenAt || null, refreshWanted: d.refreshWanted || null };
 }
 async function save(d) {
   d.reservations = d.reservations.slice(0, KEEP);
@@ -37,20 +38,31 @@ export default async function handler(req, res) {
   const key = String(req.headers['x-nesage-key'] || '');
   if (!key || createHash('sha256').update(key).digest('hex') !== KEY_HASH) return res.status(401).json({ ok: false, error: '合言葉が違います' });
   try {
-    if (req.method === 'GET') return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
+    if (req.method === 'GET') {
+      if (req.query && req.query.items) {
+        const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
+        const it = (Array.isArray(r) && r[0] && r[0].data) || {};
+        return res.status(200).json({ ok: true, items: it.items || [], at: it.at || null });
+      }
+      return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
+    }
     if (req.method !== 'POST') return res.status(405).json({ ok: false });
     const b = req.body || {};
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);
 
     if (b.action === 'reserve') {
-      const count = Math.round(Number(b.count));
+      const items = Array.isArray(b.items) ? b.items.filter(x => /^m\d{6,}$/.test(String(x.id || ''))).slice(0, MAX_COUNT)
+        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, 80), price: Number(x.price) || 0 })) : null;
+      if (Array.isArray(b.items) && !(items && items.length)) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
+      const count = items ? items.length : Math.round(Number(b.count));
       const at = new Date(b.at);
       if (!(count >= 1 && count <= MAX_COUNT)) return res.status(400).json({ ok: false, error: `点数は1〜${MAX_COUNT}` });
       if (isNaN(at.getTime())) return res.status(400).json({ ok: false, error: '時刻が読めません' });
       if (d.reservations.some(r => r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
         return res.status(409).json({ ok: false, error: '同じ時間帯にもう予約があります' });
       const r = { id: 'r' + Date.now().toString(36), at: at.toISOString(), count, status: 'waiting', createdAt: nowIso() };
+      if (items) { r.mode = 'pick'; r.items = items; }
       d.reservations.unshift(r);
       d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
       await save(d);
@@ -64,7 +76,22 @@ export default async function handler(req, res) {
       await save(d);
       return res.status(200).json({ ok: true });
     }
+    if (b.action === 'refresh') {
+      d.refreshWanted = nowIso();
+      await save(d);
+      return res.status(200).json({ ok: true });
+    }
     // ここから下は Mac 側
+    if (b.action === 'items') {
+      const items = (Array.isArray(b.items) ? b.items : []).slice(0, 1500).map(x => ({
+        id: String(x.id || ''), title: String(x.title || '').slice(0, 80), price: Number(x.price) || 0,
+        updated: Number(x.updated) || 0, created: Number(x.created) || 0, thumb: String(x.thumb || '').slice(0, 200), tag: String(x.tag || '').slice(0, 10),
+      })).filter(x => /^m\d{6,}$/.test(x.id));
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: ITEMS_ROW, data: { items, at: nowIso() } }]) });
+      d.refreshWanted = null;
+      await save(d);
+      return res.status(200).json({ ok: true, n: items.length });
+    }
     if (b.action === 'claim') {
       d.macSeenAt = nowIso();
       const now = Date.now();
@@ -74,7 +101,7 @@ export default async function handler(req, res) {
       const running = d.reservations.find(r => r.status === 'running');
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
       await save(d);
-      return res.status(200).json({ ok: true, reservation: due && !running ? due : null, running: running || null });
+      return res.status(200).json({ ok: true, reservation: due && !running ? due : null, running: running || null, refresh: !due && !running && !!d.refreshWanted });
     }
     if (b.action === 'finish') {
       const r = find(b.id);

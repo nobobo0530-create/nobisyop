@@ -3,9 +3,12 @@
 
   python3 nesage_queue.py claim
       時間が来た「待ち」の予約があれば「実行中」にして JSON を1行出す（{"id":..,"count":..,"at":..}）。
-      無ければ NONE と出す。どちらでも「Mac が見に来た時刻」が記録される。
+      選んだ商品の予約なら "mode":"pick","items":[{"id","title","price"}] も付く。
+      予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
   python3 nesage_queue.py finish <予約id> <結果のJSONファイル>
       結果ファイル: {"status":"done"|"failed","note":"...","results":[{"title","before","after","comment":true,"top":false}]}
+  python3 nesage_queue.py items <一覧のJSONファイル>
+      Chrome で読んだ出品一覧を予約アプリへ送る（選んで値下げする時の候補になる）。
   python3 nesage_queue.py show
       予約の一覧を見る（読むだけ）。
 
@@ -33,9 +36,14 @@ if cmd == 'claim':
     r = call('POST', {'action': 'claim'})
     x = r.get('reservation')
     if x:
-        print(json.dumps({'id': x['id'], 'count': x['count'], 'at': x['at']}, ensure_ascii=False))
+        out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
+        if x.get('items'):
+            out['mode'] = 'pick'; out['items'] = x['items']
+        print(json.dumps(out, ensure_ascii=False))
     elif r.get('running'):
         print('NONE（実行中の予約があります: %s）' % r['running']['id'])
+    elif r.get('refresh'):
+        print('REFRESH')
     else:
         print('NONE')
 elif cmd == 'finish':
@@ -43,6 +51,10 @@ elif cmd == 'finish':
     b = json.load(open(path))
     r = call('POST', {'action': 'finish', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'results': b.get('results', [])})
     print('OK' if r.get('ok') else r)
+elif cmd == 'items':
+    # 出品一覧を予約アプリへ送る。ファイル: [{"id","title","price","updated","created","thumb","tag"}]
+    r = call('POST', {'action': 'items', 'items': json.load(open(sys.argv[2]))})
+    print('OK', r.get('n')) if r.get('ok') else print(r)
 else:
     r = call('GET')
     print('Mac が最後に見た時刻:', r.get('macSeenAt'))
