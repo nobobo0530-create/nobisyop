@@ -21,8 +21,8 @@ API = 'https://nobisyop.vercel.app/api/nesage'
 KEY = open(os.path.expanduser('~/Documents/nobushop_mail/nesage/key.txt')).read().strip()
 
 
-def call(method, body=None):
-    req = urllib.request.Request(API, method=method, headers={'Content-Type': 'application/json', 'x-nesage-key': KEY},
+def call(method, body=None, qs=''):
+    req = urllib.request.Request(API + qs, method=method, headers={'Content-Type': 'application/json', 'x-nesage-key': KEY},
                                  data=json.dumps(body).encode() if body is not None else None)
     try:
         return json.loads(urllib.request.urlopen(req, timeout=40).read())
@@ -44,6 +44,17 @@ if cmd == 'claim':
             out['kind'] = 'comment'  # 値下げはしない。コメントだけ書く
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
+        # 前に書いた自分のコメントを消す時の見分け用：保存してある候補の文（値下げ用・コメントだけ用）と既定の文
+        try:
+            t = call('GET', None, '?tpl=1').get('templates') or {}
+            m = [s for k in ('nesage', 'comment') for s in (t.get(k) or []) if s and s.strip()]
+        except SystemExit:
+            m = []
+        m.append('{値段}円までグッと大幅値下げしました！\n\n早い者勝ちのため後悔のないようご検討下さい😊')
+        if x.get('comment'):
+            m.append(x['comment'])
+        out['old'] = list(dict.fromkeys(m))
+        out['replace'] = True
         print(json.dumps(out, ensure_ascii=False))
     elif r.get('running'):
         print('NONE（実行中の予約があります: %s）' % r['running']['id'])
