@@ -165,18 +165,18 @@ button.go:disabled{opacity:.5}
     var P=$('plist');
     if(!ITEMS.length){ P.innerHTML='<div class="empty" style="padding:12px">一覧がまだありません。「一覧を新しくする」を押すと、Mac が15分以内に読み込みます。</div>'; return; }
     if(!a.length){ P.innerHTML='<div class="empty" style="padding:12px">見つかりません。</div>'; return; }
-    P.innerHTML=a.slice(0,shown).map(function(x){ return '<div class="pi'+(picked[x.id]?' sel':'')+'" data-id="'+x.id+'"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""><div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+yen(x.price)+'　→ '+yen(Math.floor(Math.floor(x.price*95/100)/100)*100)+(x.updated?'　更新 '+days(x.updated):'')+'</div></div><div class="ck">'+(picked[x.id]?'✓':'')+'</div></div>'; }).join('')+(a.length>shown?'<button class="more" id="more">もっと見る（あと'+(a.length-shown)+'点）</button>':'');
+    P.innerHTML=a.slice(0,shown).map(function(x){ return '<div class="pi'+(picked[x.id]?' sel':'')+'" data-id="'+x.id+'"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""><div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+yen(x.price)+'　→ '+yen(Math.floor(Math.floor(x.price*95/100)/100)*100)+(x.updated?'　更新 '+days(x.updated):'')+(BOOKED[x.id]?'　<b style="color:var(--accent)">予約済み</b>':'')+'</div></div><div class="ck">'+(picked[x.id]?'✓':'')+'</div></div>'; }).join('')+(a.length>shown?'<button class="more" id="more">もっと見る（あと'+(a.length-shown)+'点）</button>':'');
     [].forEach.call(P.querySelectorAll('.pi'),function(el){ el.onclick=function(){ var id=el.getAttribute('data-id'), x=ITEMS.filter(function(i){return i.id===id;})[0]; if(picked[id]) delete picked[id]; else { if(nPicked()>=100) return; picked[id]={id:id,title:x.title,price:x.price}; } renderItems(); sel(); }; });
     var m=$('more'); if(m) m.onclick=function(){ shown+=60; renderItems(); };
   }
   function filtered(){ var q=($('q').value||'').replace(/\s+/g,' ').trim().toLowerCase().split(' ').filter(Boolean); return ITEMS.filter(function(x){ var t=x.title.toLowerCase(); return q.every(function(w){return t.indexOf(w)>=0;}); }); }
   [].forEach.call($('bulk').children,function(b){ b.onclick=function(){ var d=b.getAttribute('data-d');
     if(d==='clear'){ picked={}; renderItems(); sel(); $('msg').className='msg'; $('msg').textContent=''; return; }
-    var lim=Date.now()/1000-(+d)*86400, cand=filtered().filter(function(x){ return x.updated&&x.updated<=lim&&x.price>=3000&&!picked[x.id]; }).sort(function(x,y){return x.updated-y.updated;});
+    var lim=Date.now()/1000-(+d)*86400, cand=filtered().filter(function(x){ return x.updated&&x.updated<=lim&&x.price>=3000&&!picked[x.id]&&!BOOKED[x.id]; }).sort(function(x,y){return x.updated-y.updated;});
     var add=0, full=false; cand.forEach(function(x){ if(nPicked()>=100){ full=true; return; } picked[x.id]={id:x.id,title:x.title,price:x.price}; add++; });
-    $('msg').className='msg '+(add?'ok':'ng'); $('msg').textContent=add?('更新'+d+'日以上前の '+add+'点を選びました（古い順）'+(full?'。1回の予約は100点までなので、残りは外しました':'')):'当てはまる商品がありません（3,000円未満は外しています）';
+    $('msg').className='msg '+(add?'ok':'ng'); $('msg').textContent=add?('更新'+d+'日以上前の '+add+'点を選びました（古い順・予約済みの物は除く）'+(full?'。1回の予約は100点までです。残りは、この予約のあとにもう一度押すと選べます':'')):'当てはまる商品がありません（3,000円未満は外しています）';
     if(add){ $('sort').value='old'; shown=Math.max(shown,60); } renderItems(); sel(); }; });
-  function sel(){ var n=nPicked(); $('selbar').textContent=n?('選んだ商品：'+n+'点'):'まだ選んでいません'; warn(); }
+  function sel(){ var n=nPicked(); $('selbar').textContent=n?('選んだ商品：'+n+'点'+(n>=100?'（1回の上限）':'')):'まだ選んでいません'; warn(); }
   function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; $('snap').textContent=j.at?('一覧：'+fmt(j.at)+' に読んだ '+ITEMS.length+'点'):''; renderItems(); },function(e){ $('plist').innerHTML='<div class="empty" style="padding:12px">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('q').oninput=function(){ shown=60; renderItems(); }; $('sort').onchange=function(){ shown=60; renderItems(); };
   $('refresh').onclick=function(){ var b=$('refresh'); b.disabled=true; api('POST',{action:'refresh'}).then(function(){ b.textContent='頼みました（15分以内）'; },function(e){ b.disabled=false; $('msg').className='msg ng'; $('msg').textContent=e.message; }); };
@@ -212,7 +212,10 @@ button.go:disabled{opacity:.5}
   var yen=function(n){return '¥'+Number(n).toLocaleString('ja-JP');};
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 
+  var BOOKED={};
   function render(d){
+    BOOKED={}; (d.reservations||[]).forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items) r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
+    if(ITEMS.length) renderItems();
     var L=$('list'), rs=d.reservations||[];
     if(!rs.length){ L.innerHTML='<div class="empty">まだ予約はありません。</div>'; }
     else L.innerHTML=rs.map(function(r){
