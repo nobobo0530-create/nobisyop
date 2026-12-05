@@ -1,5 +1,13 @@
-/*APP_SRC_SHA256:25866cf6dfa2919ffc250623326534d2981aab314d5058463e4d66f29d4bf111*/
+/*APP_SRC_SHA256:71395022ec4c3155add0d9b29428ec9b7f17f9b54298df97186f703e028dba94*/
 // ============================================================
+// ★ 日本語の変換が途中で切れないようにする（2026-12-05 ユーザー：「変換できなくなるバグが多すぎる。絶対ならないようにして」）
+//   原因：文字を打つたびに画面全体（在庫の一覧など）を描き直すため、iPhone の変換中の文字が確定・消去されてしまう。
+//   対策：アプリ中の文字入力（input の文字欄・textarea）を全部、下の ImeSafeField に置き換える。
+//   変換中（下線が出ている間）は欄の中だけで文字を持ち、画面全体には知らせない。確定した時・欄を離れた時に知らせる。
+//   変換を使わない入力（数字・英字）は今までどおり1文字ずつ知らせる。
+// ============================================================
+const _origCreateElement=React.createElement;const IME_TEXT_TYPES=new Set(['text','search','email','url','tel','']);const ImeSafeField=React.forwardRef(function ImeSafeField(props,ref){const{__tag,value,onChange,onCompositionStart,onCompositionEnd,onBlur,...rest}=props;const composingRef=React.useRef(false);const[local,setLocal]=React.useState(null);// 変換中だけ文字を持つ（null＝変換中でない）
+const finish=e=>{if(!composingRef.current)return;composingRef.current=false;setLocal(null);if(onChange)onChange(e);};return _origCreateElement(__tag,{...rest,ref,value:local!=null?local:value==null?'':value,onCompositionStart:e=>{composingRef.current=true;setLocal(e.target.value);if(onCompositionStart)onCompositionStart(e);},onCompositionEnd:e=>{finish(e);if(onCompositionEnd)onCompositionEnd(e);},onChange:e=>{if(composingRef.current){setLocal(e.target.value);return;}if(onChange)onChange(e);},onBlur:e=>{finish(e);if(onBlur)onBlur(e);}});});React.createElement=function(type,props,...children){if((type==='input'||type==='textarea')&&props&&'value'in props&&typeof props.onChange==='function'&&!props.readOnly){const t=type==='textarea'?'':String(props.type||'').toLowerCase();if(IME_TEXT_TYPES.has(t))return _origCreateElement(ImeSafeField,{...props,__tag:type},...children);}return _origCreateElement(type,props,...children);};// ============================================================
 // CONFIG - 変更しやすい設定値を集約
 // ============================================================
 const CONFIG={ANTHROPIC_API_URL:'/api/claude',// サーバー経由(キーはサーバー保管)。実際のURLは claudeUrl() で組み立てる
