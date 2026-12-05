@@ -37,6 +37,8 @@ if cmd == 'claim':
     x = r.get('reservation')
     if x:
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
+        if 'comment' in x:
+            out['comment'] = x['comment']  # 空文字＝コメントをつけない。{値段} を新しい値段（3桁区切り）に置き換える
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
         print(json.dumps(out, ensure_ascii=False))

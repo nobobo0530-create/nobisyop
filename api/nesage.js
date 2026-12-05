@@ -67,6 +67,9 @@ export default async function handler(req, res) {
         return res.status(409).json({ ok: false, error: '同じ時間帯にもう予約があります' });
       const r = { id: 'r' + Date.now().toString(36), at: at.toISOString(), count, status: 'waiting', createdAt: nowIso() };
       if (items) { r.mode = 'pick'; r.items = items; }
+      // コメント：b.comment が文字列ならその文（{値段} を新しい値段に置き換える）。空・false ならつけない。未指定は従来の文
+      if (b.comment === false || b.comment === '') r.comment = '';
+      else if (typeof b.comment === 'string') r.comment = b.comment.slice(0, 400);
       d.reservations.unshift(r);
       d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
       await save(d);

@@ -70,6 +70,7 @@ button.go:disabled{opacity:.5}
 .more{display:block;width:100%;border:0;background:transparent;color:var(--accent);font-weight:700;padding:12px;font-size:14px}
 .selbar{margin-top:10px;font-size:14px;font-weight:800}
 .paste{margin-top:12px}
+#cmText{width:100%;margin-top:10px;font-size:15px;line-height:1.6;padding:10px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-family:inherit}
 .paste summary{font-size:13px;color:var(--sub);font-weight:700;cursor:pointer}
 .paste textarea{width:100%;min-height:80px;margin-top:8px;font-size:14px;padding:10px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
 </style>
@@ -105,6 +106,15 @@ button.go:disabled{opacity:.5}
         <div class="selbar" id="selbar">まだ選んでいません</div>
       </div>
       <div class="warn" id="manyWarn" hidden>1日に何十点も一度に下げると、メルカリに機械的な操作と見られるおそれがあります。最初は10〜20点から、様子を見て増やすのがおすすめです。</div>
+
+      <div class="lbl" style="margin-top:16px">値下げ後のコメント</div>
+      <div class="chips" id="cmOn"><button class="chip on" data-c="1">つける</button><button class="chip" data-c="0">つけない</button></div>
+      <div id="cmBox">
+        <div class="chips" id="cmT" style="margin-top:10px"></div>
+        <textarea id="cmText" rows="4"></textarea>
+        <div class="hint" style="margin-top:4px">{値段} の所に、その商品の新しい値段（例 26,100）が入ります。文は自由に書きかえられます。</div>
+        <div class="hint" id="cmPrev" style="margin-top:6px;white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:8px 10px"></div>
+      </div>
 
       <div class="lbl" style="margin-top:16px">いつ</div>
       <div class="chips" id="whens">
@@ -173,6 +183,22 @@ button.go:disabled{opacity:.5}
     ids.forEach(function(id){ if(picked[id]||nPicked()>=100) return; var x=ITEMS.filter(function(i){return i.id===id;})[0]; picked[id]={id:id,title:x?x.title:'（リンクから）'+id,price:x?x.price:0}; add++; });
     $('links').value=''; $('msg').className='msg '+(add?'ok':'ng'); $('msg').textContent=add?(add+'点を足しました'):'メルカリの商品リンクが見つかりませんでした'; renderItems(); sel(); };
 
+  var TPL=[
+    {n:'いつもの',t:'{値段}円までグッと大幅値下げしました！\n\n早い者勝ちのため後悔のないようご検討下さい😊'},
+    {n:'ていねい',t:'{値段}円にお値下げいたしました。\nこの機会にぜひご検討くださいませ😊'},
+    {n:'短め',t:'{値段}円にお値下げしました✨'},
+    {n:'急ぎ',t:'{値段}円まで値下げしました！\n在庫限りのお品ですので、気になる方はお早めにどうぞ😊'}
+  ], cmOn=true, cmIdx=0;
+  try{ var sv=JSON.parse(localStorage.getItem('nesageCm')||'null'); if(sv){ cmOn=sv.on!==false; $('cmText').value=sv.t||TPL[0].t; cmIdx=-1; } }catch(e){}
+  if(!$('cmText').value) $('cmText').value=TPL[0].t;
+  TPL.forEach(function(x,i){ var b=document.createElement('button'); b.className='chip'; b.textContent=x.n; b.onclick=function(){ $('cmText').value=x.t; markT(); prev(); }; $('cmT').appendChild(b); });
+  function markT(){ [].forEach.call($('cmT').children,function(b,i){ b.classList.toggle('on',TPL[i].t===$('cmText').value); }); }
+  function prev(){ $('cmPrev').textContent='例：'+$('cmText').value.split('{値段}').join('26,100'); try{localStorage.setItem('nesageCm',JSON.stringify({on:cmOn,t:$('cmText').value}));}catch(e){} }
+  function cmShow(){ [].forEach.call($('cmOn').children,function(b){ b.classList.toggle('on',(b.getAttribute('data-c')==='1')===cmOn); }); $('cmBox').hidden=!cmOn; prev(); }
+  [].forEach.call($('cmOn').children,function(b){ b.onclick=function(){ cmOn=b.getAttribute('data-c')==='1'; cmShow(); }; });
+  $('cmText').oninput=function(){ markT(); prev(); };
+  markT(); cmShow();
+
   function api(method,body,qs){
     return fetch('/api/nesage'+(qs||''),{method:method,headers:{'Content-Type':'application/json','x-nesage-key':KEY},body:body?JSON.stringify(body):undefined})
       .then(function(r){ return r.json().then(function(j){ if(!r.ok||!j.ok) throw new Error(j.error||('エラー '+r.status)); return j; }); });
@@ -193,6 +219,7 @@ button.go:disabled{opacity:.5}
       if(r.status==='waiting'&&r.items&&r.items.length) h+='<ul class="res">'+r.items.map(function(x){return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+(x.price?yen(x.price):'')+'</span></li>';}).join('')+'</ul>';
       if(r.status==='waiting') h+='<div style="margin-top:8px"><button class="cancel" data-id="'+r.id+'">この予約を取り消す</button></div>';
       if(r.results&&r.results.length) h+='<ul class="res">'+r.results.map(function(x){return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）')+'</span></li>';}).join('')+'</ul>';
+      if(r.status==='waiting'&&'comment' in r) h+='<div class="note">コメント：'+(r.comment?esc(r.comment.split('\n')[0].split('{値段}').join('〇〇'))+'…':'つけない')+'</div>';
       if(r.note) h+='<div class="note">'+esc(r.note)+'</div>';
       return h+'</div>';
     }).join('');
@@ -206,7 +233,8 @@ button.go:disabled{opacity:.5}
     if(when==='time'){ var p=($('tm').value||'20:00').split(':'); at.setDate(at.getDate()+day); at.setHours(+p[0],+p[1],0,0);
       if(at<new Date()){ $('msg').className='msg ng'; $('msg').textContent='その時間はもう過ぎています。'; return; } }
     $('go').disabled=true; $('msg').className='msg'; $('msg').textContent='予約しています…';
-    var body={action:'reserve',at:at.toISOString()};
+    if(cmOn&&!($('cmText').value||'').trim()){ $('go').disabled=false; $('msg').className='msg ng'; $('msg').textContent='コメントの文を入れるか、「つけない」を選んでください。'; return; }
+    var body={action:'reserve',at:at.toISOString(),comment:cmOn?$('cmText').value.trim():''};
     if(mode==='pick'){ var its=Object.keys(picked).map(function(k){return picked[k];}); if(!its.length){ $('go').disabled=false; $('msg').className='msg ng'; $('msg').textContent='値下げする商品を選んでください。'; return; } body.items=its; } else body.count=count;
     var n=mode==='pick'?body.items.length:count;
     api('POST',body).then(function(){
