@@ -67,7 +67,7 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .tools{display:flex;gap:8px;margin-top:10px}
 .tools input{flex:1;min-width:0;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
 .tools select{font-size:14px;padding:0 8px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
-.plist{margin-top:10px;max-height:52vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px;-webkit-overflow-scrolling:touch}
+.plist{position:relative;margin-top:10px;max-height:52vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px;-webkit-overflow-scrolling:touch}
 .pi{display:flex;gap:10px;align-items:center;padding:9px 10px;border-top:1px solid var(--line)}
 .pi:first-child{border-top:0}
 .pi.sel{background:var(--soft)}
@@ -175,7 +175,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       </div>
       <div id="pickBox" hidden>
         <div class="quick">
-          <div class="qh">まとめて足す（今の並び順の上から）<select id="bulkDays"><option value="7">7日以上前</option><option value="14">14日以上前</option><option value="30">30日以上前</option><option value="0">日数は問わない</option></select></div>
+          <div class="qh">まとめて足す（今の並び順の上から）<select id="bulkDays"><option value="0">日数は問わない</option><option value="7">7日以上前だけ</option><option value="14">14日以上前だけ</option><option value="30">30日以上前だけ</option></select></div>
           <div class="adds" id="adds"></div>
           <div class="qmsg" id="qmsg"></div>
         </div>
@@ -291,10 +291,15 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     // 今の並び順の上から足す（並び順は変えない）。値下げの時は、この24時間に更新した物（さっき下げた物）を除く
     var d=+$('bulkDays').value, now=Date.now()/1000, lim=d?now-d*86400:(kind==='comment'?9e9:now-86400);
     var cand=sortList(matches().filter(function(x){ return (d?(x.updated&&x.updated<=lim):(!x.updated||x.updated<=lim))&&x.price>=3000&&!picked[x.id]&&!BOOKED[x.id]; }));
-    var add=0; cand.some(function(x){ if(add>=n||nPicked()>=100) return true; picked[x.id]={id:x.id,title:x.title,price:x.price}; add++; });
+    var add=0, first=null; cand.some(function(x){ if(add>=n||nPicked()>=100) return true; picked[x.id]={id:x.id,title:x.title,price:x.price}; if(!first) first=x.id; add++; });
     var left=cand.length-add;
-    $('qmsg').textContent=add?(add+'点を足しました。'+(nPicked()>=100?'1回の予約は100点までです。':left>0?'条件に合う残りは '+left+'点です。':'条件に合う物は全部選びました。')):'条件に合う物がもうありません（3,000円未満・予約済み'+(kind==='comment'?'':'・今日更新した物')+'は除いています）。';
+    // 足した物より上で、条件に合わず飛ばした物の数（「上から」なのに上がチェックされない時に理由が分かるように）
+    var all=sortList(matches()), fi=0, skip=0; all.some(function(x,i){ if(x.id===first){ fi=i; return true; } if(!picked[x.id]) skip++; });
+    var why=[]; if(d) why.push('更新'+d+'日以上前でない'); else if(kind!=='comment') why.push('今日更新した'); why.push('3,000円未満'); why.push('予約済み');
+    $('qmsg').textContent=add?(add+'点を足しました。'+(skip?'上の'+skip+'点は条件に合わないので飛ばしました（'+why.join('・')+'）。':'')+(nPicked()>=100?'1回の予約は100点までです。':left>0?'条件に合う残りは '+left+'点です。':'条件に合う物は全部選びました。')):'条件に合う物がもうありません（'+why.join('・')+'の物は除いています）。';
+    if(first&&fi>=shown) shown=Math.ceil((fi+1)/60)*60;
     renderItems(); summary();
+    if(first){ var el=$('plist').querySelector('[data-id="'+first+'"]'); if(el) $('plist').scrollTop=Math.max(0,el.offsetTop-4); }
   }
   $('bulkDays').onchange=function(){ $('qmsg').textContent=''; };
   $('clearSel').onclick=function(){ picked={}; $('qmsg').textContent=''; renderItems(); summary(); };
