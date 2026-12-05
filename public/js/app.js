@@ -6963,8 +6963,10 @@ const ldDefaults = (it) => ({
   state: 'a', stateNote: '',
   color: it.colorDisplay || it.color || '',
   sizeTag: it.sizeTag || '表記無し',
-  buttons: '', name: '無し', pad: '無し', // buttons '' = 記載しない
+  buttons: '', name: '', pad: '', // '' = 記載しない（ネーム刺繍・肩パットはタップした時だけ。2026-12-05 ユーザー指定）
   ...(it.listingDraft && typeof it.listingDraft === 'object' ? it.listingDraft : {}),
+  // 前は「無し」が最初から選ばれていた。タップした印（npTap）が無い控えは、選んでいない扱いに戻す
+  ...(it.listingDraft && typeof it.listingDraft === 'object' && !it.listingDraft.npTap ? { name: '', pad: '' } : {}),
 });
 const buildListingText = (it, d, site) => {
   const m = getMeasure(it);
@@ -7007,8 +7009,9 @@ const buildListingText = (it, d, site) => {
     ...(ms.length ? ms : ['（採寸を入れてください）']),
     ...(cloth ? [
       ...(d.buttons ? [`ボタン(ケスカ)の数　${d.buttons}`] : []),
-      `ネーム刺繍 ${d.name || '無し'}`,
-      `肩パット ${d.pad || '無し'}`,
+      // ネーム刺繍・肩パットは、タップした時だけ書く（2026-12-05 ユーザー指定）
+      ...(d.name ? [`ネーム刺繍 ${d.name}`] : []),
+      ...(d.pad ? [`肩パット ${d.pad}`] : []),
       '',
       '※総丈　襟先〜裾先',
       '※着丈　首後ろ襟の縫い目〜裾先',
@@ -7187,8 +7190,8 @@ const ListingDraftModal = ({ item, onClose, onSave, onDone, calcMgmtNo, toast })
           {H('ボタン（ケスカ）の数')}
           {Chips([['', '記載しない'],'無し','1','2','3','4','5','6'], 'buttons')}
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
-            <div>{H('ネーム刺繍')}{Chips(['無し','有り'], 'name')}</div>
-            <div>{H('肩パット')}{Chips(['無し','有り'], 'pad')}</div>
+            <div onClickCapture={() => set('npTap', true)}>{H('ネーム刺繍（タップした時だけ記載）')}{Chips(['無し','有り'], 'name')}</div>
+            <div onClickCapture={() => set('npTap', true)}>{H('肩パット（タップした時だけ記載）')}{Chips(['無し','有り'], 'pad')}</div>
           </div>
         </>)}
 
