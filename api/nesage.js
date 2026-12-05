@@ -10,7 +10,8 @@ const SB_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE
 const KEY_HASH = 'c6cbfbbaaea6b0ce70c97bd7dcf12c50fecc3c96de54e41650906d8a80876b37';
 const ROW = 'nesage';
 const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
-const KEEP = 40;        // 残す予約の数
+const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
+const KEEP = 40;       // 残す予約の数
 const MAX_COUNT = 100;  // 1回の予約の上限
 
 async function sb(path, options = {}) {
@@ -43,6 +44,11 @@ export default async function handler(req, res) {
   if (!key || createHash('sha256').update(key).digest('hex') !== KEY_HASH) return res.status(401).json({ ok: false, error: '合言葉が違います' });
   try {
     if (req.method === 'GET') {
+      if (req.query && req.query.tpl) {
+        const r = await sb(`app_settings?select=data&id=eq.${TPL_ROW}`);
+        const t = (Array.isArray(r) && r[0] && r[0].data) || {};
+        return res.status(200).json({ ok: true, templates: t.templates || null });
+      }
       if (req.query && req.query.items) {
         const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
         const it = (Array.isArray(r) && r[0] && r[0].data) || {};
@@ -52,6 +58,15 @@ export default async function handler(req, res) {
     }
     if (req.method !== 'POST') return res.status(405).json({ ok: false });
     const b = req.body || {};
+    if (b.action === 'templates') {
+      if (!['nesage', 'comment'].includes(b.set) || !Array.isArray(b.list)) return res.status(400).json({ ok: false, error: '候補が読めません' });
+      const r = await sb(`app_settings?select=data&id=eq.${TPL_ROW}`);
+      const t = (Array.isArray(r) && r[0] && r[0].data) || {};
+      t.templates = t.templates || {};
+      t.templates[b.set] = b.list.slice(0, 5).map(s => String(s || '').slice(0, 400));
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: TPL_ROW, data: t }]) });
+      return res.status(200).json({ ok: true });
+    }
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);
 
@@ -70,6 +85,11 @@ export default async function handler(req, res) {
       // コメント：b.comment が文字列ならその文（{値段} を新しい値段に置き換える）。空・false ならつけない。未指定は従来の文
       if (b.comment === false || b.comment === '') r.comment = '';
       else if (typeof b.comment === 'string') r.comment = b.comment.slice(0, 400);
+      // kind='comment'：値下げはせず、コメントだけ書く（文は必須）
+      if (b.kind === 'comment') {
+        if (!r.comment || !r.comment.trim()) return res.status(400).json({ ok: false, error: 'コメントの文を入れてください' });
+        r.kind = 'comment';
+      }
       d.reservations.unshift(r);
       d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
       await save(d);
