@@ -122,8 +122,10 @@ export default async function handler(req, res) {
     if (b.action === 'claim') {
       d.macSeenAt = nowIso();
       const now = Date.now();
-      // 3時間以上たっても終わらない「実行中」は、失敗扱いにする
-      d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > 3 * 3600 * 1000) { r.status = 'failed'; r.note = '途中で止まりました'; } });
+      // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時
+      d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
+      // 予定より30分以上遅れた予約は動かさない（Mac が眠っていた時に、思わぬ時間に始まらないように）
+      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > 30 * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
       const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => (x.at > y.at ? 1 : -1))[0];
       const running = d.reservations.find(r => r.status === 'running');
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
