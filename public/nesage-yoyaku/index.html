@@ -89,7 +89,7 @@ button.go:disabled{opacity:.5}
       </div>
       <div id="pickBox" hidden>
         <div class="tools">
-          <input type="search" id="q" placeholder="品名でさがす（例：ミンク　グッチ）">
+          <input type="search" id="q" placeholder="品名でさがす">
           <select id="sort"><option value="old">更新が古い順</option><option value="hi">値段が高い順</option><option value="lo">値段が安い順</option><option value="new">新しい順</option></select>
         </div>
         <div class="tools" style="margin-top:8px"><span class="hint" id="snap" style="margin:0;flex:1"></span><button class="small" id="refresh">一覧を新しくする</button></div>
@@ -145,11 +145,12 @@ button.go:disabled{opacity:.5}
   function renderItems(){
     var q=($('q').value||'').replace(/\s+/g,' ').trim().toLowerCase().split(' ').filter(Boolean), so=$('sort').value;
     var a=ITEMS.filter(function(x){ var t=x.title.toLowerCase(); return q.every(function(w){return t.indexOf(w)>=0;}); });
-    a.sort(function(x,y){ return so==='old'?x.updated-y.updated:so==='new'?y.updated-x.updated:so==='hi'?y.price-x.price:x.price-y.price; });
+    var U=function(x){return x.updated||9e9;};
+    a.sort(function(x,y){ return so==='old'?U(x)-U(y):so==='new'?(y.updated||0)-(x.updated||0):so==='hi'?y.price-x.price:x.price-y.price; });
     var P=$('plist');
     if(!ITEMS.length){ P.innerHTML='<div class="empty" style="padding:12px">一覧がまだありません。「一覧を新しくする」を押すと、Mac が15分以内に読み込みます。</div>'; return; }
     if(!a.length){ P.innerHTML='<div class="empty" style="padding:12px">見つかりません。</div>'; return; }
-    P.innerHTML=a.slice(0,shown).map(function(x){ return '<div class="pi'+(picked[x.id]?' sel':'')+'" data-id="'+x.id+'"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""><div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+yen(x.price)+'　→ '+yen(Math.floor(Math.floor(x.price*95/100)/100)*100)+'　更新 '+days(x.updated)+'</div></div><div class="ck">'+(picked[x.id]?'✓':'')+'</div></div>'; }).join('')+(a.length>shown?'<button class="more" id="more">もっと見る（あと'+(a.length-shown)+'点）</button>':'');
+    P.innerHTML=a.slice(0,shown).map(function(x){ return '<div class="pi'+(picked[x.id]?' sel':'')+'" data-id="'+x.id+'"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""><div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+yen(x.price)+'　→ '+yen(Math.floor(Math.floor(x.price*95/100)/100)*100)+(x.updated?'　更新 '+days(x.updated):'')+'</div></div><div class="ck">'+(picked[x.id]?'✓':'')+'</div></div>'; }).join('')+(a.length>shown?'<button class="more" id="more">もっと見る（あと'+(a.length-shown)+'点）</button>':'');
     [].forEach.call(P.querySelectorAll('.pi'),function(el){ el.onclick=function(){ var id=el.getAttribute('data-id'), x=ITEMS.filter(function(i){return i.id===id;})[0]; if(picked[id]) delete picked[id]; else { if(nPicked()>=100) return; picked[id]={id:id,title:x.title,price:x.price}; } renderItems(); sel(); }; });
     var m=$('more'); if(m) m.onclick=function(){ shown+=60; renderItems(); };
   }
