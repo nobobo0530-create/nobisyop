@@ -7,27 +7,38 @@
 // ============================================================
 const _origCreateElement = React.createElement;
 const IME_TEXT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', '']);
-const ImeSafeField = React.forwardRef(function ImeSafeField(props, ref) {
+const ImeSafeField = React.forwardRef(function ImeSafeField(props, fref) {
+  // 2026-12-05 二度目：「全く治ってない。カタカナとかの候補が出てこない」
+  //   React は打つたびに欄の中身を書き直しに来る（同じ文字でも iPhone の変換が切れることがある）。
+  //   そこで、欄の中身は iPhone に任せ、React からは一切書き込まない（defaultValue）。
+  //   画面側が値を変えた時（空にする・数字以外を消す・ほかの欄から自動で入れる）だけ、変換中でなければ書き込む。
   const { __tag, value, onChange, onCompositionStart, onCompositionEnd, onBlur, ...rest } = props;
+  const elRef = React.useRef(null);
   const composingRef = React.useRef(false);
-  const [local, setLocal] = React.useState(null);   // 変換中だけ文字を持つ（null＝変換中でない）
-  const finish = (e) => {
-    if (!composingRef.current) return;
-    composingRef.current = false;
-    setLocal(null);
-    if (onChange) onChange(e);
+  const ext = value == null ? '' : String(value);
+  const lastSentRef = React.useRef(ext);
+  React.useLayoutEffect(() => {
+    const el = elRef.current;
+    if (!el || composingRef.current) return;
+    const focused = document.activeElement === el;
+    if (ext !== lastSentRef.current || (!focused && el.value !== ext)) {
+      if (el.value !== ext) el.value = ext;
+      lastSentRef.current = ext;
+    }
+  });
+  const setRef = (el) => {
+    elRef.current = el;
+    if (typeof fref === 'function') fref(el); else if (fref) fref.current = el;
   };
+  const send = (e) => { lastSentRef.current = e.target.value; if (onChange) onChange(e); };
   return _origCreateElement(__tag, {
     ...rest,
-    ref,
-    value: local != null ? local : (value == null ? '' : value),
-    onCompositionStart: (e) => { composingRef.current = true; setLocal(e.target.value); if (onCompositionStart) onCompositionStart(e); },
-    onCompositionEnd: (e) => { finish(e); if (onCompositionEnd) onCompositionEnd(e); },
-    onChange: (e) => {
-      if (composingRef.current) { setLocal(e.target.value); return; }
-      if (onChange) onChange(e);
-    },
-    onBlur: (e) => { finish(e); if (onBlur) onBlur(e); },
+    ref: setRef,
+    defaultValue: ext,
+    onCompositionStart: (e) => { composingRef.current = true; if (onCompositionStart) onCompositionStart(e); },
+    onCompositionEnd: (e) => { composingRef.current = false; send(e); if (onCompositionEnd) onCompositionEnd(e); },
+    onChange: (e) => { if (composingRef.current) return; send(e); },
+    onBlur: (e) => { if (composingRef.current) { composingRef.current = false; send(e); } if (onBlur) onBlur(e); },
   });
 });
 React.createElement = function (type, props, ...children) {
