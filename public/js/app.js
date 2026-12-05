@@ -9700,6 +9700,8 @@ const InventoryTab = () => {
         {!bulkMode ? (
           <>
             <IosIconBtn label="新規登録" filled onClick={() => setTab('purchase')}>＋</IosIconBtn>
+            {/* 毛皮の管理番号順（メルカリ販売中の一覧ページ）を1回で開く（2026-12-05 ユーザー「毛皮の管理番号もアプリになると楽かも」） */}
+            <IosIconBtn label="毛皮の管理番号順" onClick={() => { const w = window.open('/mercari.html', '_blank'); if (!w) location.href = '/mercari.html'; }}>🧥</IosIconBtn>
             <IosIconBtn label="その他のメニュー" onClick={() => setInvMenuOpen(o => !o)}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
             </IosIconBtn>
@@ -9721,7 +9723,7 @@ const InventoryTab = () => {
             {[
               ['⚙️', '絞り込み・表示', () => setFilterSheetOpen(true)],
               // メルカリで実際に販売中の一覧（別ページ。タイトルのコピーとタイトル検索。作り直しは tools/make_mercari_page.py。2026-11-25）
-              ['🛍️', 'メルカリ販売中の一覧', () => { const w = window.open('/mercari.html', '_blank'); if (!w) location.href = '/mercari.html'; }],
+              ['🧥', '毛皮の管理番号順（メルカリ販売中）', () => { const w = window.open('/mercari.html', '_blank'); if (!w) location.href = '/mercari.html'; }],
               ['📱', 'まとめて出品中にする', () => { setFilter('unlisted'); setCheckedIds(new Set()); setBulkKind('list'); setBulkMode(true); setListSheetDate(today()); }],
               ['🗑', 'まとめて削除', () => { setBulkKind('delete'); setBulkMode(true); }],
             ].map(([ic, lb, fn], idx) => (
