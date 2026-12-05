@@ -11,6 +11,7 @@ const KEY_HASH = 'c6cbfbbaaea6b0ce70c97bd7dcf12c50fecc3c96de54e41650906d8a80876b
 const ROW = 'nesage';
 const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
 const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
+const PUSH_ROW = 'nesagePush'; // スマホの通知の宛先（ホーム画面の値下げ予約アプリが登録する）。送るのは Mac（nesage_queue.py finish）
 const KEEP = 40;       // 残す予約の数
 const MAX_COUNT = 100;  // 1回の予約の上限
 
@@ -48,6 +49,11 @@ export default async function handler(req, res) {
         const r = await sb(`app_settings?select=data&id=eq.${TPL_ROW}`);
         const t = (Array.isArray(r) && r[0] && r[0].data) || {};
         return res.status(200).json({ ok: true, templates: t.templates || null });
+      }
+      if (req.query && req.query.push) {
+        const r = await sb(`app_settings?select=data&id=eq.${PUSH_ROW}`);
+        const p = (Array.isArray(r) && r[0] && r[0].data) || {};
+        return res.status(200).json({ ok: true, subs: p.subs || [] });
       }
       if (req.query && req.query.items) {
         const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
@@ -88,6 +94,23 @@ export default async function handler(req, res) {
       t.templates[b.set] = b.list.slice(0, 5).map(s => String(s || '').slice(0, 400));
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: TPL_ROW, data: t }]) });
       return res.status(200).json({ ok: true });
+    }
+    // 通知の宛先を登録・削除（2026-12-05 ユーザー「このアプリだけ通知知りたい」）
+    if (b.action === 'pushSub' || b.action === 'pushDel') {
+      const r = await sb(`app_settings?select=data&id=eq.${PUSH_ROW}`);
+      const p = (Array.isArray(r) && r[0] && r[0].data) || {};
+      let subs = Array.isArray(p.subs) ? p.subs : [];
+      const s = b.sub || {};
+      const endpoint = String(s.endpoint || b.endpoint || '');
+      if (!/^https:\/\//.test(endpoint)) return res.status(400).json({ ok: false, error: '通知の宛先が読めません' });
+      subs = subs.filter(x => x.endpoint !== endpoint);
+      if (b.action === 'pushSub') {
+        if (!(s.keys && s.keys.p256dh && s.keys.auth)) return res.status(400).json({ ok: false, error: '通知の宛先が読めません' });
+        subs.unshift({ endpoint: endpoint.slice(0, 600), keys: { p256dh: String(s.keys.p256dh).slice(0, 200), auth: String(s.keys.auth).slice(0, 100) }, at: nowIso(), ua: String(req.headers['user-agent'] || '').slice(0, 120) });
+        subs = subs.slice(0, 5);
+      }
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: PUSH_ROW, data: { subs } }]) });
+      return res.status(200).json({ ok: true, n: subs.length });
     }
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);

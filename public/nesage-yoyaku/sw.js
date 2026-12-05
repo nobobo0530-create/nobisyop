@@ -1,0 +1,56 @@
+// 値下げ予約アプリの通知だけを受け持つ Service Worker（2026-12-05）。
+// Mac が予約を終えると、中身の無い知らせ（push）が届く。ここで最新の結果を読みに行き、通知にして出す。
+// 画面のキャッシュはしない（いつも最新の画面を出すため）。
+var KEY_URL = '/nesage-yoyaku/__k';
+
+self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+
+function readKey() {
+  return caches.open('nesage-key').then(function (c) { return c.match(KEY_URL); })
+    .then(function (r) { return r ? r.text() : ''; }).catch(function () { return ''; });
+}
+
+function yen(n) { return '¥' + Number(n || 0).toLocaleString('ja-JP'); }
+
+function describe(r) {
+  var res = r.results || [];
+  var dl = r.kind === 'del', c = r.kind === 'comment' || dl;
+  if (r.status === 'failed') {
+    return { title: '値下げ予約：うまくいきませんでした', body: (r.note || '').slice(0, 120) || '予約と結果を見てください' };
+  }
+  var nc = res.filter(function (x) { return x.comment; }).length;
+  if (dl) return { title: '前のコメント消し 完了', body: nc + '点で消しました' };
+  if (c) return { title: 'コメント 完了 ' + nc + '点', body: nc + '点にコメントを書きました' + (nc < res.length ? '（書けず ' + (res.length - nc) + '点）' : '') };
+  var nd = res.filter(function (x) { return x.after > 0 && x.after < x.before; }).length;
+  var nt = res.filter(function (x) { return x.top; }).length;
+  var first = res.find(function (x) { return x.after > 0 && x.after < x.before; });
+  return {
+    title: '値下げ完了 ' + nd + '点・上位表示 ' + nt + '点',
+    body: (nd > nt ? '反映待ち ' + (nd - nt) + '点。' : '') + (first ? first.title.slice(0, 24) + ' ' + yen(first.before) + '→' + yen(first.after) + (nd > 1 ? ' ほか' : '') : ''),
+  };
+}
+
+self.addEventListener('push', function (e) {
+  e.waitUntil(readKey().then(function (key) {
+    if (!key) return { title: '値下げ予約が終わりました', body: 'アプリを開いて結果を見てください' };
+    return fetch('/api/nesage', { headers: { 'x-nesage-key': key }, cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var rs = (j.reservations || []).filter(function (r) { return (r.status === 'done' || r.status === 'failed') && r.finishedAt; })
+          .sort(function (a, b) { return a.finishedAt < b.finishedAt ? 1 : -1; });
+        return rs[0] ? describe(rs[0]) : { title: '値下げ予約が終わりました', body: 'アプリを開いて結果を見てください' };
+      })
+      .catch(function () { return { title: '値下げ予約が終わりました', body: 'アプリを開いて結果を見てください' }; });
+  }).then(function (n) {
+    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: 'nesage-result', renotify: true });
+  }));
+});
+
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+    for (var i = 0; i < cs.length; i++) { if (cs[i].url.indexOf('/nesage-yoyaku/') >= 0 && 'focus' in cs[i]) return cs[i].focus(); }
+    return self.clients.openWindow('/nesage-yoyaku/');
+  }));
+});

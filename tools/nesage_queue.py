@@ -83,6 +83,14 @@ elif cmd == 'finish':
     b = json.load(open(path))
     r = call('POST', {'action': 'finish', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'results': b.get('results', [])})
     print('OK' if r.get('ok') else r)
+    # 終わったらスマホ（ホーム画面の値下げ予約アプリ）へ通知（2026-12-05）。送れなくても予約の結果には影響しない
+    if r.get('ok'):
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import nesage_push
+            print(nesage_push.send_all())
+        except Exception as e:
+            print('通知は送れませんでした:', e)
 elif cmd == 'items':
     # 出品一覧を予約アプリへ送る。ファイル: [{"id","title","price","updated","created","thumb","tag"}]
     r = call('POST', {'action': 'items', 'items': json.load(open(sys.argv[2]))})
