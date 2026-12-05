@@ -160,7 +160,7 @@ export default async function handler(req, res) {
       r.status = b.status === 'failed' ? 'failed' : 'done';
       r.finishedAt = nowIso();
       r.results = Array.isArray(b.results) ? b.results.slice(0, MAX_COUNT).map(x => ({
-        title: String(x.title || '').slice(0, 80), before: Number(x.before) || 0, after: Number(x.after) || 0, comment: !!x.comment, top: !!x.top,
+        title: String(x.title || '').slice(0, 80), ...(/^m\d{6,}$/.test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, comment: !!x.comment, top: !!x.top,
       })) : [];
       r.note = String(b.note || '').slice(0, 300);
       await save(d);

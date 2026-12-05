@@ -145,6 +145,7 @@ button.go:disabled{opacity:.45}
 .res li{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-top:1px dashed var(--line)}
 .res li:first-child{border-top:0}
 .res .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.t{color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .res .p{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--sub)}
 .note{font-size:13px;color:var(--sub);margin-top:6px;line-height:1.55}
 .cancel{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;min-height:38px;padding:0 14px;font-size:13px;font-weight:700;margin-top:10px}
@@ -361,10 +362,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var dl=r.kind==='del', c=r.kind==='comment'||dl, res=r.results||[];
     var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
       +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):'')+'</div></div><span class="pill '+r.status+'">'+ST[r.status]+'</span></div>';
+    var ids={}; (r.items||[]).forEach(function(x){ ids[x.title]=x.id; });
+    var lk=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="https://jp.mercari.com/item/'+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
     if(res.length){ var nc=res.filter(function(x){return x.comment;}).length;
       h+='<div class="rsum">'+(dl?nc+'点で前のコメントを消しました':c?nc+'点にコメントを書きました':res.length+'点を値下げ'+(nc?'・コメント'+nc+'点':''))+'</div>';
-      h+='<details><summary>くわしく</summary><ul class="res">'+res.map(function(x){ return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+(dl?(x.comment?'消した':'消す物なし'):c?(x.comment?'書いた':'書けず'):yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）'))+'</span></li>'; }).join('')+'</ul></details>'; }
-    else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details><summary>商品を見る（'+r.items.length+'点）</summary><ul class="res">'+r.items.map(function(x){ return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+(x.price?yen(x.price):'')+'</span></li>'; }).join('')+'</ul></details>';
+      h+='<details><summary>くわしく（品名を押すと商品ページ）</summary><ul class="res">'+res.map(function(x){ return '<li>'+lk(x)+'<span class="p">'+(dl?(x.comment?'消した':'消す物なし'):c?(x.comment?'書いた':'書けず'):yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）'))+'</span></li>'; }).join('')+'</ul></details>'; }
+    else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details><summary>商品を見る（'+r.items.length+'点）</summary><ul class="res">'+r.items.map(function(x){ return '<li>'+lk(x)+'<span class="p">'+(x.price?yen(x.price):'')+'</span></li>'; }).join('')+'</ul></details>';
     if(r.status==='waiting'&&r.comment) h+='<div class="note">コメント：'+esc(line1(r.comment))+'…</div>';
     if(r.note) h+='<div class="note">'+esc(r.note)+'</div>';
     if(r.status==='waiting') h+='<button class="cancel" data-id="'+r.id+'">この予約を取り消す</button>';
