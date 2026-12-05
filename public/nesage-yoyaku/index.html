@@ -146,6 +146,8 @@ button.go:disabled{opacity:.45}
 .res .p{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--sub)}
 .note{font-size:13px;color:var(--sub);margin-top:6px;line-height:1.55}
 .cancel{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;min-height:38px;padding:0 14px;font-size:13px;font-weight:700;margin-top:10px}
+.retry{display:block;width:100%;border:0;border-radius:12px;min-height:46px;margin-top:12px;background:linear-gradient(120deg,var(--c1),var(--c2));color:var(--on);font-size:15px;font-weight:800}
+.retry:disabled{opacity:.6}
 .empty{font-size:14px;color:var(--sub);padding:12px}
 details.old{margin-top:14px}
 details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:pointer;padding:6px 0}
@@ -363,10 +365,14 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     if(r.status==='waiting'&&r.comment) h+='<div class="note">コメント：'+esc(line1(r.comment))+'…</div>';
     if(r.note) h+='<div class="note">'+esc(r.note)+'</div>';
     if(r.status==='waiting') h+='<button class="cancel" data-id="'+r.id+'">この予約を取り消す</button>';
+    if(r.status==='failed'&&!RETRIED[r.id]) h+='<button class="retry" data-id="'+r.id+'">もう一度やる（今すぐ）</button>';
+    if(r.retryOf) h+='<div class="note">やり直しの予約です</div>';
     return h+'</div>';
   }
+  var RETRIED={};
   function render(d){
-    BOOKED={}; var rs=d.reservations||[];
+    BOOKED={}; RETRIED={}; var rs=d.reservations||[];
+    rs.forEach(function(r){ if(r.retryOf) RETRIED[r.retryOf]=1; });
     rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items) r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
     if(ITEMS.length) renderItems();
     var act=rs.filter(function(r){return r.status==='waiting'||r.status==='running';}).sort(function(x,y){return x.at>y.at?1:-1;});
@@ -378,6 +384,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     if(past.length) h+='<div class="sh" style="margin:20px 0 0;font-size:14px;color:var(--sub)">終わった予約</div>'+past.map(card).join('');
     if(can.length) h+='<details class="old"><summary>取り消した予約（'+can.length+'件）</summary>'+can.map(card).join('')+'</details>';
     $('list').innerHTML=h;
+    [].forEach.call($('list').querySelectorAll('.retry'),function(b){ b.onclick=function(){ b.disabled=true; b.textContent='入れ直しています…'; api('POST',{action:'retry',id:b.getAttribute('data-id')}).then(function(){ $('doneMsg').textContent='やり直しを予約しました。1分ほどで始まります。'; $('doneMsg').hidden=false; window.scrollTo(0,0); load(); },function(e){ b.disabled=false; b.textContent=e.message; }); }; });
     [].forEach.call($('list').querySelectorAll('.cancel'),function(b){ b.onclick=function(){ b.disabled=true; b.textContent='取り消しています…'; api('POST',{action:'cancel',id:b.getAttribute('data-id')}).then(load,function(e){ b.disabled=false; b.textContent=e.message; }); }; });
     var live=d.macSeenAt&&(Date.now()-new Date(d.macSeenAt))<40*60000;
     $('mac').innerHTML='<span class="dot'+(live?' live':'')+'"></span><span>'+(d.macSeenAt?'Mac：'+ago(d.macSeenAt)+'に予約を確認'+(live?'':'（Mac が眠っているかも）'):'Mac はまだ一度も予約を見に来ていません')+'</span>';

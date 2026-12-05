@@ -95,6 +95,26 @@ export default async function handler(req, res) {
       await save(d);
       return res.status(200).json({ ok: true, reservation: r });
     }
+    // もう一度やる：うまくいかなかった予約を、今すぐの新しい予約として入れ直す。もう済んだ商品（値下げできた・コメントを書けた物）は除く
+    if (b.action === 'retry') {
+      const o = find(b.id);
+      if (!o) return res.status(404).json({ ok: false, error: '予約が見つかりません' });
+      if (o.status !== 'failed') return res.status(409).json({ ok: false, error: 'うまくいかなかった予約だけ、やり直せます' });
+      if (d.reservations.some(r => r.status === 'running' || (r.status === 'waiting' && r.retryOf === o.id)))
+        return res.status(409).json({ ok: false, error: 'いま動いている予約か、やり直し待ちがあります。終わってからにしてください' });
+      const doneTitles = new Set((o.results || []).filter(x => (o.kind === 'comment' ? x.comment : x.after && x.after < x.before)).map(x => x.title));
+      const r = { id: 'r' + Date.now().toString(36), at: nowIso(), status: 'waiting', createdAt: nowIso(), retryOf: o.id };
+      if (o.kind) r.kind = o.kind;
+      if ('comment' in o) r.comment = o.comment;
+      if (o.items && o.items.length) {
+        r.mode = 'pick'; r.items = o.items.filter(x => !doneTitles.has(x.title)); r.count = r.items.length;
+      } else r.count = Math.max(0, (Number(o.count) || 0) - doneTitles.size);
+      if (!r.count) return res.status(400).json({ ok: false, error: 'もう全部済んでいます' });
+      d.reservations.unshift(r);
+      d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
+      await save(d);
+      return res.status(200).json({ ok: true, reservation: r });
+    }
     if (b.action === 'cancel') {
       const r = find(b.id);
       if (!r) return res.status(404).json({ ok: false, error: '予約が見つかりません' });
