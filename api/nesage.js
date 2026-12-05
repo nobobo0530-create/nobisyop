@@ -35,7 +35,11 @@ const nowIso = () => new Date().toISOString();
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  const key = String(req.headers['x-nesage-key'] || '');
+  // Mac の Chrome（メルカリの画面）から一覧を直接送る時は、合言葉を本文に入れて text/plain で届く
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+  req.body = body || {};
+  const key = String(req.headers['x-nesage-key'] || (req.method === 'POST' && req.body.key) || '');
   if (!key || createHash('sha256').update(key).digest('hex') !== KEY_HASH) return res.status(401).json({ ok: false, error: '合言葉が違います' });
   try {
     if (req.method === 'GET') {
