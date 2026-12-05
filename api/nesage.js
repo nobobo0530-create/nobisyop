@@ -1,0 +1,95 @@
+// /api/nesage – 「値下げ予約」アプリ（public/nesage-yoyaku/）の予約置き場
+// 売上管理アプリのデータとは別の行 app_settings id='nesage' だけを読み書きする。
+// 合言葉（x-nesage-key）の SHA-256 が合う時だけ動く。
+// 実際の値下げは Mac の Claude が Chrome で行う（~/nobushop-pwa/tools/nesage_queue.py が予約を取りに来る）。
+
+import { createHash } from 'node:crypto';
+
+const SB_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+const SB_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+const KEY_HASH = 'c6cbfbbaaea6b0ce70c97bd7dcf12c50fecc3c96de54e41650906d8a80876b37';
+const ROW = 'nesage';
+const KEEP = 40;        // 残す予約の数
+const MAX_COUNT = 100;  // 1回の予約の上限
+
+async function sb(path, options = {}) {
+  const resp = await fetch(`${SB_URL}/rest/v1/${path}`, {
+    ...options,
+    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(options.headers || {}) },
+  });
+  const text = await resp.text();
+  if (!resp.ok) throw new Error(`[${resp.status}] ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+async function load() {
+  const r = await sb(`app_settings?select=data&id=eq.${ROW}`);
+  const d = (Array.isArray(r) && r[0] && r[0].data) || {};
+  return { reservations: Array.isArray(d.reservations) ? d.reservations : [], macSeenAt: d.macSeenAt || null };
+}
+async function save(d) {
+  d.reservations = d.reservations.slice(0, KEEP);
+  await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: ROW, data: d }]) });
+}
+const nowIso = () => new Date().toISOString();
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const key = String(req.headers['x-nesage-key'] || '');
+  if (!key || createHash('sha256').update(key).digest('hex') !== KEY_HASH) return res.status(401).json({ ok: false, error: '合言葉が違います' });
+  try {
+    if (req.method === 'GET') return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
+    if (req.method !== 'POST') return res.status(405).json({ ok: false });
+    const b = req.body || {};
+    const d = await load();
+    const find = id => d.reservations.find(r => r.id === id);
+
+    if (b.action === 'reserve') {
+      const count = Math.round(Number(b.count));
+      const at = new Date(b.at);
+      if (!(count >= 1 && count <= MAX_COUNT)) return res.status(400).json({ ok: false, error: `点数は1〜${MAX_COUNT}` });
+      if (isNaN(at.getTime())) return res.status(400).json({ ok: false, error: '時刻が読めません' });
+      if (d.reservations.some(r => r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
+        return res.status(409).json({ ok: false, error: '同じ時間帯にもう予約があります' });
+      const r = { id: 'r' + Date.now().toString(36), at: at.toISOString(), count, status: 'waiting', createdAt: nowIso() };
+      d.reservations.unshift(r);
+      d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
+      await save(d);
+      return res.status(200).json({ ok: true, reservation: r });
+    }
+    if (b.action === 'cancel') {
+      const r = find(b.id);
+      if (!r) return res.status(404).json({ ok: false, error: '予約が見つかりません' });
+      if (r.status !== 'waiting') return res.status(409).json({ ok: false, error: 'もう始まっているので取り消せません' });
+      r.status = 'cancelled'; r.finishedAt = nowIso();
+      await save(d);
+      return res.status(200).json({ ok: true });
+    }
+    // ここから下は Mac 側
+    if (b.action === 'claim') {
+      d.macSeenAt = nowIso();
+      const now = Date.now();
+      // 3時間以上たっても終わらない「実行中」は、失敗扱いにする
+      d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > 3 * 3600 * 1000) { r.status = 'failed'; r.note = '途中で止まりました'; } });
+      const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => (x.at > y.at ? 1 : -1))[0];
+      const running = d.reservations.find(r => r.status === 'running');
+      if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
+      await save(d);
+      return res.status(200).json({ ok: true, reservation: due && !running ? due : null, running: running || null });
+    }
+    if (b.action === 'finish') {
+      const r = find(b.id);
+      if (!r) return res.status(404).json({ ok: false, error: '予約が見つかりません' });
+      r.status = b.status === 'failed' ? 'failed' : 'done';
+      r.finishedAt = nowIso();
+      r.results = Array.isArray(b.results) ? b.results.slice(0, MAX_COUNT).map(x => ({
+        title: String(x.title || '').slice(0, 80), before: Number(x.before) || 0, after: Number(x.after) || 0, comment: !!x.comment, top: !!x.top,
+      })) : [];
+      r.note = String(b.note || '').slice(0, 300);
+      await save(d);
+      return res.status(200).json({ ok: true });
+    }
+    return res.status(400).json({ ok: false, error: '不明な操作' });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: String(e.message || e).slice(0, 200) });
+  }
+}

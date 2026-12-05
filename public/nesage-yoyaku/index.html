@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="値下げ">
+<link rel="apple-touch-icon" href="/nesage-yoyaku/icon-180.png">
+<link rel="icon" href="/nesage-yoyaku/icon-180.png">
+<title>値下げ予約</title>
+<style>
+:root{--bg:#f6f2f1;--card:#fff;--ink:#1c1716;--sub:#71655f;--line:#e8dfdc;--accent:#e04545;--accent-ink:#fff;--soft:#fdecec;--ok:#15803d;--okbg:#e9f7ee;--warn:#b45309;--warnbg:#fff4e0;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141112;--card:#1f1b1c;--ink:#f4efee;--sub:#a99d98;--line:#332c2d;--accent:#f05a5a;--accent-ink:#fff;--soft:#3a2224;--ok:#4ade80;--okbg:#14301f;--warn:#fbbf24;--warnbg:#3a2c10;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+main{max-width:480px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{font-size:22px;margin:4px 0 2px}
+.lead{font-size:13px;color:var(--sub);margin:0 0 14px;line-height:1.6}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
+.lbl{font-size:13px;font-weight:700;color:var(--sub);margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;min-height:42px;padding:0 16px;font-size:16px;font-weight:700}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.row{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+input[type=time]{font-size:20px;font-weight:700;padding:8px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);min-height:46px}
+.hint{font-size:12.5px;color:var(--sub);margin-top:8px;line-height:1.6}
+.warn{font-size:13px;color:var(--warn);background:var(--warnbg);border-radius:10px;padding:8px 10px;margin-top:10px;line-height:1.6}
+button.go{display:block;width:100%;min-height:56px;margin-top:16px;border:0;border-radius:14px;background:var(--accent);color:var(--accent-ink);font-size:18px;font-weight:800}
+button.go:disabled{opacity:.5}
+.msg{font-size:14px;margin-top:10px;min-height:20px;font-weight:700}
+.msg.ok{color:var(--ok)} .msg.ng{color:var(--accent)}
+.mac{font-size:13px;color:var(--sub);margin-top:14px}
+.item{border-top:1px solid var(--line);padding:12px 0}
+.item:first-child{border-top:0;padding-top:0}
+.item:last-child{padding-bottom:0}
+.ih{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.when{font-size:16px;font-weight:800}
+.st{font-size:12px;font-weight:800;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.st.waiting{background:var(--soft);color:var(--accent)}
+.st.running{background:var(--warnbg);color:var(--warn)}
+.st.done{background:var(--okbg);color:var(--ok)}
+.st.failed{background:var(--soft);color:var(--accent)}
+.st.cancelled{background:var(--line);color:var(--sub)}
+.res{margin:8px 0 0;padding:0;list-style:none;font-size:13.5px;line-height:1.55}
+.res li{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.res .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.res .p{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--sub)}
+.note{font-size:13px;color:var(--sub);margin-top:6px}
+.cancel{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;min-height:36px;padding:0 12px;font-size:13px;font-weight:700}
+.empty{font-size:14px;color:var(--sub)}
+.nokey{font-size:15px;line-height:1.7}
+</style>
+</head>
+<body>
+<main>
+  <h1>値下げ予約</h1>
+  <p class="lead">選んだ時間に、Mac がメルカリの出品から1週間以上動いていない物を選んで5%値下げし、値下げのコメントを書きます。</p>
+
+  <div id="app">
+    <div class="card">
+      <div class="lbl">何点</div>
+      <div class="chips" id="counts"></div>
+      <div class="warn" id="manyWarn" hidden>1日に何十点も一度に下げると、メルカリに機械的な操作と見られるおそれがあります。最初は10〜20点から、様子を見て増やすのがおすすめです。</div>
+
+      <div class="lbl" style="margin-top:16px">いつ</div>
+      <div class="chips" id="whens">
+        <button class="chip on" data-w="now">今すぐ</button>
+        <button class="chip" data-w="time">時間を決める</button>
+      </div>
+      <div class="row" id="timeRow" hidden>
+        <div class="chips" id="days"><button class="chip on" data-d="0">今日</button><button class="chip" data-d="1">明日</button></div>
+        <input type="time" id="tm" value="20:00" step="300">
+      </div>
+      <div class="hint">Mac は15分おき（8時〜23時台）に予約を見に行きます。始まるのは予約した時間から15分以内です。1点ごとに20〜30秒あけるので、5点で5分ほどかかります。</div>
+
+      <button class="go" id="go">予約する</button>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="lbl">予約と結果</div>
+      <div id="list"><div class="empty">読み込み中…</div></div>
+      <div class="mac" id="mac"></div>
+    </div>
+  </div>
+</main>
+<script>
+(function(){
+  var KEY='';
+  try{ var q=new URLSearchParams(location.search).get('k'); if(q){ KEY=q; try{localStorage.setItem('nesageKey',q);}catch(e){} } else { KEY=localStorage.getItem('nesageKey')||''; } }catch(e){}
+  if(!KEY){ document.getElementById('app').innerHTML='<div class="card nokey">合言葉つきのリンクから開いてください。<br>（Claude が送ったリンクです）</div>'; return; }
+
+  var COUNTS=[5,10,20,30,50,100], count=5, when='now', day=0;
+  var $=function(id){return document.getElementById(id);};
+  var cs=$('counts');
+  COUNTS.forEach(function(n){ var b=document.createElement('button'); b.className='chip'+(n===count?' on':''); b.textContent=n+'点'; b.onclick=function(){ count=n; [].forEach.call(cs.children,function(x){x.classList.toggle('on',x===b);}); $('manyWarn').hidden=n<30; }; cs.appendChild(b); });
+  [].forEach.call($('whens').children,function(b){ b.onclick=function(){ when=b.getAttribute('data-w'); [].forEach.call($('whens').children,function(x){x.classList.toggle('on',x===b);}); $('timeRow').hidden=when!=='time'; }; });
+  [].forEach.call($('days').children,function(b){ b.onclick=function(){ day=+b.getAttribute('data-d'); [].forEach.call($('days').children,function(x){x.classList.toggle('on',x===b);}); }; });
+
+  function api(method,body){
+    return fetch('/api/nesage',{method:method,headers:{'Content-Type':'application/json','x-nesage-key':KEY},body:body?JSON.stringify(body):undefined})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok||!j.ok) throw new Error(j.error||('エラー '+r.status)); return j; }); });
+  }
+  var pad=function(n){return String(n).padStart(2,'0');};
+  function fmt(iso){ var d=new Date(iso), t=new Date(); var same=d.toDateString()===t.toDateString(); var tm=new Date(t); tm.setDate(t.getDate()+1);
+    var lab=same?'今日':(d.toDateString()===tm.toDateString()?'明日':(d.getMonth()+1)+'/'+d.getDate()); return lab+' '+d.getHours()+':'+pad(d.getMinutes()); }
+  function ago(iso){ var m=Math.round((Date.now()-new Date(iso))/60000); return m<1?'たった今':m<60?m+'分前':Math.round(m/60)+'時間前'; }
+  var ST={waiting:'待ち',running:'実行中',done:'完了',failed:'うまくいかず',cancelled:'取り消し'};
+  var yen=function(n){return '¥'+Number(n).toLocaleString('ja-JP');};
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+
+  function render(d){
+    var L=$('list'), rs=d.reservations||[];
+    if(!rs.length){ L.innerHTML='<div class="empty">まだ予約はありません。</div>'; }
+    else L.innerHTML=rs.map(function(r){
+      var h='<div class="item"><div class="ih"><div class="when">'+fmt(r.at)+'　'+r.count+'点</div><span class="st '+r.status+'">'+ST[r.status]+'</span></div>';
+      if(r.status==='waiting') h+='<div style="margin-top:8px"><button class="cancel" data-id="'+r.id+'">この予約を取り消す</button></div>';
+      if(r.results&&r.results.length) h+='<ul class="res">'+r.results.map(function(x){return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+yen(x.before)+' → '+yen(x.after)+(x.comment?'':'（コメントなし）')+'</span></li>';}).join('')+'</ul>';
+      if(r.note) h+='<div class="note">'+esc(r.note)+'</div>';
+      return h+'</div>';
+    }).join('');
+    [].forEach.call(L.querySelectorAll('.cancel'),function(b){ b.onclick=function(){ b.disabled=true; api('POST',{action:'cancel',id:b.getAttribute('data-id')}).then(load,function(e){ b.disabled=false; $('msg').className='msg ng'; $('msg').textContent=e.message; }); }; });
+    $('mac').textContent=d.macSeenAt?('Mac が最後に予約を見に来たのは '+ago(d.macSeenAt)+'（'+fmt(d.macSeenAt)+'）'):'Mac はまだ一度も予約を見に来ていません。';
+  }
+  function load(){ return api('GET').then(render,function(e){ $('list').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
+
+  $('go').onclick=function(){
+    var at=new Date();
+    if(when==='time'){ var p=($('tm').value||'20:00').split(':'); at.setDate(at.getDate()+day); at.setHours(+p[0],+p[1],0,0);
+      if(at<new Date()){ $('msg').className='msg ng'; $('msg').textContent='その時間はもう過ぎています。'; return; } }
+    $('go').disabled=true; $('msg').className='msg'; $('msg').textContent='予約しています…';
+    api('POST',{action:'reserve',count:count,at:at.toISOString()}).then(function(){
+      $('msg').className='msg ok'; $('msg').textContent=fmt(at.toISOString())+' に '+count+'点の値下げを予約しました。'; $('go').disabled=false; load();
+    },function(e){ $('msg').className='msg ng'; $('msg').textContent=e.message; $('go').disabled=false; });
+  };
+  load();
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) load(); });
+  setInterval(function(){ if(!document.hidden) load(); },60000);
+})();
+</script>
+</body>
+</html>
