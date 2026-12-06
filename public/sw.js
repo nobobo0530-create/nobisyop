@@ -38,7 +38,7 @@ self.addEventListener('activate', function(e) {
   e.waitUntil(
     caches.keys().then(function(keys) {
       return Promise.all(
-        keys.filter(function(k) { return k !== CACHE && k !== 'nesage-key'; })  // nesage-key は値下げ予約アプリの通知用（2026-12-05）
+        keys.filter(function(k) { return k !== CACHE && k !== 'nesage-key' && k !== 'shitagaki-key'; })  // nesage-key・shitagaki-key は値下げ予約・下書きアプリの通知用（2026-12-05・12-06）
             .map(function(k) { return caches.delete(k); })
       );
     }).then(function() {

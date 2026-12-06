@@ -5,7 +5,7 @@
       時間が来た「待ち」の予約があれば「実行中」にして JSON を1行出す（{"id":..,"count":..,"at":..}）。
       選んだ商品の予約なら "mode":"pick","items":[{"id","title","price"}] も付く。
       コメントだけの予約なら "kind":"comment" が付く（値下げはしない）。
-      予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
+      予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
   python3 nesage_queue.py finish <予約id> <結果のJSONファイル>
       結果ファイル: {"status":"done"|"failed","note":"...","results":[{"title","before","after","comment":true,"top":false}]}
   python3 nesage_queue.py items <一覧のJSONファイル>
@@ -40,7 +40,17 @@ if cmd == 'claim':
     WAIT = int(os.environ.get('NESAGE_WAIT', '540'))
     end = time.time() + WAIT
     r = call('POST', {'action': 'claim'})
+
+    def draft_waiting():
+        # メルカリ下書きアプリ（/shitagaki/）の「待ち」も同じ見回りで見る（2026-12-06）。値下げの予約が先
+        try:
+            q = urllib.request.Request('https://nobisyop.vercel.app/api/shitagaki', headers={'x-nesage-key': KEY})
+            return any(j.get('status') == 'waiting' for j in json.loads(urllib.request.urlopen(q, timeout=30).read()).get('jobs', []))
+        except Exception:
+            return False
     while not r.get('reservation') and not r.get('running') and not r.get('refresh') and time.time() < end:
+        if draft_waiting():
+            print('DRAFT'); sys.exit(0)
         time.sleep(15)
         try:
             g = call('GET')

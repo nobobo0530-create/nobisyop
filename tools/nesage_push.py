@@ -40,14 +40,15 @@ def vapid_jwt(aud):
     return h + '.' + c + '.' + b64u(der_to_raw(der))
 
 
-def api(method, body=None, qs=''):
-    req = urllib.request.Request(API + qs, method=method, headers={'Content-Type': 'application/json', 'x-nesage-key': KEY},
+def api(method, body=None, qs='', base=None):
+    req = urllib.request.Request((base or API) + qs, method=method, headers={'Content-Type': 'application/json', 'x-nesage-key': KEY},
                                  data=json.dumps(body).encode() if body is not None else None)
     return json.loads(urllib.request.urlopen(req, timeout=30).read())
 
 
-def send_all():
-    subs = api('GET', qs='?push=1').get('subs') or []
+def send_all(base=None):
+    """base を渡すと、そのアプリの宛先へ送る（メルカリ下書きアプリは https://nobisyop.vercel.app/api/shitagaki）"""
+    subs = api('GET', qs='?push=1', base=base).get('subs') or []
     if not subs:
         return '通知の宛先なし（アプリで「終わったら通知」をまだ押していない）'
     sent, gone = 0, 0
@@ -62,7 +63,7 @@ def send_all():
             sent += 1
         except urllib.error.HTTPError as e:
             if e.code in (404, 410):   # もう使われていない宛先（アプリを消した等）は外す
-                api('POST', {'action': 'pushDel', 'endpoint': ep}); gone += 1
+                api('POST', {'action': 'pushDel', 'endpoint': ep}, base=base); gone += 1
             else:
                 print('通知を送れず', e.code, e.read()[:200].decode('utf-8', 'replace'))
         except Exception as e:

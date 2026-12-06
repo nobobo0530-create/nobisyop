@@ -1,0 +1,160 @@
+// /api/shitagaki – 「メルカリ下書き」アプリ（public/shitagaki/）の受け口（2026-12-06 ユーザー要望）
+// スマホで選んだ出品写真を一時的に預かり、Mac の Claude が取りに来て、在庫を探し・出品文を入れ・メルカリの下書きに保存する。
+// 売上管理アプリのデータとは別の行（app_settings id='shitagaki' と 'shitagakiP_<依頼id>_<番号>'）だけを読み書きする。
+// 合言葉は値下げ予約アプリと同じ（x-nesage-key の SHA-256）。
+//   POST {action:'photo', rid, n, data}  … 写真1枚（JPEG の base64。1枚ずつ送る）
+//   POST {action:'submit', rid, count, memo, price} … 送り終わったら依頼にする
+//   GET                                  … 依頼の一覧
+//   GET ?photo=1&rid=&n=                 … 写真1枚（Mac が取りに来る）
+//   GET ?push=1                          … 通知の宛先（Mac が送る）
+//   POST claim / finish / purge / cancel / pushSub / pushDel
+
+import { createHash } from 'node:crypto';
+
+const SB_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+const SB_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+const KEY_HASH = 'c6cbfbbaaea6b0ce70c97bd7dcf12c50fecc3c96de54e41650906d8a80876b37';
+const ROW = 'shitagaki';
+const PUSH_ROW = 'shitagakiPush';
+const KEEP = 40;
+const MAX_PHOTOS = 20;
+const MAX_B64 = 3_000_000; // 1枚の上限（base64の文字数）。アプリ側で長辺1600pxに縮めるので、ふつうは 0.3〜0.8MB
+
+async function sb(path, options = {}) {
+  const resp = await fetch(`${SB_URL}/rest/v1/${path}`, {
+    ...options,
+    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(options.headers || {}) },
+  });
+  const text = await resp.text();
+  if (!resp.ok) throw new Error(`[${resp.status}] ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+const upsert = (id, data) => sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id, data }]) });
+async function getRow(id) {
+  const r = await sb(`app_settings?select=data&id=eq.${encodeURIComponent(id)}`);
+  return (Array.isArray(r) && r[0] && r[0].data) || {};
+}
+async function load() {
+  const d = await getRow(ROW);
+  return { jobs: Array.isArray(d.jobs) ? d.jobs : [], macSeenAt: d.macSeenAt || null };
+}
+async function save(d) {
+  d.jobs = d.jobs.slice(0, KEEP);
+  await upsert(ROW, d);
+}
+const photoId = (rid, n) => `shitagakiP_${rid}_${n}`;
+// 写真の行を空にする（消せない設定でも中身は残さない）
+async function purgePhotos(rid, count) {
+  try { await sb(`app_settings?id=like.${encodeURIComponent('shitagakiP_' + rid + '_')}*`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); } catch (e) { /* 消せない時は下で空にする */ }
+  for (let n = 1; n <= (Number(count) || 0); n++) { try { await upsert(photoId(rid, n), {}); } catch (e) {} }
+}
+const nowIso = () => new Date().toISOString();
+const okRid = (s) => /^d[0-9a-z]{6,14}$/.test(String(s || ''));
+
+export const config = { api: { bodyParser: { sizeLimit: '4mb' } } };
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+  req.body = body || {};
+  const key = String(req.headers['x-nesage-key'] || (req.method === 'POST' && req.body.key) || '');
+  if (!key || createHash('sha256').update(key).digest('hex') !== KEY_HASH) return res.status(401).json({ ok: false, error: '合言葉が違います' });
+  try {
+    if (req.method === 'GET') {
+      const q = req.query || {};
+      if (q.push) return res.status(200).json({ ok: true, subs: (await getRow(PUSH_ROW)).subs || [] });
+      if (q.photo) {
+        if (!okRid(q.rid) || !(Number(q.n) >= 1 && Number(q.n) <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の指定が違います' });
+        const p = await getRow(photoId(q.rid, Number(q.n)));
+        if (!p.data) return res.status(404).json({ ok: false, error: '写真がありません' });
+        return res.status(200).json({ ok: true, data: p.data });
+      }
+      return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
+    }
+    if (req.method !== 'POST') return res.status(405).json({ ok: false });
+    const b = req.body || {};
+
+    if (b.action === 'pushSub' || b.action === 'pushDel') {
+      let subs = (await getRow(PUSH_ROW)).subs || [];
+      const s = b.sub || {};
+      const endpoint = String(s.endpoint || b.endpoint || '');
+      if (!/^https:\/\//.test(endpoint)) return res.status(400).json({ ok: false, error: '通知の宛先が読めません' });
+      subs = subs.filter(x => x.endpoint !== endpoint);
+      if (b.action === 'pushSub') {
+        if (!(s.keys && s.keys.p256dh && s.keys.auth)) return res.status(400).json({ ok: false, error: '通知の宛先が読めません' });
+        subs.unshift({ endpoint: endpoint.slice(0, 600), keys: { p256dh: String(s.keys.p256dh).slice(0, 200), auth: String(s.keys.auth).slice(0, 100) }, at: nowIso() });
+        subs = subs.slice(0, 5);
+      }
+      await upsert(PUSH_ROW, { subs });
+      return res.status(200).json({ ok: true, n: subs.length });
+    }
+    if (b.action === 'photo') {
+      const n = Number(b.n);
+      const data = String(b.data || '').replace(/^data:image\/\w+;base64,/, '');
+      if (!okRid(b.rid) || !(n >= 1 && n <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の番号が違います' });
+      if (!/^[A-Za-z0-9+/=]+$/.test(data.slice(0, 200)) || data.length < 1000 || data.length > MAX_B64) return res.status(400).json({ ok: false, error: '写真が読めないか、大きすぎます' });
+      await upsert(photoId(b.rid, n), { data, at: nowIso() });
+      return res.status(200).json({ ok: true });
+    }
+
+    const d = await load();
+    const find = id => d.jobs.find(j => j.id === id);
+
+    if (b.action === 'submit') {
+      const count = Number(b.count);
+      if (!okRid(b.rid) || !(count >= 1 && count <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の枚数が違います' });
+      if (find(b.rid)) return res.status(409).json({ ok: false, error: 'もう受け付けています' });
+      const j = { id: b.rid, count, status: 'waiting', createdAt: nowIso(),
+        memo: String(b.memo || '').slice(0, 200), price: Math.max(0, Math.round(Number(b.price) || 0)) || null };
+      d.jobs.unshift(j);
+      await save(d);
+      return res.status(200).json({ ok: true, job: j });
+    }
+    if (b.action === 'cancel') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      if (j.status !== 'waiting') return res.status(409).json({ ok: false, error: 'もう始まっているので取り消せません' });
+      j.status = 'cancelled'; j.finishedAt = nowIso();
+      await save(d);
+      await purgePhotos(j.id, j.count);
+      return res.status(200).json({ ok: true });
+    }
+    // ここから下は Mac 側
+    if (b.action === 'claim') {
+      d.macSeenAt = nowIso();
+      const now = Date.now();
+      // 2時間たっても終わらない「作成中」は止まった扱い
+      d.jobs.forEach(j => { if (j.status === 'running' && now - new Date(j.startedAt) > 120 * 60 * 1000) { j.status = 'failed'; j.finishedAt = nowIso(); j.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
+      const running = d.jobs.find(j => j.status === 'running');
+      const due = d.jobs.filter(j => j.status === 'waiting').sort((x, y) => (x.createdAt > y.createdAt ? 1 : -1))[0];
+      if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
+      await save(d);
+      return res.status(200).json({ ok: true, job: due && !running ? due : null, running: running || null });
+    }
+    if (b.action === 'finish') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      j.status = b.status === 'failed' ? 'failed' : 'done';
+      j.finishedAt = nowIso();
+      const r = b.result || {};
+      j.result = {
+        title: String(r.title || '').slice(0, 80), item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40),
+        price: Number(r.price) || 0, purchasePrice: Number(r.purchasePrice) || 0, sure: !!r.sure, others: String(r.others || '').slice(0, 300),
+      };
+      j.note = String(b.note || '').slice(0, 400);
+      await save(d);
+      if (b.purge !== false) await purgePhotos(j.id, j.count);
+      return res.status(200).json({ ok: true });
+    }
+    if (b.action === 'purge') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      await purgePhotos(j.id, j.count);
+      return res.status(200).json({ ok: true });
+    }
+    return res.status(400).json({ ok: false, error: '不明な操作' });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: String(e.message || e).slice(0, 200) });
+  }
+}

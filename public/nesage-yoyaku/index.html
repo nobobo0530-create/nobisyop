@@ -166,7 +166,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 </head>
 <body>
 <header><div class="wrap">
-  <div class="h1row"><h1>値下げ予約</h1><button id="bell" class="bell" hidden>🔔 終わったら通知</button></div>
+  <div class="h1row"><h1>値下げ予約</h1><span style="display:flex;gap:6px"><a id="toDraft" class="bell" href="/shitagaki/" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">📸 下書き</a><button id="bell" class="bell" hidden>🔔 終わったら通知</button></span></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
   <div class="tabs" id="tabs"><button data-tab="new" class="on">予約する</button><button data-tab="list">予約と結果<span class="badge" id="tabBadge" hidden></span></button></div>
 </div></header>
@@ -247,6 +247,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var KEY='';
   try{ var qk=new URLSearchParams(location.search).get('k'); if(qk){ KEY=qk; try{localStorage.setItem('nesageKey',qk);}catch(e){} } else { KEY=localStorage.getItem('nesageKey')||''; } }catch(e){}
   if(!KEY){ $('app').innerHTML='<div class="card nokey">合言葉つきのリンクから開いてください。<br>（Claude が送ったリンクです）</div>'; $('bar').hidden=true; $('tabs').hidden=true; return; }
+  // メルカリ下書きアプリ（2026-12-06）へ、同じ合言葉で開く。Safari で開いたら「ホーム画面に追加」で置ける
+  try{ $('toDraft').href='/shitagaki/?k='+encodeURIComponent(KEY); }catch(e){}
 
   function api(method,body,qs){
     return fetch('/api/nesage'+(qs||''),{method:method,headers:{'Content-Type':'application/json','x-nesage-key':KEY},body:body?JSON.stringify(body):undefined})

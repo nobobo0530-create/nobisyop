@@ -1,0 +1,12 @@
+{
+  "name": "メルカリ下書き",
+  "short_name": "下書き",
+  "scope": "/shitagaki/",
+  "display": "standalone",
+  "background_color": "#f4f3f1",
+  "theme_color": "#f4f3f1",
+  "icons": [
+    { "src": "/shitagaki/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/shitagaki/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

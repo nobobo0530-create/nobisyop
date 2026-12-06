@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""メルカリ下書きアプリ（/shitagaki/）の依頼を Mac から扱う（2026-12-06）。手順書は ~/.claude/scheduled-tasks/mercari-nesage-poll/shitagaki.md
+
+  python3 shitagaki_queue.py claim
+      「待ち」の依頼があれば「作成中」にして JSON を1行出す（{"id","count","memo","price"}）。無ければ NONE。
+  python3 shitagaki_queue.py photos <依頼id>
+      写真を ~/Documents/nobushop_mail/shitagaki/<依頼id>/01.jpg … に保存して、パスを1行ずつ出す。
+  python3 shitagaki_queue.py cands <依頼id> <言葉> [<言葉> …] [--cat 毛皮|バッグ|衣類|小物]
+      在庫から候補を探す（売却済みは除く。未出品を先に）。上位を1行ずつ出し、写真を並べた見比べ用の画像を作る
+      （左＝送られた1枚目、右＝候補の在庫の写真に番号）。--more で次の20件。
+  python3 shitagaki_queue.py titles <言葉> [<言葉> …]
+      今までのメルカリの題名から、似た物を出す（題名の書き方の見本）。
+  python3 shitagaki_queue.py text <依頼id> <在庫id> [--color 黒系] [--size 13号] [--state a|b|c|d] [--note 気になる点]
+      売上管理アプリと同じ決まりで出品文と管理番号を作り、<依頼id>/text.txt に保存（読むだけ）。値段の目安も出す。
+  python3 shitagaki_queue.py link <依頼id> <在庫id>
+      text で作った出品日と管理番号を、在庫に書き込む（出品日が空の物だけ。すでにある物は何もしない）。
+  python3 shitagaki_queue.py finish <依頼id> <結果のJSONファイル>
+      結果ファイル: {"status":"done"|"failed","note":"…","result":{"title","item","mgmtNo","price","purchasePrice","sure":true,"others":"…"}}
+      送ったあと、スマホのアプリへ通知し、預かっていた写真を消す。
+  python3 shitagaki_queue.py show
+合言葉は ~/Documents/nobushop_mail/nesage/key.txt（値下げ予約と同じ。リポジトリには入れない）。
+"""
+import base64, json, os, re, sys, time, urllib.request
+from datetime import date, datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+API = 'https://nobisyop.vercel.app/api/shitagaki'
+DATA_API = 'https://nobisyop.vercel.app/api/data'
+KEY = open(os.path.expanduser('~/Documents/nobushop_mail/nesage/key.txt')).read().strip()
+BASE = os.path.expanduser('~/Documents/nobushop_mail/shitagaki')
+
+
+def call(method, body=None, qs=''):
+    req = urllib.request.Request(API + qs, method=method, headers={'Content-Type': 'application/json', 'x-nesage-key': KEY},
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        return json.loads(urllib.request.urlopen(req, timeout=60).read())
+    except urllib.error.HTTPError as e:
+        sys.exit('ERROR %s %s' % (e.code, e.read()[:200].decode('utf-8', 'replace')))
+    except Exception as e:
+        sys.exit('ERROR %s' % e)
+
+
+def jdir(rid):
+    if not re.fullmatch(r'd[0-9a-z]{6,14}', rid):
+        sys.exit('依頼idが違います')
+    p = os.path.join(BASE, rid)
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def cloud(max_age=600):
+    import cloud_get
+    return cloud_get.get_cloud(max_age=max_age)
+
+
+def opt(args, name, default=None):
+    if name in args:
+        i = args.index(name)
+        v = args[i + 1] if i + 1 < len(args) else default
+        del args[i:i + 2]
+        return v
+    return default
+
+
+def norm(s):
+    s = str(s or '').lower()
+    s = s.translate(str.maketrans('ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ０１２３４５６７８９',
+                                  'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz0123456789'))
+    return s
+
+
+cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
+args = sys.argv[2:]
+
+if cmd == 'claim':
+    r = call('POST', {'action': 'claim'})
+    j = r.get('job')
+    if j:
+        print(json.dumps({k: j.get(k) for k in ('id', 'count', 'memo', 'price')}, ensure_ascii=False))
+    elif r.get('running'):
+        print('NONE（作成中の依頼があります: %s）' % r['running']['id'])
+    else:
+        print('NONE')
+
+elif cmd == 'photos':
+    rid = args[0]; d = jdir(rid)
+    j = next((x for x in call('GET').get('jobs', []) if x['id'] == rid), None)
+    if not j:
+        sys.exit('依頼が見つかりません')
+    for n in range(1, int(j['count']) + 1):
+        f = os.path.join(d, '%02d.jpg' % n)
+        if not (os.path.exists(f) and os.path.getsize(f) > 1000):
+            p = call('GET', None, '?photo=1&rid=%s&n=%d' % (rid, n))
+            open(f, 'wb').write(base64.b64decode(p['data']))
+        print(f)
+
+elif cmd == 'cands':
+    rid = args[0]; d = jdir(rid); args = args[1:]
+    cat = opt(args, '--cat'); more = '--more' in args
+    if more:
+        args.remove('--more')
+    words = [norm(w) for w in args if w.strip()]
+    data = cloud()
+    sold_ids = {s.get('inventoryId') for s in data['sales'] if s.get('inventoryId')}
+    rows = []
+    for it in data['inventory']:
+        if it.get('status') == 'sold' or it['id'] in sold_ids:
+            continue
+        if cat and it.get('category') != cat:
+            continue
+        hay = norm(' '.join(str(it.get(k) or '') for k in ('productName', 'brand', 'brandReading', 'category', 'color', 'colorDisplay', 'sizeTag', 'size', 'material', 'mgmtNo', 'notes')))
+        hit = sum(1 for w in words if w in hay)
+        if words and not hit:
+            continue
+        score = hit * 10 + (5 if it.get('status') == 'unlisted' else 0) + (3 if it.get('arrivedAt') else 0) + (2 if not it.get('listDate') else 0)
+        rows.append((score, it.get('purchaseDate') or '', it))
+    rows.sort(key=lambda x: (-x[0], x[1]), reverse=False)
+    rows = rows[20:40] if more else rows[:20]
+    print('候補 %d 件（%s）' % (len(rows), '21〜40件目' if more else '上位20件'))
+    for n, (sc, _, it) in enumerate(rows, 1):
+        st = {'unlisted': '未出品', 'listed': '出品中'}.get(it.get('status'), it.get('status'))
+        print('[%d] %s | %s | 仕入れ¥%s %s | %s | 管理番号 %s | %s%s' % (
+            n, it['id'], (it.get('productName') or '')[:60], f"{int(it.get('purchasePrice') or 0):,}", it.get('purchaseDate') or '', st,
+            it.get('mgmtNo') or '-', it.get('sizeTag') or it.get('size') or '', '・届いた' if it.get('arrivedAt') else ''))
+    if rows:
+        sys.path.insert(0, os.path.expanduser('~/Documents/nobushop_mail'))
+        import match_photo as MP
+        from PIL import Image, ImageDraw
+        th = MP.inv_thumbs([it['id'] for _, _, it in rows])
+        cell = 300; cols = 4
+        cells = []
+        for n, (_, _, it) in enumerate(rows, 1):
+            fs = th.get(it['id']) or [None]
+            for f in fs[:2]:
+                cells.append((n, it, f))
+        R = max(2, -(-len(cells) // cols))
+        im = Image.new('RGB', (cell * (cols + 1), cell * R + 10), 'white'); dr = ImageDraw.Draw(im); F = MP._font(15)
+        y0 = 0
+        for k in (1, 2):
+            f = os.path.join(d, '%02d.jpg' % k)
+            if os.path.exists(f):
+                a = Image.open(f).convert('RGB'); a.thumbnail((cell - 4, cell - 24)); im.paste(a, (2, y0 + 22))
+                dr.text((4, y0 + 2), '送られた写真 %d' % k, fill='red', font=F)
+                y0 += cell
+        for i, (n, it, f) in enumerate(cells):
+            x = cell * (1 + i % cols); y = cell * (i // cols)
+            if f:
+                a = Image.open(f).convert('RGB'); a.thumbnail((cell - 4, cell - 40)); im.paste(a, (x + 2, y + 36))
+            dr.text((x + 2, y + 2), '[%d] ¥%s' % (n, f"{int(it.get('purchasePrice') or 0):,}"), fill='blue', font=F)
+            dr.text((x + 2, y + 18), (it.get('productName') or '')[:20], fill='black', font=F)
+        out = os.path.join(d, 'cands%s.jpg' % ('2' if more else ''))
+        im.save(out, quality=82)
+        print('見比べ用の画像:', out)
+
+elif cmd == 'titles':
+    words = [norm(w) for w in args]
+    li = json.load(open(os.path.expanduser('~/Documents/nobushop_mail/listings/mercari_items.json')))['items']
+    out = [(v.get('title') or '', v.get('price')) for v in li.values() if all(w in norm(v.get('title')) for w in words)]
+    for t, p in out[:15]:
+        print('¥%s  %s' % (f'{int(p or 0):,}', t))
+    print('（%d 件中 %d 件）' % (len(out), min(15, len(out))))
+
+elif cmd == 'text':
+    rid, iid = args[0], args[1]; d = jdir(rid); rest = args[2:]
+    over = {}
+    for flag, k in (('--color', 'color'), ('--size', 'sizeTag'), ('--state', 'state'), ('--note', 'stateNote')):
+        v = opt(rest, flag)
+        if v:
+            over[k] = v
+    data = cloud()
+    it = next((x for x in data['inventory'] if x['id'] == iid), None)
+    if not it:
+        sys.exit('在庫が見つかりません')
+    import listing_text
+    r = listing_text.build(it, data['inventory'], date.today().isoformat(), (data.get('settings') or {}).get('priceSplitDivisor') or 100, over)
+    open(os.path.join(d, 'text.txt'), 'w').write(r['text'])
+    json.dump({'itemId': iid, 'mgmtNo': r['mgmtNo'], 'listDate': r['listDate'], 'kept': r['keptListDate']}, open(os.path.join(d, 'link.json'), 'w'), ensure_ascii=False)
+    print('管理番号:', r['mgmtNo'], '／出品日:', r['listDate'], '（前からの出品日のまま）' if r['keptListDate'] else '')
+    print('在庫:', it.get('productName'), '／仕入れ ¥%s' % f"{int(it.get('purchasePrice') or 0):,}", '／状態:', it.get('status'))
+    print('売上管理アプリの値段:', it.get('listPrice') or 'なし')
+    print('出品文:', os.path.join(d, 'text.txt'), '（%d 文字）' % len(r['text']))
+    if '（色味を入れる）' in r['text'] or '（採寸を入れてください）' in r['text']:
+        print('※出品文に空欄あり：' + '・'.join(x for x in ('色' if '（色味を入れる）' in r['text'] else '', '採寸' if '（採寸を入れてください）' in r['text'] else '') if x))
+
+elif cmd == 'link':
+    rid, iid = args[0], args[1]; d = jdir(rid)
+    lk = json.load(open(os.path.join(d, 'link.json')))
+    if lk['itemId'] != iid:
+        sys.exit('text で作った在庫と違います')
+    if lk.get('kept'):
+        print('出品日がもう入っている在庫なので、書き込みはしません（管理番号 %s のまま）' % lk['mgmtNo']); sys.exit(0)
+    import cloud_get
+    cloud_get.invalidate()
+    data = cloud_get.get_cloud()   # 書き込む前は必ず取り直す
+    it = next((x for x in data['inventory'] if x['id'] == iid), None)
+    if not it:
+        sys.exit('在庫が見つかりません')
+    if it.get('listDate'):
+        print('今は出品日が入っているので、書き込みはしません（%s / %s）' % (it.get('listDate'), it.get('mgmtNo'))); sys.exit(0)
+    bk = os.path.join(d, 'backup_inv.json')
+    json.dump(it, open(bk, 'w'), ensure_ascii=False)
+    now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    rec = {**it, 'listDate': lk['listDate'], 'mgmtNo': lk['mgmtNo'], 'updatedAt': now}
+    if it.get('mgmtNo') and it['mgmtNo'] != lk['mgmtNo'] and not it.get('mgmtNoPrev'):
+        rec['mgmtNoPrev'] = it['mgmtNo']
+    req = urllib.request.Request(DATA_API, method='POST', data=json.dumps({'invUpsert': [{'id': iid, 'data': rec}]}).encode(), headers={'Content-Type': 'application/json'})
+    r = json.loads(urllib.request.urlopen(req, timeout=60).read())
+    cloud_get.invalidate()
+    print('書き込みました' if not r.get('error') else r, '（控え %s）' % bk, '出品日', lk['listDate'], '管理番号', lk['mgmtNo'])
+
+elif cmd == 'finish':
+    rid, path = args[0], args[1]
+    b = json.load(open(path))
+    r = call('POST', {'action': 'finish', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': b.get('result', {})})
+    print('OK' if r.get('ok') else r)
+    if r.get('ok'):
+        try:
+            import nesage_push
+            print(nesage_push.send_all(API))
+        except Exception as e:
+            print('通知は送れませんでした:', e)
+
+else:
+    r = call('GET')
+    print('Mac が最後に見た時刻:', r.get('macSeenAt'))
+    for x in r.get('jobs', []):
+        print(x['id'], x.get('createdAt'), x['count'], '枚', x['status'], x.get('memo', ''), json.dumps(x.get('result') or {}, ensure_ascii=False)[:120], x.get('note', ''))

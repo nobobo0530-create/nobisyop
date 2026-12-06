@@ -694,7 +694,7 @@
         try {
           if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
             navigator.serviceWorker.getRegistrations().then(function(regs) {
-              return Promise.all(regs.filter(function(r) { return !/\/nesage-yoyaku\//.test(r.scope); }).map(function(r) { return r.unregister(); }));  // 値下げ予約アプリの通知は残す
+              return Promise.all(regs.filter(function(r) { return !/\/(nesage-yoyaku|shitagaki)\//.test(r.scope); }).map(function(r) { return r.unregister(); }));  // 値下げ予約・下書きアプリの通知は残す
             }).then(done).catch(done);
           } else { done(); }
         } catch(e) { done(); }
