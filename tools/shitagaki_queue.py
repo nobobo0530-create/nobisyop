@@ -71,6 +71,18 @@ def norm(s):
     return s
 
 
+# 同じ意味の言葉（どれか1つが在庫の名前にあれば当たり）
+_S = [['黒', 'ブラック', 'black'], ['白', 'ホワイト', 'white'], ['茶', 'ブラウン', 'brown'], ['灰', 'グレー', 'gray', 'grey'], ['ベージュ', 'beige'],
+      ['フォックス', 'fox', '狐'], ['ミンク', 'mink'], ['セーブル', 'セーブル', 'sable', 'ロシアンセーブル'], ['ラビット', 'rabbit', 'レッキス', 'ウサギ'],
+      ['チンチラ', 'chinchilla'], ['ラクーン', 'raccoon', 'タヌキ'], ['リス', 'squirrel'], ['コーチ', 'coach'], ['グッチ', 'gucci'], ['プラダ', 'prada'],
+      ['ルイヴィトン', 'ヴィトン', 'louis vuitton', 'vuitton', 'lv'], ['シャネル', 'chanel'], ['エルメス', 'hermes'], ['フェンディ', 'fendi'], ['セリーヌ', 'celine'],
+      ['バーバリー', 'burberry'], ['ディオール', 'dior'], ['サンローラン', 'saint laurent', 'ysl'], ['バレンシアガ', 'balenciaga'], ['ロエベ', 'loewe']]
+SYN = {}
+for g in _S:
+    g = [norm(x) for x in g]
+    for x in g:
+        SYN[x] = g
+
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 args = sys.argv[2:]
 
@@ -111,12 +123,12 @@ elif cmd == 'cands':
         if cat and it.get('category') != cat:
             continue
         hay = norm(' '.join(str(it.get(k) or '') for k in ('productName', 'brand', 'brandReading', 'category', 'color', 'colorDisplay', 'sizeTag', 'size', 'material', 'mgmtNo', 'notes')))
-        hit = sum(1 for w in words if w in hay)
+        hit = sum(1 for w in words if any(v in hay for v in SYN.get(w, [w])))
         if words and not hit:
             continue
         score = hit * 10 + (5 if it.get('status') == 'unlisted' else 0) + (3 if it.get('arrivedAt') else 0) + (2 if not it.get('listDate') else 0)
         rows.append((score, it.get('purchaseDate') or '', it))
-    rows.sort(key=lambda x: (-x[0], x[1]), reverse=False)
+    rows.sort(key=lambda x: (x[0], x[1]), reverse=True)   # 言葉の当たりが多い順、同じなら新しく仕入れた順
     rows = rows[20:40] if more else rows[:20]
     print('候補 %d 件（%s）' % (len(rows), '21〜40件目' if more else '上位20件'))
     for n, (sc, _, it) in enumerate(rows, 1):

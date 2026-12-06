@@ -148,9 +148,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
     if (b.action === 'purge') {
+      // 依頼にする前に送るのをやめた写真も消せるように、依頼が無い時は20枚分を消す
+      if (!okRid(b.id)) return res.status(400).json({ ok: false, error: '見つかりません' });
       const j = find(b.id);
-      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
-      await purgePhotos(j.id, j.count);
+      await purgePhotos(b.id, j ? j.count : MAX_PHOTOS);
       return res.status(200).json({ ok: true });
     }
     return res.status(400).json({ ok: false, error: '不明な操作' });
