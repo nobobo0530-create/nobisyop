@@ -1895,7 +1895,8 @@ const buildSplitChildren = (orig, splitInputs, ts) => {
   const children = splitInputs.map((si, idx) => ({
     ...orig,
     id: `${ts}_split_${idx}`,
-    productName: String(si.productName || '').trim(),
+    // 品名が空のまま分けると検索で見つからなくなる（2026-12-06 宝島のまとめ6点が「消えた」に見えた）。空なら元の名前＋番号にする
+    productName: String(si.productName || '').trim() || `【${splitInputs.length}点分割 ${idx + 1}】${String(orig.productName || 'まとめ').trim()}`,
     purchasePrice: totals[idx],
     itemPriceTaxIn: itemA[idx], shippingTaxIn: shipA[idx], optionalFeeTaxIn: feeA[idx],
     couponTaxIn: couponA[idx], couponNote: couponA[idx] > 0 ? couponNote : '',
