@@ -239,8 +239,9 @@ elif cmd == 'text':
     print('在庫:', it.get('productName'), '／仕入れ ¥%s' % f"{int(it.get('purchasePrice') or 0):,}", '／状態:', it.get('status'))
     print('売上管理アプリの値段:', it.get('listPrice') or 'なし')
     print('出品文:', os.path.join(d, 'text.txt'), '（%d 文字）' % len(r['text']))
-    if '（色味を入れる）' in r['text'] or '（採寸を入れてください）' in r['text']:
-        print('※出品文に空欄あり：' + '・'.join(x for x in ('色' if '（色味を入れる）' in r['text'] else '', '採寸' if '（採寸を入れてください）' in r['text'] else '') if x))
+    no_measure = '（採寸を入れてください）' in r['text'] or '総丈　cm' in r['text'] or 'タテ　cm' in r['text']
+    if '（色味を入れる）' in r['text'] or no_measure:
+        print('※出品文に空欄あり：' + '・'.join(x for x in ('色' if '（色味を入れる）' in r['text'] else '', '採寸（項目名と cm だけ入れてある）' if no_measure else '') if x))
 
 elif cmd == 'link':
     rid, iid = args[0], args[1]; d = jdir(rid)

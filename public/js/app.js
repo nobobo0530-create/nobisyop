@@ -7017,7 +7017,10 @@ const buildListingText = (it, d, site) => {
     '',
     ...(cloth ? [`サイズ ${d.sizeTag || '表記無し'}`, '', '実寸サイズを参考にして下さい。', ''] : []),
     cloth ? '平置き採寸' : '採寸',
-    ...(ms.length ? ms : ['（採寸を入れてください）']),
+    // 採寸が空の時は、項目名と cm だけ並べる（あとで数字を入れるだけにする。2026-12-07 ユーザー指定）
+    ...(ms.length ? ms : cloth
+      ? MEASURE_CLOTH_FIELDS.map(([k]) => `${LD_CLOTH_LABEL[k]}　cm`)
+      : MEASURE_BAG_FIELDS.map(([, l]) => `${l}　cm`)),
     ...(cloth ? [
       ...(d.buttons ? [`ボタン(ケスカ)の数　${d.buttons}`] : []),
       // ネーム刺繍・肩パットは、タップした時だけ書く（2026-12-05 ユーザー指定）
