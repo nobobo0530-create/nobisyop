@@ -8,6 +8,8 @@
 //   GET ?photo=1&rid=&n=                 … 写真1枚（Mac が取りに来る）
 //   GET ?push=1                          … 通知の宛先（Mac が送る）
 //   POST claim / finish / purge / cancel / pushSub / pushDel
+//   POST {action:'pick', id, itemId}      … 在庫を決めきれなかった時、スマホで選んだ仕入れ（'none' = どれでもない）
+//   POST {action:'picked', id, result, note} … Mac が選ばれた仕入れに結びつけ終わった
 
 import { createHash } from 'node:crypto';
 
@@ -141,10 +143,35 @@ export default async function handler(req, res) {
       j.result = {
         title: String(r.title || '').slice(0, 80), item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40),
         price: Number(r.price) || 0, purchasePrice: Number(r.purchasePrice) || 0, sure: !!r.sure, others: String(r.others || '').slice(0, 300),
+        linked: !!r.linked,
+        cands: (Array.isArray(r.cands) ? r.cands : []).slice(0, 5).map(c => ({ id: String(c.id || '').slice(0, 80), name: String(c.name || '').slice(0, 80), cost: Number(c.cost) || 0, date: String(c.date || '').slice(0, 10) })).filter(c => c.id),
       };
       j.note = String(b.note || '').slice(0, 400);
       await save(d);
       if (b.purge !== false) await purgePhotos(j.id, j.count);
+      return res.status(200).json({ ok: true });
+    }
+    if (b.action === 'pick') {
+      const j = find(b.id);
+      if (!j || j.status !== 'done') return res.status(404).json({ ok: false, error: '見つかりません' });
+      const itemId = String(b.itemId || '').slice(0, 80);
+      if (!itemId) return res.status(400).json({ ok: false, error: '選んだ仕入れが読めません' });
+      if (itemId !== 'none' && !((j.result && j.result.cands) || []).some(c => c.id === itemId)) return res.status(400).json({ ok: false, error: '候補にない仕入れです' });
+      j.pick = { itemId, at: nowIso() }; j.pickState = 'waiting'; j.pickNote = '';
+      await save(d);
+      return res.status(200).json({ ok: true });
+    }
+    if (b.action === 'picked') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      const r = b.result || {};
+      j.result = Object.assign({}, j.result || {}, {
+        item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40), purchasePrice: Number(r.purchasePrice) || 0,
+        sure: !!r.sure, linked: !!r.linked,
+      });
+      j.pickState = b.status === 'failed' ? 'failed' : 'done';
+      j.pickNote = String(b.note || '').slice(0, 300);
+      await save(d);
       return res.status(200).json({ ok: true });
     }
     if (b.action === 'purge') {

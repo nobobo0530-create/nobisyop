@@ -45,7 +45,7 @@ if cmd == 'claim':
         # メルカリ下書きアプリ（/shitagaki/）の「待ち」も同じ見回りで見る（2026-12-06）。値下げの予約が先
         try:
             q = urllib.request.Request('https://nobisyop.vercel.app/api/shitagaki', headers={'x-nesage-key': KEY})
-            return any(j.get('status') == 'waiting' for j in json.loads(urllib.request.urlopen(q, timeout=30).read()).get('jobs', []))
+            return any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in json.loads(urllib.request.urlopen(q, timeout=30).read()).get('jobs', []))
         except Exception:
             return False
     while not r.get('reservation') and not r.get('running') and not r.get('refresh') and time.time() < end:

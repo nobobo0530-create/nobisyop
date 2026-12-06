@@ -28,18 +28,19 @@ def _extract():
     return '\n'.join(out)
 
 
-def build(item, inventory, list_date, divisor=100, over=None):
-    """在庫1点の出品文と、その出品日での管理番号。すでに出品日がある物（ラクマに出している等）は、その日と番号のまま。
+def build(item, inventory, list_date, divisor=100, over=None, keep_existing=True):
+    """在庫1点の出品文と、その出品日での管理番号。keep_existing=True なら、すでに出品日がある物（ラクマに出している等）は、その日と番号のまま。
+    keep_existing=False なら、いつも list_date で出品日と管理番号を作り直す（下書きアプリ。2026-12-06 ユーザー「管理番号の出品日は、これをした日でいい」）。
     over … 出品文の選択の上書き（{'color':'黒系','sizeTag':'13号','state':'b','stateNote':'…'}。写真を見て Claude が決めた物）。アプリで選んだ控え（listingDraft）より後に効く"""
     lib = _extract()
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False, encoding='utf-8') as f:
         json.dump({'item': item, 'inv': [{k: x.get(k) for k in ('id', 'mgmtNo', 'purchaseDate', 'purchasePrice', 'splitOrigin', 'bundleGroup', 'bundleLabel', 'createdAt', 'lotNo', 'lotBranch')} for x in inventory],
-                   'listDate': list_date, 'divisor': divisor, 'over': over or {}}, f, ensure_ascii=False)
+                   'listDate': list_date, 'divisor': divisor, 'over': over or {}, 'keepExisting': bool(keep_existing)}, f, ensure_ascii=False)
         inp = f.name
     js = lib + r'''
 ObjC.import('Foundation');
 var IN = JSON.parse($.NSString.stringWithContentsOfFileEncodingError(%s, $.NSUTF8StringEncoding, null).js);
-var it = IN.item, keep = !!(it.listDate && String(it.listDate).trim());
+var it = IN.item, keep = !!(IN.keepExisting && it.listDate && String(it.listDate).trim());
 var ld = keep ? it.listDate : IN.listDate;
 var mg = keep ? (it.mgmtNo || mgmtNoAfterChange(it, it, IN.divisor, IN.inv)) : mgmtNoAfterChange(it, Object.assign({}, it, {listDate: ld}), IN.divisor, IN.inv);
 if (!mg) mg = it.mgmtNo || '';

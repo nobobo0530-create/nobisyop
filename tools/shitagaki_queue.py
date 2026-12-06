@@ -13,9 +13,14 @@
   python3 shitagaki_queue.py text <依頼id> <在庫id> [--color 黒系] [--size 13号] [--state a|b|c|d] [--note 気になる点]
       売上管理アプリと同じ決まりで出品文と管理番号を作り、<依頼id>/text.txt に保存（読むだけ）。値段の目安も出す。
   python3 shitagaki_queue.py link <依頼id> <在庫id>
-      text で作った出品日と管理番号を、在庫に書き込む（出品日が空の物だけ。すでにある物は何もしない）。
+      text で作った出品日（今日）と管理番号を在庫に書き込み、出品中にする（売れた物には書かない。前の管理番号は mgmtNoPrev に残す）。
+  python3 shitagaki_queue.py picks
+      スマホで「どの仕入れか」を選んだ依頼を出す（{"id","itemId"}。itemId が none なら結びつけない）。
+  python3 shitagaki_queue.py picked <依頼id> <結果のJSONファイル>
+      選ばれた仕入れに結びつけ終わったことを返す（{"status":"done"|"failed","note","result":{"item","mgmtNo","purchasePrice","sure":true,"linked":true}}）。
   python3 shitagaki_queue.py finish <依頼id> <結果のJSONファイル>
-      結果ファイル: {"status":"done"|"failed","note":"…","result":{"title","item","mgmtNo","price","purchasePrice","sure":true,"others":"…"}}
+      結果ファイル: {"status":"done"|"failed","note":"…","result":{"title","item","mgmtNo","price","purchasePrice","sure":true,"linked":true,"cands":[{"id","name","cost","date"}]}}
+      決めきれない時は sure=false・linked=false で cands に候補（2〜5点）を入れる。スマホに選ぶボタンが出る。
       送ったあと、スマホのアプリへ通知し、預かっていた写真を消す。
   python3 shitagaki_queue.py show
 合言葉は ~/Documents/nobushop_mail/nesage/key.txt（値下げ予約と同じ。リポジトリには入れない）。
@@ -186,7 +191,7 @@ elif cmd == 'text':
     if not it:
         sys.exit('在庫が見つかりません')
     import listing_text
-    r = listing_text.build(it, data['inventory'], date.today().isoformat(), (data.get('settings') or {}).get('priceSplitDivisor') or 100, over)
+    r = listing_text.build(it, data['inventory'], date.today().isoformat(), (data.get('settings') or {}).get('priceSplitDivisor') or 100, over, keep_existing=False)
     open(os.path.join(d, 'text.txt'), 'w').write(r['text'])
     json.dump({'itemId': iid, 'mgmtNo': r['mgmtNo'], 'listDate': r['listDate'], 'kept': r['keptListDate']}, open(os.path.join(d, 'link.json'), 'w'), ensure_ascii=False)
     print('管理番号:', r['mgmtNo'], '／出品日:', r['listDate'], '（前からの出品日のまま）' if r['keptListDate'] else '')
@@ -201,26 +206,46 @@ elif cmd == 'link':
     lk = json.load(open(os.path.join(d, 'link.json')))
     if lk['itemId'] != iid:
         sys.exit('text で作った在庫と違います')
-    if lk.get('kept'):
-        print('出品日がもう入っている在庫なので、書き込みはしません（管理番号 %s のまま）' % lk['mgmtNo']); sys.exit(0)
     import cloud_get
     cloud_get.invalidate()
     data = cloud_get.get_cloud()   # 書き込む前は必ず取り直す
     it = next((x for x in data['inventory'] if x['id'] == iid), None)
     if not it:
         sys.exit('在庫が見つかりません')
-    if it.get('listDate'):
-        print('今は出品日が入っているので、書き込みはしません（%s / %s）' % (it.get('listDate'), it.get('mgmtNo'))); sys.exit(0)
+    if it.get('status') == 'sold':
+        sys.exit('売れた在庫なので書き込みません')
     bk = os.path.join(d, 'backup_inv.json')
     json.dump(it, open(bk, 'w'), ensure_ascii=False)
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
-    rec = {**it, 'listDate': lk['listDate'], 'mgmtNo': lk['mgmtNo'], 'updatedAt': now}
+    rec = {**it, 'listDate': lk['listDate'], 'mgmtNo': lk['mgmtNo'], 'status': 'listed', 'updatedAt': now}
     if it.get('mgmtNo') and it['mgmtNo'] != lk['mgmtNo'] and not it.get('mgmtNoPrev'):
         rec['mgmtNoPrev'] = it['mgmtNo']
     req = urllib.request.Request(DATA_API, method='POST', data=json.dumps({'invUpsert': [{'id': iid, 'data': rec}]}).encode(), headers={'Content-Type': 'application/json'})
     r = json.loads(urllib.request.urlopen(req, timeout=60).read())
     cloud_get.invalidate()
-    print('書き込みました' if not r.get('error') else r, '（控え %s）' % bk, '出品日', lk['listDate'], '管理番号', lk['mgmtNo'])
+    print('書き込みました' if not r.get('error') else r, '（控え %s）' % bk, '出品日', lk['listDate'], '管理番号', lk['mgmtNo'], '出品中にしました', '（前の番号 %s）' % it.get('mgmtNo') if it.get('mgmtNo') and it.get('mgmtNo') != lk['mgmtNo'] else '')
+
+elif cmd == 'picks':
+    r = call('GET')
+    n = 0
+    for x in r.get('jobs', []):
+        if x.get('pickState') == 'waiting' and x.get('pick'):
+            n += 1
+            print(json.dumps({'id': x['id'], 'itemId': x['pick'].get('itemId'), 'title': (x.get('result') or {}).get('title')}, ensure_ascii=False))
+    if not n:
+        print('NONE')
+
+elif cmd == 'picked':
+    rid, path = args[0], args[1]
+    b = json.load(open(path))
+    r = call('POST', {'action': 'picked', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': b.get('result', {})})
+    print('OK' if r.get('ok') else r)
+    if r.get('ok'):
+        try:
+            import nesage_push
+            print(nesage_push.send_all(API))
+        except Exception as e:
+            print('通知は送れませんでした:', e)
 
 elif cmd == 'finish':
     rid, path = args[0], args[1]
