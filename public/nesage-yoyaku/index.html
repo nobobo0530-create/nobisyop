@@ -247,9 +247,9 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var KEY='';
   try{ var qk=new URLSearchParams(location.search).get('k'); if(qk){ KEY=qk; try{localStorage.setItem('nesageKey',qk);}catch(e){} } else { KEY=localStorage.getItem('nesageKey')||''; } }catch(e){}
   if(!KEY){ $('app').innerHTML='<div class="card nokey">合言葉つきのリンクから開いてください。<br>（Claude が送ったリンクです）</div>'; $('bar').hidden=true; $('tabs').hidden=true; return; }
-  // 「フリマ用写真分割」アプリの「メルカリ下書き」へ合言葉を渡す（2026-12-06 ユーザー「分割アプリに入れて」）。別のアプリなので、コピー→貼り付けで1回だけ渡す
+  // 「メルカリ写真 編集」アプリ（mercari-photo-pwa）の下書き画面へ合言葉を渡す（2026-12-06）。別のアプリなので、コピー→貼り付けで1回だけ渡す
   $('toDraft').onclick=function(){
-    var done=function(){ $('toDraft').textContent='✓ コピーしました'; bellMsg('写真分割アプリの「📝 メルカリの下書きを作る」を開いて、貼り付けてください。'); };
+    var done=function(){ $('toDraft').textContent='✓ コピーしました'; bellMsg('メルカリ写真 編集アプリで「📝 メルカリの下書きに保存」を押し、出てきた欄に貼り付けてください。'); };
     try{ navigator.clipboard.writeText(KEY).then(done,function(){ window.prompt('この合言葉をコピーしてください',KEY); }); }catch(e){ window.prompt('この合言葉をコピーしてください',KEY); }
   };
   // 下書きを使い始めたら（通知をオンにした・1回でも送った）、このボタンは消す（2026-12-06 ユーザー「はい」）
