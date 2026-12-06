@@ -52,6 +52,15 @@ async function purgePhotos(rid, count) {
 }
 const nowIso = () => new Date().toISOString();
 const okRid = (s) => /^d[0-9a-z]{6,14}$/.test(String(s || ''));
+// 結びつけた仕入れ（売上管理アプリの在庫）の中身。スマホの画面に「仕入れ」の欄として出す
+const cleanInv = (v) => {
+  if (!v || typeof v !== 'object') return null;
+  const t = (x, n) => String(x == null ? '' : x).slice(0, n);
+  const thumb = t(v.thumb, 80000);
+  return { name: t(v.name, 120), store: t(v.store, 60), date: t(v.date, 10), cost: Number(v.cost) || 0, itemCost: Number(v.itemCost) || 0, ship: Number(v.ship) || 0,
+    pay: t(v.pay, 40), mgmtNo: t(v.mgmtNo, 40), listDate: t(v.listDate, 10), status: t(v.status, 20), arrived: !!v.arrived,
+    url: /^https:\/\//.test(String(v.url || '')) ? t(v.url, 200) : '', thumb: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb) ? thumb : '' };
+};
 
 export const config = { api: { bodyParser: { sizeLimit: '4mb' } } };
 
@@ -143,7 +152,7 @@ export default async function handler(req, res) {
       j.result = {
         title: String(r.title || '').slice(0, 80), item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40),
         price: Number(r.price) || 0, purchasePrice: Number(r.purchasePrice) || 0, sure: !!r.sure, others: String(r.others || '').slice(0, 300),
-        linked: !!r.linked,
+        linked: !!r.linked, inv: cleanInv(r.inv),
         cands: (Array.isArray(r.cands) ? r.cands : []).slice(0, 5).map(c => ({ id: String(c.id || '').slice(0, 80), name: String(c.name || '').slice(0, 80), cost: Number(c.cost) || 0, date: String(c.date || '').slice(0, 10) })).filter(c => c.id),
       };
       j.note = String(b.note || '').slice(0, 400);
@@ -167,7 +176,7 @@ export default async function handler(req, res) {
       const r = b.result || {};
       j.result = Object.assign({}, j.result || {}, {
         item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40), purchasePrice: Number(r.purchasePrice) || 0,
-        sure: !!r.sure, linked: !!r.linked,
+        sure: !!r.sure, linked: !!r.linked, inv: cleanInv(r.inv),
       });
       j.pickState = b.status === 'failed' ? 'failed' : 'done';
       j.pickNote = String(b.note || '').slice(0, 300);
