@@ -249,6 +249,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   if(!KEY){ $('app').innerHTML='<div class="card nokey">合言葉つきのリンクから開いてください。<br>（Claude が送ったリンクです）</div>'; $('bar').hidden=true; $('tabs').hidden=true; return; }
   // メルカリ下書きアプリ（2026-12-06）へ、同じ合言葉で開く。Safari で開いたら「ホーム画面に追加」で置ける
   try{ $('toDraft').href='/shitagaki/?k='+encodeURIComponent(KEY); }catch(e){}
+  // 下書きアプリをホーム画面に置いて使い始めたら（通知をオンにした・1回でも送った）、このボタンは消す（2026-12-06 ユーザー「はい」）
+  try{
+    var hdr={headers:{'x-nesage-key':KEY},cache:'no-store'};
+    Promise.all([fetch('/api/shitagaki?push=1',hdr).then(function(r){return r.json()}),fetch('/api/shitagaki',hdr).then(function(r){return r.json()})])
+      .then(function(a){ if(((a[0].subs||[]).length)||((a[1].jobs||[]).length)) $('toDraft').hidden=true; }).catch(function(){});
+  }catch(e){}
 
   function api(method,body,qs){
     return fetch('/api/nesage'+(qs||''),{method:method,headers:{'Content-Type':'application/json','x-nesage-key':KEY},body:body?JSON.stringify(body):undefined})
