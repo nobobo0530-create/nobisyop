@@ -2297,6 +2297,16 @@ const mgmtNoDedupe = (no, item, inventory, extra = null) => {
 //   例 261024A-02-1027-100-00。親番号は lotNo、枝番は lotBranch に持ち、後から変えない（仕入れ日を直しても親番号はそのまま）。
 //   0円の品にも番号を付ける（値のつかない付属品を0円で分ける使い方がある）。新しい形にする前の番号は mgmtNoPrev に残し、検索で使う
 const isLotItem = (item) => !!(item && item.lotNo && Number(item.lotBranch) > 0);
+// 2026-12-06 ユーザー依頼「まとめ購入・同梱で一括仕入れした物を、在庫のタブで見たい（分けて、もれが無いように）」
+// まだ1点ずつに分けていないまとめ：切り出しの残り（lotNo があって枝番が無い）、または題名・メモが複数点の物。「分けずに売る」を押した物（lotKeep）は出さない
+const UNSPLIT_LOT_RE = /まとめ(?!1点のみ)|福袋|ロット|([2-9２-９]|[1-9][0-9]|二|三|四|五|六|七|八|九|十)\s*(点|着|枚|個|本|足)|セット(?!アップ)/;
+const isUnsplitLot = (item) => {
+  if (!item || item.status === 'sold' || item.lotKeep) return false;
+  if (Number(item.lotBranch) > 0) return false;
+  if (item.lotNo) return true;
+  if (item.splitOrigin || item.bundleGroup) return false;
+  return UNSPLIT_LOT_RE.test(item.productName || '') || /1件で登録/.test(item.notes || '');
+};
 const lotMgmtNo = (item, divisor = 100) => {
   if (!isLotItem(item)) return null;
   const p = Math.max(0, Math.round(Number(item.purchasePrice) || 0));
@@ -8830,6 +8840,7 @@ const InventoryTab = () => {
     else if (filter === 'auditCheck') { if (!isAuditOpen(item)) return false; }
     else if (filter === 'coupon') { if (!hasCoupon(item)) return false; }
     else if (filter === 'needsDetail') { if (!item.needsDetail) return false; }
+    else if (filter === 'lot') { if (!isUnsplitLot(item)) return false; }
     else if (filter !== 'all' && filter !== 'priceUnconfirmed' && !isBundleFilter(filter) && item.status !== filter) return false;
     if (storeFilter && normalizedStore(item) !== storeFilter) return false;
     if (catFilter && !catsOf(item).includes(catFilter)) return false;
@@ -9826,11 +9837,16 @@ const InventoryTab = () => {
 
       {/* 2026-12-04 「Claudeの確認待ち」を開いている間は、未出品／出品中／売却済／すべてのタブを出さない（確認待ちと無関係で紛らわしいため） */}
       {filter !== 'claudeProposals' && <IosSegmented value={filter} onChange={(v) => { setFilter(v); setCheckedIds(new Set()); }}
-        options={[['unlisted','未出品'],['listed','出品中'],['sold','売却済'],['all','すべて']].map(([v,l]) => {
-          const base = v === 'all' ? data.inventory : data.inventory.filter(i => i.status === v);
+        options={[['unlisted','未出品'],['listed','出品中'],['sold','売却済'],['lot','まとめ'],['all','すべて']].map(([v,l]) => {
+          const base = v === 'all' ? data.inventory : v === 'lot' ? data.inventory.filter(isUnsplitLot) : data.inventory.filter(i => i.status === v);
           const cnt = invSearchWords.length ? base.filter(i => matchAllWords(invSearchWords, [i.productName, i.brand, i.memo, i.splitOrigin?.productName, i.mgmtNo, i.mgmtNoPrev])).length : base.length;
           return { value: v, label: l, count: cnt };
         })} />}
+      {filter === 'lot' && (
+        <div style={{margin:'0 16px 10px',padding:'10px 12px',borderRadius:12,background:'#fff7ed',color:'#9a3412',fontSize:13,lineHeight:1.55}}>
+          まとめて買って、まだ1点ずつに分けていない物です。分けると、この一覧から消えます。セットのまま売る物は「分けずに売る」で外せます。
+        </div>
+      )}
 
       {/* 並び順の切り替え（2026-11-28 ユーザー依頼：古い順でも見たい。ふだんは新しい順）。押すたびに 新しい順 ⇄ 古い順 */}
       {filter !== 'dupCheck' && filter !== 'auditCheck' && filter !== 'claudeProposals' && (   /* 2026-12-04 確認待ちでは並び順も出さない */
@@ -10597,7 +10613,7 @@ const InventoryTab = () => {
           );
         })() : sorted.length === 0 ? (
           <div className="card" style={{padding:24,textAlign:'center',color:'#999'}}>
-            {filter === 'all' ? '在庫がありません' : filter === 'priceUnconfirmed' ? '仕入額 未確定の商品がありません' : (filter === 'bundleIndividual' || filter === 'bundleSet' || filter === 'bundleAll') ? 'まだ分類されていません。まとめ買いのカードの「仕入れ内訳を編集」で種類を選べます' : filter === 'bundleNone' ? '未分類のまとめ買いはありません' : filter === 'auditCheck' ? '要確認の商品はありません' : filter === 'dupCheck' ? '重複候補はありません' : filter === 'coupon' ? 'クーポン利用の商品がありません' : filter === 'needsDetail' ? '中身未入力の商品はありません' : `${statusLabel[filter]}の商品がありません`}
+            {filter === 'all' ? '在庫がありません' : filter === 'lot' ? 'まだ分けていないまとめ買いはありません' : filter === 'priceUnconfirmed' ? '仕入額 未確定の商品がありません' : (filter === 'bundleIndividual' || filter === 'bundleSet' || filter === 'bundleAll') ? 'まだ分類されていません。まとめ買いのカードの「仕入れ内訳を編集」で種類を選べます' : filter === 'bundleNone' ? '未分類のまとめ買いはありません' : filter === 'auditCheck' ? '要確認の商品はありません' : filter === 'dupCheck' ? '重複候補はありません' : filter === 'coupon' ? 'クーポン利用の商品がありません' : filter === 'needsDetail' ? '中身未入力の商品はありません' : `${statusLabel[filter]}の商品がありません`}
           </div>
         ) : (
           <div style={{display:'flex',flexDirection:'column',gap: compact ? 6 : 10}}>
@@ -11021,7 +11037,7 @@ const InventoryTab = () => {
                   <React.Fragment key={item.id}>
                   <div className="card"
                     style={{padding: compact ? '10px 12px' : '12px 14px',display:'flex',alignItems:'center',gap: compact ? 12 : 12,cursor:'pointer',borderRadius:12,boxShadow:'none',
-                      flexWrap: filter === 'dupCheck' ? 'wrap' : undefined,   /* 2026-12-04 重複候補：説明文を下の段に回すため */
+                      flexWrap: (filter === 'dupCheck' || filter === 'lot') ? 'wrap' : undefined,   /* 2026-12-04 重複候補：説明文を下の段に回すため。12-06 まとめの「分けずに売る」も */
                       background: isChecked ? '#fef2f2'
                                 : isSold ? '#f8f8f8'
                                 : alert?.level==='danger' ? '#fff8f8' : 'white',
@@ -11335,6 +11351,21 @@ const InventoryTab = () => {
                     </div>
                     </>)}
                     {/* 2026-12-04 重複の疑いの説明文は、行の下にカード幅いっぱいで出す（細い列で1行9文字ほどで折れていた） */}
+                    {filter === 'lot' && !bulkMode && (
+                      <div style={{flex:'0 0 100%',width:'100%',display:'flex',justifyContent:'flex-end',marginTop:2}}>
+                        <button onClick={e => { e.stopPropagation();
+                            const cur = dataRefInv.current; const nowIso = new Date().toISOString();
+                            setData({ ...cur, inventory: cur.inventory.map(i => i.id === item.id ? { ...i, lotKeep: true, updatedAt: nowIso } : i) });
+                            toast('このまとめを一覧から外しました（セットのまま売る）', { duration: 6000, action: { label: '元に戻す', onClick: () => {
+                              const c2 = dataRefInv.current; const t2 = new Date().toISOString();
+                              setData({ ...c2, inventory: c2.inventory.map(i => { if (i.id !== item.id) return i; const r = { ...i, updatedAt: t2 }; delete r.lotKeep; return r; }) });
+                            } } });
+                          }}
+                          style={{minHeight:36,padding:'0 12px',borderRadius:99,border:'1px solid #e5e7eb',background:'#fff',color:'#555',fontSize:12.5,fontWeight:600,cursor:'pointer',touchAction:'manipulation',WebkitTapHighlightColor:'transparent'}}>
+                          分けずに売る
+                        </button>
+                      </div>
+                    )}
                     {filter === 'dupCheck' && item.dupCheck?.reason && (
                       <div style={{flex:'0 0 100%',width:'100%',boxSizing:'border-box',fontSize:11,color:'#9ca3af',lineHeight:1.4,marginTop:2}}>{item.dupCheck.reason}</div>
                     )}
