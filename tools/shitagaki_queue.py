@@ -60,6 +60,47 @@ def cloud(max_age=600):
     return cloud_get.get_cloud(max_age=max_age)
 
 
+def inv_card(iid):
+    """結びつけた在庫（売上管理アプリの仕入れ）を、スマホの画面に出す形にする（写真は小さく）。"""
+    import cloud_get, io
+    cloud_get.invalidate()
+    it = next((x for x in cloud_get.get_cloud()['inventory'] if x['id'] == iid), None)
+    if not it:
+        return None
+    thumb = ''
+    try:
+        sys.path.insert(0, os.path.expanduser('~/Documents/nobushop_mail'))
+        import match_photo as MP
+        from PIL import Image
+        fs = MP.inv_thumbs([iid]).get(iid) or []
+        if fs:
+            im = Image.open(fs[0]).convert('RGB'); im.thumbnail((220, 220))
+            b = io.BytesIO(); im.save(b, 'JPEG', quality=72)
+            thumb = 'data:image/jpeg;base64,' + base64.b64encode(b.getvalue()).decode()
+    except Exception as e:
+        print('仕入れの写真を付けられませんでした:', e)
+    url = ''
+    if it.get('yahooAuctionId'):
+        url = 'https://page.auctions.yahoo.co.jp/jp/auction/' + it['yahooAuctionId']
+    st = {'unlisted': '未出品', 'listed': '出品中', 'sold': '売却済み'}.get(it.get('status'), it.get('status') or '')
+    num = lambda v: int(float(v or 0)) if str(v or '').replace('.', '', 1).isdigit() else 0
+    return {'name': it.get('productName') or '', 'store': (it.get('purchaseStore') or '') + ('（ヤフオク）' if it.get('purchaseStoreType') == 'yahoo' else ''),
+            'date': it.get('purchaseDate') or '', 'cost': num(it.get('purchasePrice')), 'itemCost': num(it.get('itemPriceTaxIn')), 'ship': num(it.get('shippingTaxIn')),
+            'pay': it.get('paymentMethod') or '', 'mgmtNo': it.get('mgmtNo') or '', 'listDate': it.get('listDate') or '', 'status': st,
+            'arrived': bool(it.get('arrivedAt')), 'url': url, 'thumb': thumb}
+
+
+def attach_inv(rid, res):
+    """結びつけ済みなら、結果に仕入れの中身を足す"""
+    if res.get('linked') and not res.get('inv'):
+        lp = os.path.join(BASE, rid, 'link.json')
+        if os.path.exists(lp):
+            c = inv_card(json.load(open(lp))['itemId'])
+            if c:
+                res['inv'] = c
+    return res
+
+
 def opt(args, name, default=None):
     if name in args:
         i = args.index(name)
@@ -238,7 +279,7 @@ elif cmd == 'picks':
 elif cmd == 'picked':
     rid, path = args[0], args[1]
     b = json.load(open(path))
-    r = call('POST', {'action': 'picked', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': b.get('result', {})})
+    r = call('POST', {'action': 'picked', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': attach_inv(rid, b.get('result', {}))})
     print('OK' if r.get('ok') else r)
     if r.get('ok'):
         try:
@@ -250,7 +291,7 @@ elif cmd == 'picked':
 elif cmd == 'finish':
     rid, path = args[0], args[1]
     b = json.load(open(path))
-    r = call('POST', {'action': 'finish', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': b.get('result', {})})
+    r = call('POST', {'action': 'finish', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': attach_inv(rid, b.get('result', {}))})
     print('OK' if r.get('ok') else r)
     if r.get('ok'):
         try:
