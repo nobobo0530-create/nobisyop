@@ -289,6 +289,25 @@ elif cmd == 'picked':
         except Exception as e:
             print('通知は送れませんでした:', e)
 
+elif cmd == 'filljs':
+    # メルカリの出品・下書き画面の 商品名・説明・価格 を1回で入れる JavaScript を出す（2026-12-07 速くするため）。
+    # 使い方: Q filljs <id> <値段|0> <題名|->   値段0・題名 - の欄は入れない。説明は text.txt。
+    rid, price, title = args[0], int(args[1] or 0), ' '.join(args[2:])
+    desc = open(os.path.join(jdir(rid), 'text.txt')).read()
+    T = None if title in ('', '-') else title
+    js = ("(async()=>{const set=(el,v)=>{if(!el)return false;el.focus();"
+          "const pr=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
+          "Object.getOwnPropertyDescriptor(pr,'value').set.call(el,v);"
+          "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.blur();return true};"
+          "const T=%s,D=%s,P=%s;"
+          "const n=document.querySelector('input[name=name]'),d=document.querySelector('textarea[name=description]'),p=document.querySelector('input[data-testid=price-text-input]');"
+          "if(T!==null)set(n,T);set(d,D);if(P)set(p,String(P));"
+          "await new Promise(r=>setTimeout(r,800));"
+          "return {name:T===null?'skip':!!n&&n.value===T,desc:!!d&&d.value===D,price:P?(!!p&&p.value.replace(/[^0-9]/g,'')===String(P)):'skip',descLen:d?d.value.length:0,want:D.length}})()"
+          ) % (json.dumps(T, ensure_ascii=False), json.dumps(desc, ensure_ascii=False), price or 0)
+    open(os.path.join(jdir(rid), 'fill.js'), 'w').write(js)
+    print(js)
+
 elif cmd == 'finish':
     rid, path = args[0], args[1]
     b = json.load(open(path))
