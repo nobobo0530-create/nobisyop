@@ -6,12 +6,12 @@
       メルカリの出品一覧（予約アプリが持っている物）を、ラクマの今の出品と照らし、
       「ラクマに出ている=1／出ていない=0」の印を予約アプリへ送る。ラクマの出品は読み直す（約1分）。
   python3 rakuma_list.py readjs
-      メルカリの商品ページで動かす JavaScript を出す（題名・説明・写真・カテゴリ・状態・ブランド・サイズを読み、
-      予約アプリの置き場へ送る。画面に戻るのは短い要約だけ）。
+      メルカリの商品ページで動かす JavaScript を出す。題名・値段・写真の枚数・カテゴリ・状態・ブランド・サイズの短い要約が戻り、
+      1秒後に同じタブがラクマの出品画面へ移る（題名と説明文は、移る先のアドレスの # に載せて運ぶ。Claude の手を通さないので写しまちがいが無い）。
   python3 rakuma_list.py prep <メルカリid> <ラクマの値段>
-      readjs が送った中身を受け取り、写真を ~/Documents/nobushop_mail/rakuma_list/<id>/ に保存し、
-      ラクマの出品画面に入れる JavaScript（fill.js）を作って出す。
-      もうラクマに同じ題名の出品がある時は DUP、メルカリで売れていれば SOLD、説明が長すぎれば LONG と出して止まる。
+      ~/Documents/nobushop_mail/rakuma_list/<id>/m.json（readjs の戻り値を Write でそのまま保存した物）を読み、
+      写真を同じフォルダに保存し、ラクマの出品画面に入れる JavaScript（fill.js）を作って出す。
+      もうラクマに同じ題名の出品がある時は DUP、メルカリで売れていれば SOLD と出して止まる。
 """
 import difflib, io, json, os, re, subprocess, sys, unicodedata, urllib.request
 
@@ -84,7 +84,7 @@ def cmd_flags():
         print('  ', x['price'], x['title'][:40])
 
 
-READJS = r"""(async()=>{await new Promise(r=>setTimeout(r,800));const q=s=>document.querySelector(s);const tx=s=>((q(s)||{}).innerText||'').trim();const id=location.pathname.split('/item/')[1];const imgs=[...new Set([...document.querySelectorAll('img')].map(i=>i.src.split('?')[0]).filter(s=>s.indexOf('/item/detail/orig/photos/'+id+'_')>0))].sort((a,b)=>Number(a.match(/_(\d+)\.jpg/)[1])-Number(b.match(/_(\d+)\.jpg/)[1]));window.__m={id,title:(q('h1')||{}).innerText||'',price:Number(tx('[data-testid="price"]').replace(/[^0-9]/g,'')),desc:tx('[data-testid="description"]'),imgs,cat:[...document.querySelectorAll('[data-testid="item-detail-category"] a')].map(a=>a.innerText.trim()),cond:tx('[data-testid="商品の状態"]').split('\n')[0],brand:tx('[data-testid="ブランド"]'),size:tx('[data-testid="商品のサイズ"]'),sold:/売り切れ/.test(tx('[data-testid="checkout-button-container"]'))};const m=window.__m;fetch('https://nobisyop.vercel.app/api/nesage',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({key:'__KEY__',action:'rkStash',m})});await new Promise(r=>setTimeout(r,1500));return JSON.stringify({id:m.id,title:m.title,price:m.price,descLen:m.desc.length,photos:m.imgs.length,cat:m.cat,cond:m.cond,brand:m.brand,size:m.size,sold:m.sold})})()"""
+READJS = r"""(()=>{const q=s=>document.querySelector(s);const tx=s=>((q(s)||{}).innerText||'').trim();const id=location.pathname.split('/item/')[1];const n=new Set([...document.querySelectorAll('img')].map(i=>i.src.split('?')[0]).filter(s=>s.indexOf('/item/detail/orig/photos/'+id+'_')>0)).size;const m={id,title:((q('h1')||{}).innerText||'').trim(),price:Number(tx('[data-testid="price"]').replace(/[^0-9]/g,'')),desc:tx('[data-testid="description"]').replace(/\r\n/g,'\n').replace(/\r/g,'\n'),photos:n,cat:[...document.querySelectorAll('[data-testid="item-detail-category"] a')].map(a=>a.innerText.trim()),cond:tx('[data-testid="商品の状態"]').split('\n')[0],brand:tx('[data-testid="ブランド"]'),size:tx('[data-testid="商品のサイズ"]'),sold:/売り切れ/.test(tx('[data-testid="checkout-button-container"]'))};const ok=!!(m.title&&m.desc&&n&&!m.sold);if(ok)setTimeout(()=>{location.href='https://fril.jp/item/new#nb='+encodeURIComponent(JSON.stringify({id:m.id,t:m.title,d:m.desc}))},1200);return JSON.stringify({id:m.id,title:m.title,price:m.price,descLen:m.desc.length,photos:n,cat:m.cat,cond:m.cond,brand:m.brand,size:m.size,sold:m.sold,next:ok?'ラクマの出品画面へ移ります':'移りません'})})()"""
 
 STATUS = {'新品、未使用': '5', '未使用に近い': '4', '目立った傷や汚れなし': '6', 'やや傷や汚れあり': '3', '傷や汚れあり': '2', '全体的に状態が悪い': '1'}
 # メルカリのカテゴリ名 → ラクマのカテゴリ名（違う物だけ。あとは「・」を「/」に替えて同じ名前を探す）
@@ -110,14 +110,10 @@ def size_map(s):
 def cmd_prep(mid, rprice):
     d = D + mid + '/'
     os.makedirs(d, exist_ok=True)
-    # readjs が予約アプリの置き場へ送った中身を受け取る（Chrome の結果は長いと途中で切れるので、画面から直接送っている）
-    m = api('GET', None, '?stash=' + mid).get('m')
-    if not m:
-        sys.exit('ERROR 商品ページの中身が届いていません（readjs をメルカリの商品ページで動かしてから）')
-    json.dump(m, open(d + 'm.json', 'w'), ensure_ascii=False, indent=1)
-    assert m.get('id') == mid, '届いた中身の id が違う'
-    if not (m.get('title') and m.get('desc') and m.get('imgs')):
-        sys.exit('ERROR 題名・説明・写真のどれかが読めていません（商品ページを開き直して readjs をもう一度）')
+    m = json.load(open(d + 'm.json'))  # readjs の戻り値（短い要約）を Write で保存した物
+    assert m.get('id') == mid, 'm.json の id が違う'
+    if not (m.get('title') and m.get('photos')):
+        sys.exit('ERROR 題名か写真の枚数が読めていません（商品ページを開き直して readjs をもう一度）')
     if m.get('sold'):
         print('SOLD メルカリでもう売れています'); return
     R, last = rakuma_now(refresh=False)
@@ -126,30 +122,27 @@ def cmd_prep(mid, rprice):
     rprice = int(rprice)
     assert 300 <= rprice <= 9999999
     title = m['title'].strip()[:65]
-    desc = m['desc'].replace('\r\n', '\n').replace('\r', '\n').strip()
     note = []
-    if len(desc) > 1000:  # ラクマは1000文字まで。先頭の英語のあいさつ1行を外す
-        lines = desc.split('\n')
-        if lines and lines[0].startswith('We offer'):
-            desc = '\n'.join(lines[1:]).lstrip('\n'); note.append('説明文が長いので先頭の英語1行を外した')
-    if len(desc) > 1000:
-        desc = re.sub(r'\n{3,}', '\n\n', desc); note.append('空行を詰めた')
-    if len(desc) > 1000:
-        print('LONG 説明文が %d 文字（ラクマは1000文字まで）' % len(desc)); return
     paths = []
-    for n, u in enumerate(m['imgs'][:20], 1):
+    for n in range(1, min(int(m['photos']), 20) + 1):
         p = d + '%02d.jpg' % n
         if not os.path.exists(p):
-            open(p, 'wb').write(urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=40).read())
+            open(p, 'wb').write(urllib.request.urlopen(urllib.request.Request('https://static.mercdn.net/item/detail/orig/photos/%s_%d.jpg' % (mid, n), headers=UA), timeout=40).read())
         paths.append(p)
     cat = [CATMAP.get(c, c.replace('・', '/')) for c in m['cat'] if c != 'ファッション']
     st = STATUS.get(m.get('cond', ''), '')
     size = size_map(m.get('size'))
     brand = (m.get('brand') or '').strip()
     J = lambda x: json.dumps(x, ensure_ascii=False)
-    js = ("(async()=>{const sl=ms=>new Promise(r=>setTimeout(r,ms));"
+    js = ("await (async()=>{const sl=ms=>new Promise(r=>setTimeout(r,ms));"
           "const set=(el,v)=>{if(!el)return false;el.focus();const pr=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(pr,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.blur();return true};"
-          "const T=%s,DSC=%s,ST=%s,P=%s,CAT=%s,BR=%s,SZ=%s;const out={};"
+          "const ID=%s,ST=%s,P=%s,CAT=%s,BR=%s,SZ=%s;const out={};"
+          "let nb=null;try{nb=JSON.parse(decodeURIComponent((location.hash||'').replace(/^#nb=/,'')))}catch(e){}"
+          "if(!nb||nb.id!==ID||!nb.t||!nb.d)return JSON.stringify({error:'NOHASH 題名と説明文が届いていません（メルカリの商品ページで readjs を動かして移ってきた画面で動かす）'});"
+          "const T=nb.t.trim().slice(0,65);let DSC=nb.d.trim();out.cut='';"
+          "if(DSC.length>1000){const L=DSC.split('\\n');if(L[0].indexOf('We offer')===0){DSC=L.slice(1).join('\\n').replace(/^\\n+/,'');out.cut='先頭の英語1行を外した';}}"
+          "if(DSC.length>1000){DSC=DSC.replace(/\\n{3,}/g,'\\n\\n');out.cut+=' 空行を詰めた';}"
+          "if(DSC.length>1000)return JSON.stringify({error:'LONG 説明文が'+DSC.length+'文字（ラクマは1000文字まで）'});"
           "set(document.querySelector('input[name=itemName]'),T);set(document.querySelector('textarea[name=detail]'),DSC);if(ST)set(document.querySelector('select[name=status]'),ST);"
           # カテゴリ
           "out.cat=await (async()=>{document.querySelector('button[name=category]').click();await sl(1300);let root=document.querySelector('[role=dialog]');if(!root)return 'no dialog';"
@@ -161,13 +154,13 @@ def cmd_prep(mid, rprice):
           # ブランド
           "if(BR){const bb=[...document.querySelector('input[name=itemName]').closest('form').querySelectorAll('button')].find(b=>!b.name&&b.innerText.trim()==='指定なし');if(bb){bb.click();await sl(1300);const d=document.querySelector('[role=dialog]');const i=d&&d.querySelector('input');if(i){set(i,BR);await sl(2000);const e=[...d.querySelectorAll('*')].find(e=>e.children.length===0&&e.tagName!=='INPUT'&&e.innerText&&e.innerText.trim().toLowerCase()===BR.toLowerCase());if(e){let t=e;while(t&&getComputedStyle(t).cursor!=='pointer')t=t.parentElement;(t||e).click();await sl(1200);out.brand=BR;}else{out.brand='NG 候補: '+[...d.querySelectorAll('*')].filter(e=>e.children.length===0&&e.innerText&&e.innerText.trim()).map(e=>e.innerText.trim()).slice(2,14).join(',');}}}}else out.brand='なし';"
           "set(document.querySelector('input[name=sellPrice]'),String(P));await sl(900);"
-          "const g=s=>document.querySelector(s);const f=g('input[name=itemName]').closest('form');const tmp=[...f.querySelectorAll('img')].filter(i=>i.src.indexOf('/tmp_img/')>0).length;"
-          "return JSON.stringify({name:g('input[name=itemName]').value===T,desc:g('textarea[name=detail]').value===DSC,descLen:g('textarea[name=detail]').value.length,status:g('select[name=status]').value,price:g('input[name=sellPrice]').value,photos:tmp,carriage:g('select[name=carriage]').value,area:g('select[name=deliveryArea]').value,...out,dialog:!!document.querySelector('[role=dialog]')})})()"
-          ) % (J(title), J(desc), J(st), rprice, J(cat), J(brand), J(size))
+          "const g=s=>document.querySelector(s);const tmp=[...document.querySelectorAll('img')].filter(i=>i.src.indexOf('/tmp_img/')>0).length;"
+          "return JSON.stringify({title:T.slice(0,30),name:g('input[name=itemName]').value===T,desc:g('textarea[name=detail]').value===DSC,descLen:g('textarea[name=detail]').value.length,status:g('select[name=status]').value,price:g('input[name=sellPrice]').value,photos:tmp,carriage:g('select[name=carriage]').value,area:g('select[name=deliveryArea]').value,...out,dialog:!!document.querySelector('[role=dialog]')})})()"
+          ) % (J(mid), J(st), rprice, J(cat), J(brand), J(size))
     open(d + 'fill.js', 'w').write(js)
-    json.dump({'id': mid, 'title': title, 'mercari': m.get('price'), 'rakuma': rprice, 'photos': paths, 'cat': cat, 'status': st, 'size': size, 'brand': brand, 'descLen': len(desc), 'note': note},
+    json.dump({'id': mid, 'title': title, 'mercari': m.get('price'), 'rakuma': rprice, 'photos': paths, 'cat': cat, 'status': st, 'size': size, 'brand': brand},
               open(d + 'plan.json', 'w'), ensure_ascii=False, indent=1)
-    print(json.dumps({'title': title, 'rakuma': rprice, 'photos': paths, 'cat': ' > '.join(cat), 'status': st, 'size': size or '（なし）', 'brand': brand, 'descLen': len(desc), 'note': note}, ensure_ascii=False))
+    print(json.dumps({'title': title, 'rakuma': rprice, 'photos': paths, 'cat': ' > '.join(cat), 'status': st, 'size': size or '（なし）', 'brand': brand}, ensure_ascii=False))
     print('--- 下の JavaScript を、写真を入れた後のラクマ出品画面で1回動かす（%sfill.js にも保存）---' % d)
     print(js)
 
@@ -176,7 +169,7 @@ cmd = sys.argv[1] if len(sys.argv) > 1 else ''
 if cmd == 'flags':
     cmd_flags()
 elif cmd == 'readjs':
-    print(READJS.replace('__KEY__', open(B + 'nesage/key.txt').read().strip()))
+    print(READJS)
 elif cmd == 'prep':
     cmd_prep(sys.argv[2], sys.argv[3])
 else:

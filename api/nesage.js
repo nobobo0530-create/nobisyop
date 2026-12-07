@@ -12,7 +12,6 @@ const ROW = 'nesage';
 const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
 const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
 const PUSH_ROW = 'nesagePush'; // スマホの通知の宛先（ホーム画面の値下げ予約アプリが登録する）。送るのは Mac（nesage_queue.py finish）
-const STASH_ROW = 'nesageStash'; // ラクマへ出す時に、Mac がメルカリの商品ページから読んだ中身を一時的に置く（新しい30件だけ）
 const KEEP = 40;       // 残す予約の数
 const MAX_COUNT = 100;  // 1回の予約の上限
 
@@ -55,12 +54,6 @@ export default async function handler(req, res) {
         const r = await sb(`app_settings?select=data&id=eq.${PUSH_ROW}`);
         const p = (Array.isArray(r) && r[0] && r[0].data) || {};
         return res.status(200).json({ ok: true, subs: p.subs || [] });
-      }
-      // Mac が メルカリの商品ページから送った中身（ラクマへ出す時の題名・説明・写真の場所）を受け取る
-      if (req.query && req.query.stash) {
-        const r = await sb(`app_settings?select=data&id=eq.${STASH_ROW}`);
-        const st = (Array.isArray(r) && r[0] && r[0].data) || {};
-        return res.status(200).json({ ok: true, m: (st.list || []).find(x => x.id === String(req.query.stash)) || null });
       }
       if (req.query && req.query.items) {
         const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
@@ -133,22 +126,6 @@ export default async function handler(req, res) {
       }
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: PUSH_ROW, data: { subs } }]) });
       return res.status(200).json({ ok: true, n: subs.length });
-    }
-    // ラクマへ出す時の中身の置き場（Mac の Chrome がメルカリの商品ページから直接送る）
-    if (b.action === 'rkStash') {
-      const m = b.m || {};
-      if (!/^m\d{6,}$/.test(String(m.id || ''))) return res.status(400).json({ ok: false, error: '商品が読めません' });
-      const one = {
-        id: String(m.id), title: String(m.title || '').slice(0, 100), price: Number(m.price) || 0, desc: String(m.desc || '').slice(0, 6000),
-        imgs: (Array.isArray(m.imgs) ? m.imgs : []).filter(u => typeof u === 'string' && u.startsWith('https://static.mercdn.net/')).slice(0, 20),
-        cat: (Array.isArray(m.cat) ? m.cat : []).slice(0, 6).map(c => String(c).slice(0, 40)),
-        cond: String(m.cond || '').slice(0, 40), brand: String(m.brand || '').slice(0, 60), size: String(m.size || '').slice(0, 30), sold: !!m.sold, at: nowIso(),
-      };
-      const r = await sb(`app_settings?select=data&id=eq.${STASH_ROW}`);
-      const st = (Array.isArray(r) && r[0] && r[0].data) || {};
-      const list = [one].concat((st.list || []).filter(x => x.id !== one.id)).slice(0, 30);
-      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: STASH_ROW, data: { list } }]) });
-      return res.status(200).json({ ok: true });
     }
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);
