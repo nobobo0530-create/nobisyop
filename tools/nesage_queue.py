@@ -6,8 +6,8 @@
       選んだ商品の予約なら "mode":"pick","items":[{"id","title","price"}] も付く。
       コメントだけの予約なら "kind":"comment" が付く（値下げはしない）。
       ラクマへ出す予約なら "kind":"rakuma" が付き、items は {"id","title","price","rprice"}（rprice＝ラクマの値段）。
-      ヤフオク再出品の予約なら {"kind":"yahoo","mode":"pick","items":[{"id","title","price","nprice"}],"ymd":"2026-12-13","hour":22}（nprice＝再出品の値段。終了日と時刻は全部同じ）。
-      予約が無く、アプリで「ヤフオクの一覧を新しくする」が押されていれば YREFRESH（ヤフオクの一覧は python3 nesage_queue.py の代わりに POST {"action":"yitems","items":[{"id","title","price","end","thumb"}]} で送る）。
+      ヤフオク再出品の予約なら {"kind":"yahoo","mode":"pick","items":[{"id","title","price","nprice","mode","nbuy"}],"ymd":"2026-12-13","hour":22}（nprice＝再出品の値段＝オークションの現在価格／定額の即決価格。nbuy＝オークションの即決価格、0＝なし。mode＝"auction"か"buynow"か""。終了日と時刻は全部同じ）。
+      予約が無く、アプリで「ヤフオクの一覧を新しくする」が押されていれば YREFRESH（ヤフオクの一覧は python3 nesage_queue.py の代わりに POST {"action":"yitems","items":[{"id","title","price","end","thumb","mode","start","buy"}]} で送る）。
       予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
   python3 nesage_queue.py finish <予約id> <結果のJSONファイル>
       結果ファイル: {"status":"done"|"failed","note":"...","results":[{"title","before","after","comment":true,"top":false}]}

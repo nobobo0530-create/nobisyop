@@ -5,13 +5,15 @@
 出品そのものは Claude in Chrome が画面で行う（手順書：~/.claude/scheduled-tasks/mercari-nesage-poll/yahoo.md）。
 
   python3 yahoo_relist.py recv                 一覧の受け取り口を開く（15分で自分で閉じる。前に受け取った分は消す）
-  python3 yahoo_relist.py listjs               「出品終了分（落札者なし）」の1ページ目で動かす JavaScript を出す
-                                               （その画面の行を読み、受け取り口へ画面ごと移って渡す。Claude を通さないので長くても切れない。
-                                                 2ページ目からは eval(sessionStorage.getItem('nbY')) だけで同じ物が動く）
+  python3 yahoo_relist.py listjs               「出品終了分（落札者なし）」の画面で動かす JavaScript を出す
+                                               （一覧と、1点ずつの現在価格・即決価格・管理番号を読む。1回に25点まで読むので、
+                                                 left が 0 になるまで await eval(sessionStorage.getItem('nbY')) をくり返す。
+                                                 読み終わると、受け取り口へ画面ごと移って渡す。Claude を通さないので長くても切れない）
   python3 yahoo_relist.py list                 受け取った分をまとめ、予約アプリへ送る（再出品済みの物は除く）
-  python3 yahoo_relist.py fill <id> <値段> <終了日 YYYY-MM-DD> <終了の時 0-23>
+  python3 yahoo_relist.py fill <id> <値段> <終了日 YYYY-MM-DD> <終了の時 0-23> <即決価格。なしは 0>
                                                再出品の画面（/sell/jp/show/resubmit?aID=<id>）で動かす JavaScript を出す（入れるだけ。押さない）
-  python3 yahoo_relist.py check <id> <管理番号>  在庫が売れていないかを見る（OK / STOP）。管理番号が無い時は「-」
+  python3 yahoo_relist.py check <id> <管理番号>  売れていない物かを見る（OK / STOP。LOOK の行が出たら、その出品ページも見る）。管理番号が無い時は「-」
+                                               値段：オークションは <値段>＝現在価格・<即決価格>＝即決（0 でなし）。定額は <値段> だけ使う
   python3 yahoo_relist.py done <id> <新しいid>   再出品できた物を控える（次の一覧から外す）
 
 決まり：
@@ -103,8 +105,11 @@ def serve():
                     if not (isinstance(r, dict) and YID.match(str(r.get('id') or ''))):
                         continue
                     th = str(r.get('thumb') or '').split('?')[0]
+                    md = str(r.get('mode') or '')
                     rows.append({'id': r['id'], 'title': str(r.get('title') or '')[:200], 'price': int(r.get('price') or 0),
-                                 'end': str(r.get('end') or '')[:20], 'thumb': th[:400] if th.startswith('https://') else ''})
+                                 'end': str(r.get('end') or '')[:20], 'thumb': th[:400] if th.startswith('https://') else '',
+                                 'mode': md if md in ('auction', 'buynow', 'x') else '', 'start': int(r.get('start') or 0),
+                                 'buy': int(r.get('buy') or 0), 'mgmt': str(r.get('mgmt') or '')[:60]})
                 if not (1 <= page <= 40) or not rows:
                     return self._send(400, 'NG 読めた行がありません'.encode())
                 os.makedirs(RECV, exist_ok=True)
@@ -145,22 +150,46 @@ def cmd_recv():
 
 
 LISTJS = (
-    r"""(()=>{const as=[...document.querySelectorAll('a')].filter(a=>a.innerText.trim()==='再出品'&&/resubmit\?aID=/.test(a.href));const rows=as.map(a=>{let li=a;"""
-    r"""for(let i=0;i<8&&li&&!li.querySelector('img');i++)li=li.parentElement;if(!li)return null;const txt=li.innerText;"""
-    r"""const id=(a.href.match(/aID=(\w+)/)||[])[1];"""
-    r"""const tl=[...li.querySelectorAll('a')].map(x=>x.innerText.trim()).filter(t=>t&&t!=='再出品').sort((x,y)=>y.length-x.length)[0]||'';"""
-    r"""const pr=(txt.replace(tl,'').match(/([\d,]+)円/)||[])[1];const en=txt.match(/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2}) 終了/)||[];const im=li.querySelector('img');"""
-    r"""return {id,title:tl,price:pr?Number(pr.replace(/,/g,'')):0,end:en.length?[en[1],en[2],en[3],en[4]].join(' '):'',thumb:im?im.src.split('?')[0]:''}}).filter(Boolean);"""
-    r"""const tot=document.body.innerText.match(/(\d+)〜(\d+)件\/(\d+)件/)||[];const page=Number(new URLSearchParams(location.search).get('page')||1);"""
-    r"""const data={page,from:Number(tot[1]||0),to:Number(tot[2]||0),total:Number(tot[3]||0),rows};const ok=location.pathname==='/my/closed'&&rows.length>0;"""
-    r"""if(ok)setTimeout(()=>{location.href='http://127.0.0.1:__PORT__/r#'+encodeURIComponent(JSON.stringify(data))},800);"""
-    r"""return JSON.stringify({page,rows:rows.length,from:data.from,to:data.to,total:data.total,first:rows[0]?rows[0].title.slice(0,20):'',next:ok?'受け取り口へ移ります':'移りません（画面が違うか、行がありません）'})})()"""
+    r"""(async()=>{const sl=ms=>new Promise(r=>setTimeout(r,ms));"""
+    r"""if(location.host!=='auctions.yahoo.co.jp')return JSON.stringify({error:'PAGE ヤフオクの画面ではありません'});"""
+    r"""let rows=[],total=0;"""
+    r"""for(let off=0;off<1000;off+=50){"""
+    r"""const r=await fetch('/api/myauction/v1/myauction/items/closed?limit=50&offset='+off+'&sold=false',{credentials:'include'});"""
+    r"""if(!r.ok)return JSON.stringify({error:'API '+r.status+'（ログインが切れていないか見る）'});"""
+    r"""const j=await r.json();total=Number(j.totalResultsAvailable)||0;const it=j.items||[];"""
+    r"""it.forEach(x=>rows.push({id:String(x.auctionId||''),title:String(x.title||''),price:Number(x.price)||0,"""
+    r"""end:String(x.endTime||'').slice(0,16),thumb:String((x.image||{}).url||'').split('?')[0]}));"""
+    r"""if(!it.length||rows.length>=total)break;await sl(300);}"""
+    r"""let C={};try{C=JSON.parse(localStorage.getItem('nbYD')||'{}')}catch(e){}"""
+    r"""let X={};try{X=JSON.parse(sessionStorage.getItem('nbYX')||'{}')}catch(e){}"""
+    r"""const need=rows.filter(r=>!C[r.id]&&!X[r.id]);let n=0,bad=0;"""
+    r"""for(const r of need.slice(0,25)){"""
+    r"""try{const q=await fetch('/sell/jp/show/resubmit?aID='+r.id,{credentials:'include'});"""
+    r"""if(!q.ok){bad++;X[r.id]=1;if(bad>=3)break;continue;}"""
+    r"""const d=new DOMParser().parseFromString(await q.text(),'text/html');const g=k=>((d.querySelector('[name="'+k+'"]')||{}).value)||'';"""
+    r"""const sm=d.querySelector('[name=salesmode][checked]');"""
+    r"""if(!d.querySelector('[name=StartPrice]')){bad++;X[r.id]=1;if(bad>=3)break;continue;}"""
+    r"""const mg=g('Description').replace(/<[^>]+>/g,'\n').match(/管理番号\s*[：:】]*\s*[Dd]?([0-9][0-9A-Za-z\-]*)/g);"""
+    r"""C[r.id]={m:sm?sm.value:'',s:Number(g('StartPrice').replace(/[^0-9]/g,''))||0,b:Number(g('BidOrBuyPrice').replace(/[^0-9]/g,''))||0,"""
+    r"""g:mg?mg[mg.length-1].replace(/^管理番号\s*[：:】]*\s*[Dd]?/,''):''};n++;}catch(e){bad++;X[r.id]=1;if(bad>=3)break;}"""
+    r"""await sl(600);}"""
+    r"""const keep={};rows.forEach(r=>{if(C[r.id])keep[r.id]=C[r.id]});try{localStorage.setItem('nbYD',JSON.stringify(keep))}catch(e){}"""
+    r"""try{sessionStorage.setItem('nbYX',JSON.stringify(X))}catch(e){}"""
+    r"""const left=rows.filter(r=>!keep[r.id]&&!X[r.id]).length;"""
+    r"""if(bad>=3)return JSON.stringify({error:'FORM 再出品の画面が続けて読めません（'+bad+'回）。少し待ってからやり直す',total,rows:rows.length,read:n,left});"""
+    r"""if(left>0)return JSON.stringify({total,rows:rows.length,read:n,left,next:'もう一度、同じ物を動かす'});"""
+    r"""rows.forEach(r=>{const c=keep[r.id]||{};r.mode=keep[r.id]?(c.m||''):'x';r.start=c.s||0;r.buy=c.b||0;r.mgmt=c.g||''});"""
+    r"""const data={page:1,from:1,to:rows.length,total,rows};"""
+    r"""setTimeout(()=>{location.href='http://127.0.0.1:__PORT__/r#'+encodeURIComponent(JSON.stringify(data))},800);"""
+    r"""return JSON.stringify({total,rows:rows.length,read:n,left:0,unreadable:rows.filter(r=>r.mode==='x').length,next:'受け取り口へ移ります'})})()"""
 ).replace('__PORT__', str(PORT))
 
 
 def end_iso(s, now=None):
     """'12 7 0 42' → '2026-12-07T00:42'（年は、今から見て先の日付にならないように決める）"""
     now = now or datetime.now()
+    if re.match(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}', s or ''):
+        return s[:16]
     try:
         mo, da, h, mi = [int(x) for x in s.split()]
         d = datetime(now.year, mo, da, h, mi)
@@ -171,49 +200,157 @@ def end_iso(s, now=None):
         return ''
 
 
-def cmd_list():
+_INV = None
+
+
+def _norm_mgmt(m):
+    return re.sub(r'^[Dd]', '', (m or '').strip().strip('-'))
+
+
+_ACT = None
+_SALES = None
+
+
+def _load_guard():
+    """在庫・売上（クラウド。10分使い回し）と、メルカリ・ラクマの出品中の控えを読む"""
+    global _INV, _ACT, _SALES
+    if _INV is not None:
+        return
+    sys.path.insert(0, HERE)
+    import cloud_get
+    import listings_audit as LA
+    c = cloud_get.get_cloud(max_age=600)
+    _INV = c['inventory']
+    bad = ('cancel', 'cancelled', 'canceled', 'returned')
+    _SALES = [x for x in c['sales'] if str(x.get('mailStatus') or '').lower() not in bad]
+    mer, _at = LA.load_mercari()
+    try:
+        rak = LA.load_rakuma(False)
+    except (OSError, ValueError):
+        rak = []
+    _ACT = [x for x in mer + rak if x.get('mgmt')]
+
+
+def stock_state(mgmt, title='', aid=''):
+    """売れていない物かを見る → ('ok'|'sold'|'amb'|'unk', 説明, 見に行く出品のURL か None)
+    ok にするのは次のどちらかだけ：
+      1) 在庫に同じ管理番号（または仕入れ日＋仕入れ値が同じ）の物があり、売れていない
+      2) メルカリかラクマに、同じ管理番号・似た題名で今も出品中
+    日付だけの管理番号は仕入れ日ではないので、在庫とは照らさない（2 だけで見る）。
+    ok でも、題名がよく似た売上（在庫が別物と分かる物は除く）があれば止める。"""
+    _load_guard()
+    import listings_audit as LA
+    m = _norm_mgmt(mgmt if mgmt != '-' else '')
+    pm = LA.parse_mgmt(m) if m else None
+    why, cand = '', []
+    if m:
+        cand = [i for i in _INV if _norm_mgmt(i.get('mgmtNo')) == m or _norm_mgmt(i.get('mgmtNoPrev')) == m]
+        how = '管理番号が同じ'
+        if not cand and pm and pm.get('kind') == 'full':
+            cand = [i for i in _INV if LA.inv_key(i) == (pm['pdate'], pm['price'])]
+            how = '仕入れ日と仕入れ値が同じ'
+        if cand:
+            sold = [i for i in cand if i.get('status') == 'sold']
+            if sold and len(sold) == len(cand):
+                return 'sold', '在庫が売却済みです（%s：%d点とも売れています）' % (how, len(cand)), None
+            if sold:
+                return 'amb', '在庫を1つに決められません（%s：%d点のうち %d点が売れています）' % (how, len(cand), len(sold)), None
+            why = '在庫は売れていません（%s：%d点）' % (how, len(cand))
+    look = None
+    if m:
+        same = sorted(((LA.title_sim(title, L['title']), L) for L in _ACT if _norm_mgmt(L['mgmt']) == m),
+                      key=lambda t: -t[0])
+        if same and (same[0][0] >= 0.5 or (why and len(same) == 1)):
+            look = same[0][1]['url']
+            if not why:
+                why = '%sに同じ管理番号で出品中です' % same[0][1]['platform']
+    if not why:
+        return 'unk', '売れていないか確かめられません（在庫にも、メルカリ・ラクマの出品中にも、同じ管理番号の物が見つからない）', None
+    ids = {i['id'] for i in cand}
+    since = ('20%s-%s-%s' % (pm['pdate'][:2], pm['pdate'][2:4], pm['pdate'][4:6])) if pm and pm.get('pdate') else ''
+    for x in _SALES:
+        if aid and str(x.get('platformId') or '') == aid:
+            continue
+        if since and (x.get('saleDate') or '9') < since:
+            continue
+        iid = x.get('inventoryId')
+        if iid and ((ids and iid not in ids) or not ids):
+            it = next((i for i in _INV if i['id'] == iid), None)
+            om = _norm_mgmt((it or {}).get('mgmtNo'))
+            if (ids and iid not in ids) or (om and om != m):
+                continue  # 別の在庫の売上と分かっている
+        nm = x.get('mailTitle') or x.get('productName') or ''
+        if title and LA.title_sim(title, nm) >= 0.8:
+            return 'amb', '題名がよく似た売上があります（%s %s「%s」）' % (x.get('platform'), x.get('saleDate'), nm[:24]), None
+    return 'ok', why, look
+
+
+def cmd_list(dry=False):
     pages = sorted(f for f in os.listdir(RECV) if f.startswith('page_')) if os.path.isdir(RECV) else []
     if not pages:
-        sys.exit('ERROR 受け取った一覧がありません（recv → 出品終了分の画面で listjs を動かす）')
+        sys.exit('ERROR 受け取った一覧がありません（recv → ヤフオクの画面で listjs を動かす）')
     P = [json.load(open(RECV + f)) for f in pages]
     total = max(p['total'] for p in P)
-    rows, seen = [], set()
+    rows, got = [], set()
     for p in P:
         for r in p['rows']:
-            if r['id'] not in seen:
-                seen.add(r['id']); rows.append(r)
-    got = [p['page'] for p in P]
-    need = (total + 49) // 50 if total else len(P)
-    if sorted(got) != list(range(1, need + 1)) or (total and len(rows) < total - 2):
-        sys.exit('ERROR ページが足りません（全部で %d件・%dページのはず。受け取ったのは %s ページ・%d件）。足りないページを読み直す' % (total, need, got, len(rows)))
+            if r['id'] not in got:
+                got.add(r['id']); rows.append(r)
+    if total and len(rows) < total - 2:
+        sys.exit('ERROR 件数が足りません（全部で %d件のはず。受け取ったのは %d件）。listjs をもう一度' % (total, len(rows)))
     done = load(D + 'relisted.json', {})
     # 同じ題名が、今ヤフオクに出ている／ヤフオクで落札された物は外す（もう出し直した物・売れた物。記録は yahoo_sold_watch.py の控え）
     seen = load(B + 'listings/yahoo_seen.json', {})
     live = {v.get('title') for v in seen.values() if v.get('state') == 'active'}
     back = load(B + 'returned_aids.json', {})  # 落札の後で取り消し・返品になった物（売れていないので、外さない）
-    sold = {v.get('title') for k, v in seen.items() if v.get('state') == 'sold' and k not in back}
-    out_live = [r for r in rows if r['title'] in live]
-    out_sold = [r for r in rows if r['title'] in sold and r['title'] not in live]
-    skip = {r['id'] for r in out_live + out_sold}
-    items = [{'id': r['id'], 'title': r['title'], 'price': r['price'], 'end': end_iso(r['end']), 'thumb': r['thumb']}
-             for r in rows if r['id'] not in done and r['id'] not in skip]
+    soldt = {v.get('title') for k, v in seen.items() if v.get('state') == 'sold' and k not in back}
+    items, out = [], {'再出品済み': [], '今ヤフオクに同じ題名で出品中': [], 'ヤフオクで落札済みの題名': [], '在庫が売却済み': [], '売れた物かもしれない': [],
+                       '売れていないか確かめられない': [], '再出品の画面が開けない': []}
+    for r in rows:
+        if r['id'] in done:
+            out['再出品済み'].append(r); continue
+        if r['title'] in live:
+            out['今ヤフオクに同じ題名で出品中'].append(r); continue
+        if r['title'] in soldt:
+            out['ヤフオクで落札済みの題名'].append(r); continue
+        if r.get('mode') == 'x':
+            out['再出品の画面が開けない'].append(r); continue
+        st, why, _look = stock_state(r.get('mgmt'), r['title'], r['id'])
+        if st == 'sold':
+            out['在庫が売却済み'].append(r); continue
+        if st == 'amb':
+            out['売れた物かもしれない'].append(r); continue
+        if st == 'unk':
+            out['売れていないか確かめられない'].append(r); continue
+        items.append({'id': r['id'], 'title': r['title'], 'price': r['price'], 'end': end_iso(r['end']), 'thumb': r['thumb'],
+                      'mode': r.get('mode') or '', 'start': r.get('start') or 0, 'buy': r.get('buy') or 0})
     items.sort(key=lambda x: x['end'], reverse=True)
-    json.dump({'at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'items': items}, open(D + 'items.json', 'w'), ensure_ascii=False, indent=1)
-    r = api('POST', {'action': 'yitems', 'items': items})
-    print('落札者なしで終わった物 %d点 → 予約アプリへ %s点 送りました（外した物：再出品済み %d点・今ヤフオクに同じ題名で出品中 %d点・ヤフオクで落札済みの題名 %d点）'
-          % (len(rows), r.get('count'), sum(1 for x in rows if x['id'] in done), len(out_live), len(out_sold)))
-    for x in out_sold:
-        print('  落札済みの題名のため外した: %s' % x['title'][:50])
-    for x in items[:5]:
+    os.makedirs(D, exist_ok=True)
+    json.dump({'at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'items': items,
+               'all': {x['id']: {'title': x['title'], 'mgmt': x.get('mgmt') or ''} for x in rows},
+               'out': {k: [{'id': x['id'], 'title': x['title'], 'mgmt': x.get('mgmt')} for x in v] for k, v in out.items()}},
+              open(D + 'items.json', 'w'), ensure_ascii=False, indent=1)
+    cnt = len(items)
+    if not dry:
+        cnt = api('POST', {'action': 'yitems', 'items': items}).get('count')
+    print('落札者なしで終わった物 %d点 → 予約アプリへ %s点 %s（外した物：%s）'
+          % (len(rows), cnt, '送る予定（試し）' if dry else '送りました', '・'.join('%s %d点' % (k, len(v)) for k, v in out.items() if v) or 'なし'))
+    md = {'auction': 0, 'buynow': 0, '': 0}
+    for x in items:
+        md[x['mode']] += 1
+    print('  内わけ：オークション %d点（うち即決つき %d点）・定額 %d点・形が読めなかった物 %d点'
+          % (md['auction'], sum(1 for x in items if x['mode'] == 'auction' and x['buy']), md['buynow'], md['']))
+    for x in items[:3]:
         print('  %s 終了  ¥%s  %s' % (x['end'][5:].replace('T', ' '), format(x['price'], ','), x['title'][:40]))
 
 
-def cmd_fill(aid, price, ymd, hour):
+def cmd_fill(aid, price, ymd, hour, nbuy='0'):
     assert YID.match(aid), '商品IDの形が違う'
-    price, hour = int(price), int(hour)
+    price, hour, nbuy = int(price), int(hour), int(nbuy)
     assert 1 <= price <= 9999999 and 0 <= hour <= 23 and re.fullmatch(r'\d{4}-\d{2}-\d{2}', ymd)
+    assert 0 <= nbuy <= 9999999, '即決価格の形が違う'
     J = lambda x: json.dumps(x, ensure_ascii=False)  # noqa: E731
-    js = ("(()=>{const ID=%s,P=%d,YMD=%s,H=%s;"
+    js = ("(()=>{const ID=%s,P=%d,YMD=%s,H=%s,NB=%d;"
           "if(location.pathname!=='/sell/jp/show/resubmit'||new URLSearchParams(location.search).get('aID')!==ID)return JSON.stringify({error:'PAGE 再出品の画面ではありません'});"
           "const m=document.querySelector('#js-CampaignPRModal_submit');if(m&&m.offsetParent!==null)m.click();"
           "const q=n=>document.querySelector('[name=\"'+n+'\"]');"
@@ -224,45 +361,38 @@ def cmd_fill(aid, price, ymd, hour):
           "const oldS=num(S),oldB=num(Bq);const old=mode==='buynow'?(oldB||oldS):oldS;"
           "if(old&&P*2<old)return JSON.stringify({error:'PRICE 新しい値段（'+P+'円）が前回（'+old+'円）の半分より安い'});"
           "if(![...Y.options].some(o=>o.value===YMD))return JSON.stringify({error:'NODATE 終了日 '+YMD+' が選べません。選べるのは '+Y.options[0].value+'〜'+Y.options[Y.options.length-1].value});"
-          "let newB='';if(mode==='buynow'){set(Bq,P);set(S,P);newB=P;}else{set(S,P);if(oldB){newB=oldB+(P-oldS);if(newB<=P)newB=P;set(Bq,newB);}}"
+          "if(mode!=='buynow'&&mode!=='auction')return JSON.stringify({error:'FORM 出品の形（オークション／定額）が読めません'});"
+          "if(mode==='auction'&&NB&&NB<P)return JSON.stringify({error:'BUY 即決価格（'+NB+'円）が現在価格（'+P+'円）より安い'});"
+          "if(mode==='buynow'){set(Bq,P);set(S,P);}else{set(S,P);set(Bq,NB?NB:'');}"
           "set(Y,YMD);set(T,H);"
           "const desc=(q('Description')||{}).value||'';const mg=desc.replace(/<[^>]+>/g,'\\n').match(/管理番号\\s*[：:】]*\\s*[Dd]?([0-9][0-9A-Za-z\\-]*)/g);"
           "const fr=[...document.querySelectorAll('[name=featuredRadio]')].filter(e=>e.checked).map(e=>e.value).join(',');"
           "const err=[...document.querySelectorAll('[class*=rror]')].filter(e=>e.offsetParent!==null&&e.innerText.trim()).map(e=>e.innerText.trim().slice(0,40)).slice(0,3);"
           "return JSON.stringify({id:ID,title:q('Title').value.slice(0,30),mode:mode,before:old,start:S.value,buynow:Bq.value,oldBuynow:oldB,ymd:Y.value,hour:T.value,"
           "mgmt:mg?mg[mg.length-1].replace(/^管理番号\\s*[：:】]*\\s*[Dd]?/,''):'',featured:fr,autoRelist:(q('numResubmit')||{}).value||'',cpa:(q('cpaAmount')||{}).value||'',err:err})})()"
-          ) % (J(aid), price, J(ymd), J(str(hour)))
+          ) % (J(aid), price, J(ymd), J(str(hour)), nbuy)
     os.makedirs(D, exist_ok=True)
     print(js)
 
 
 def cmd_check(aid, mgmt):
-    sys.path.insert(0, HERE)
-    import cloud_get
-    import listings_audit as LA
+    """出す直前の確かめ。題名は一覧の控えから取る。管理番号は、再出品の画面から読んだ物（無ければ控え）"""
     if aid in load(D + 'relisted.json', {}):
         print('STOP もう再出品した物です'); return
-    if not mgmt or mgmt == '-':
-        print('OK 管理番号が説明文に無いので、在庫とは照らせませんでした（そのまま進めてよい。結果に「在庫未照合」と書く）'); return
-    inv = cloud_get.get_cloud(max_age=600)['inventory']
-    cand = [i for i in inv if (i.get('mgmtNo') or '') == mgmt]
-    how = '管理番号が同じ'
-    if not cand:
-        p = LA.parse_mgmt(mgmt)
-        if p and p.get('kind') == 'full':
-            cand = [i for i in inv if LA.inv_key(i) == (p['pdate'], p['price'])]
-            how = '仕入れ日と仕入れ値が同じ'
-        elif p and p.get('kind') == 'date':
-            cand = [i for i in inv if LA.inv_key(i)[0] == p['pdate']]
-            how = '仕入れ日が同じ'
-    if not cand:
-        print('OK 在庫に同じ管理番号の物が見つかりません（そのまま進めてよい。結果に「在庫未照合」と書く）'); return
-    sold = [i for i in cand if i.get('status') == 'sold']
-    if not sold:
-        print('OK 在庫は売れていません（%s：%d点）' % (how, len(cand))); return
-    if len(sold) == len(cand):
-        print('STOP 在庫が売却済みです（%s：%d点とも売れています）' % (how, len(cand))); return
-    print('STOP 在庫を1つに決められません（%s：%d点のうち %d点が売れています）。ヤフオクの画面から手で再出品を' % (how, len(cand), len(sold)))
+    info = (load(D + 'items.json', {}).get('all') or {}).get(aid)
+    if not info:
+        print('STOP 一覧の控えに無い物です（一覧を新しくしてから）'); return
+    if mgmt in ('', '-'):
+        mgmt = info.get('mgmt') or ''
+    st, why, look = stock_state(mgmt, info.get('title') or '', aid)
+    if st == 'ok':
+        print('OK ' + why)
+        if look:
+            print('LOOK ' + look)
+    elif st == 'sold':
+        print('STOP ' + why)
+    else:
+        print('STOP %s。ヤフオクの画面から手で再出品を' % why)
 
 
 def cmd_done(aid, newid):
@@ -281,12 +411,12 @@ if __name__ == '__main__':
     elif cmd == '_serve':
         serve()
     elif cmd == 'listjs':
-        # 1ページ目で動かす形：中身をそのタブに覚えさせてから動かす。2ページ目からは eval(sessionStorage.getItem('nbY')) だけでよい
-        print("sessionStorage.setItem('nbY',%s);eval(sessionStorage.getItem('nbY'))" % json.dumps(LISTJS, ensure_ascii=False))
+        # 1回目に動かす形：中身をそのタブに覚えさせてから動かす。2回目からは await eval(sessionStorage.getItem('nbY')) だけでよい
+        print("sessionStorage.setItem('nbY',%s);await eval(sessionStorage.getItem('nbY'))" % json.dumps(LISTJS, ensure_ascii=False))
     elif cmd == 'list':
-        cmd_list()
+        cmd_list(dry='--dry' in sys.argv)
     elif cmd == 'fill':
-        cmd_fill(*sys.argv[2:6])
+        cmd_fill(*sys.argv[2:7])
     elif cmd == 'check':
         cmd_check(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else '-')
     elif cmd == 'done':

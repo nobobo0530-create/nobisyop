@@ -156,7 +156,7 @@ export default async function handler(req, res) {
     if (b.action === 'reserve') {
       const isYh = b.kind === 'yahoo';
       const items = Array.isArray(b.items) ? b.items.filter(x => (isYh ? YID : /^m\d{6,}$/).test(String(x.id || ''))).slice(0, MAX_COUNT)
-        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(isYh ? { nprice: Number(x.nprice) } : {}) })) : null;
+        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(isYh ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}) })) : null;
       if (Array.isArray(b.items) && !(items && items.length)) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
       const isRk = b.kind === 'rakuma';
       if (isRk) {
@@ -171,6 +171,8 @@ export default async function handler(req, res) {
         if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
         if (items.length > 30) return res.status(400).json({ ok: false, error: 'ヤフオクへは1回に30点までです' });
         if (items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 1 && x.nprice <= 9999999))) return res.status(400).json({ ok: false, error: 'ヤフオクの値段を確かめてください（1〜9,999,999円）' });
+        if (items.some(x => !(Number.isInteger(x.nbuy) && x.nbuy >= 0 && x.nbuy <= 9999999))) return res.status(400).json({ ok: false, error: '即決価格を確かめてください（1〜9,999,999円、なしは空欄）' });
+        if (items.some(x => x.nbuy > 0 && x.nbuy < x.nprice)) return res.status(400).json({ ok: false, error: '即決価格は、現在価格と同じかそれより高くしてください' });
         if (!ymdOk(b.ymd)) return res.status(400).json({ ok: false, error: '終了日は明日から7日後までで選んでください' });
         if (!(Number.isInteger(b.hour) && b.hour >= 0 && b.hour <= 23)) return res.status(400).json({ ok: false, error: '終了の時刻を選んでください' });
         const booked = new Set();
@@ -263,7 +265,9 @@ export default async function handler(req, res) {
     // Mac が調べた、ヤフオクで落札者なしで終わった物の一覧
     if (b.action === 'yitems') {
       const items = (Array.isArray(b.items) ? b.items : []).filter(x => x && YID.test(String(x.id || ''))).slice(0, 600).map(x => ({
-        id: String(x.id), title: String(x.title || '').slice(0, 200), price: Number(x.price), end: String(x.end || '').slice(0, 20),
+        id: String(x.id), title: String(x.title || '').slice(0, 200), price: Number(x.price),
+        mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', start: (Number.isInteger(Number(x.start)) && Number(x.start) >= 0) ? Number(x.start) : 0, buy: (Number.isInteger(Number(x.buy)) && Number(x.buy) >= 0) ? Number(x.buy) : 0,
+        end: String(x.end || '').slice(0, 20),
         thumb: (typeof x.thumb === 'string' && x.thumb.startsWith('https://')) ? x.thumb.slice(0, 400) : '',
       })).filter(x => Number.isInteger(x.price) && x.price >= 0);
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { items, at: nowIso() } }]) });
@@ -304,7 +308,7 @@ export default async function handler(req, res) {
       r.status = b.status === 'failed' ? 'failed' : 'done';
       r.finishedAt = nowIso();
       r.results = Array.isArray(b.results) ? b.results.slice(0, MAX_COUNT).map(x => ({
-        title: String(x.title || '').slice(0, 80), ...((r.kind === 'yahoo' ? YID : /^m\d{6,}$/).test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, comment: !!x.comment, top: !!x.top, ok: !!x.ok,
+        title: String(x.title || '').slice(0, 80), ...((r.kind === 'yahoo' ? YID : /^m\d{6,}$/).test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, ...(r.kind === 'yahoo' ? { buy: Number(x.buy) || 0 } : {}), comment: !!x.comment, top: !!x.top, ok: !!x.ok,
         ...(typeof x.url === 'string' && x.url.startsWith(r.kind === 'yahoo' ? 'https://auctions.yahoo.co.jp/jp/auction/' : 'https://item.fril.jp/') ? { url: x.url.slice(0, 200) } : {}),
         ...(x.why ? { why: String(x.why).slice(0, 80) } : {}),
       })) : [];
