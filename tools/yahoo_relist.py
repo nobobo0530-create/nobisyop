@@ -285,6 +285,17 @@ def stock_state(mgmt, title='', aid=''):
     return 'ok', why, look
 
 
+YLOW = 1000
+ONEYEN_RX = r'(?<![0-9０-９,，.])[1１]\s*円\s*(スタ|[〜~～])|(?<![0-9０-９,，.])[1１]\s*スタ(?!イ)|(?<![0-9０-９,，.])[1１]円出品'
+ONEYEN = re.compile(ONEYEN_RX)
+
+
+def low_start(r):
+    """1円スタートなど、安く始まるオークション。2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。
+    間違えて出品しちゃわないようにして。入札されたら売らないといけないから」→ 一覧に出さない・予約でも受けない・出す直前にも止める"""
+    return r.get('mode') == 'auction' and (int(r.get('start') or 0) < YLOW or bool(ONEYEN.search(r.get('title') or '')))
+
+
 def cmd_list(dry=False):
     pages = sorted(f for f in os.listdir(RECV) if f.startswith('page_')) if os.path.isdir(RECV) else []
     if not pages:
@@ -305,7 +316,7 @@ def cmd_list(dry=False):
     back = load(B + 'returned_aids.json', {})  # 落札の後で取り消し・返品になった物（売れていないので、外さない）
     soldt = {v.get('title') for k, v in seen.items() if v.get('state') == 'sold' and k not in back}
     items, out = [], {'再出品済み': [], '今ヤフオクに同じ題名で出品中': [], 'ヤフオクで落札済みの題名': [], '在庫が売却済み': [], '売れた物かもしれない': [],
-                       '売れていないか確かめられない': [], '再出品の画面が開けない': []}
+                       '売れていないか確かめられない': [], '再出品の画面が開けない': [], '1円スタートなど（自分で出品する物）': []}
     for r in rows:
         if r['id'] in done:
             out['再出品済み'].append(r); continue
@@ -315,6 +326,8 @@ def cmd_list(dry=False):
             out['ヤフオクで落札済みの題名'].append(r); continue
         if r.get('mode') == 'x':
             out['再出品の画面が開けない'].append(r); continue
+        if low_start(r):
+            out['1円スタートなど（自分で出品する物）'].append(r); continue
         st, why, _look = stock_state(r.get('mgmt'), r['title'], r['id'])
         if st == 'sold':
             out['在庫が売却済み'].append(r); continue
@@ -350,7 +363,7 @@ def cmd_fill(aid, price, ymd, hour, nbuy='0'):
     assert 1 <= price <= 9999999 and 0 <= hour <= 23 and re.fullmatch(r'\d{4}-\d{2}-\d{2}', ymd)
     assert 0 <= nbuy <= 9999999, '即決価格の形が違う'
     J = lambda x: json.dumps(x, ensure_ascii=False)  # noqa: E731
-    js = ("(()=>{const ID=%s,P=%d,YMD=%s,H=%s,NB=%d;"
+    js = ("(()=>{const ID=%s,P=%d,YMD=%s,H=%s,NB=%d,LOW=%d,RX=%s;"
           "if(location.pathname!=='/sell/jp/show/resubmit'||new URLSearchParams(location.search).get('aID')!==ID)return JSON.stringify({error:'PAGE 再出品の画面ではありません'});"
           "const m=document.querySelector('#js-CampaignPRModal_submit');if(m&&m.offsetParent!==null)m.click();"
           "const q=n=>document.querySelector('[name=\"'+n+'\"]');"
@@ -363,6 +376,7 @@ def cmd_fill(aid, price, ymd, hour, nbuy='0'):
           "if(![...Y.options].some(o=>o.value===YMD))return JSON.stringify({error:'NODATE 終了日 '+YMD+' が選べません。選べるのは '+Y.options[0].value+'〜'+Y.options[Y.options.length-1].value});"
           "if(mode!=='buynow'&&mode!=='auction')return JSON.stringify({error:'FORM 出品の形（オークション／定額）が読めません'});"
           "if(mode==='auction'&&NB&&NB<P)return JSON.stringify({error:'BUY 即決価格（'+NB+'円）が現在価格（'+P+'円）より安い'});"
+          "if(mode==='auction'&&(P<LOW||oldS<LOW||new RegExp(RX).test(q('Title').value)))return JSON.stringify({error:'ONEYEN 1円スタートなど、安く始まるオークションです（前回 '+oldS+'円・今回 '+P+'円）。このアプリからは出しません'});"
           "if(mode==='buynow'){set(Bq,P);set(S,P);}else{set(S,P);set(Bq,NB?NB:'');}"
           "set(Y,YMD);set(T,H);"
           "const desc=(q('Description')||{}).value||'';const mg=desc.replace(/<[^>]+>/g,'\\n').match(/管理番号\\s*[：:】]*\\s*[Dd]?([0-9][0-9A-Za-z\\-]*)/g);"
@@ -370,7 +384,7 @@ def cmd_fill(aid, price, ymd, hour, nbuy='0'):
           "const err=[...document.querySelectorAll('[class*=rror]')].filter(e=>e.offsetParent!==null&&e.innerText.trim()).map(e=>e.innerText.trim().slice(0,40)).slice(0,3);"
           "return JSON.stringify({id:ID,title:q('Title').value.slice(0,30),mode:mode,before:old,start:S.value,buynow:Bq.value,oldBuynow:oldB,ymd:Y.value,hour:T.value,"
           "mgmt:mg?mg[mg.length-1].replace(/^管理番号\\s*[：:】]*\\s*[Dd]?/,''):'',featured:fr,autoRelist:(q('numResubmit')||{}).value||'',cpa:(q('cpaAmount')||{}).value||'',err:err})})()"
-          ) % (J(aid), price, J(ymd), J(str(hour)), nbuy)
+          ) % (J(aid), price, J(ymd), J(str(hour)), nbuy, YLOW, J(ONEYEN_RX))
     os.makedirs(D, exist_ok=True)
     print(js)
 

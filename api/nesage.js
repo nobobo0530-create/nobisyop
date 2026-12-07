@@ -12,6 +12,8 @@ const ROW = 'nesage';
 const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
 const YITEMS_ROW = 'nesageYItems'; // Mac が読んだ、ヤフオクで落札者なしで終わった物の一覧（再出品の候補）
 const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
+const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
+const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
 const PUSH_ROW = 'nesagePush'; // スマホの通知の宛先（ホーム画面の値下げ予約アプリが登録する）。送るのは Mac（nesage_queue.py finish）
 const KEEP = 40;       // 残す予約の数
 const MAX_COUNT = 100;  // 1回の予約の上限
@@ -43,6 +45,15 @@ const ymdOk = s => {
   return !isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s && s >= jstYmd(1) && s <= jstYmd(7);
 };
 const YID = /^[a-z]?\d{8,12}$/; // 数字だけの番号もある
+const ONEYEN = /(?<![0-9０-９,，.])[1１]\s*円\s*(スタ|[〜~～])|(?<![0-9０-９,，.])[1１]\s*スタ(?!イ)|(?<![0-9０-９,，.])[1１]円出品/; // 題名の「1円〜」「1スタ」
+const yLow = x => x.mode === 'auction' && ((Number(x.start) || 0) < YLOW || ONEYEN.test(String(x.title || '')));
+async function loadHide() {
+  try {
+    const r = await sb(`app_settings?select=data&id=eq.${HIDE_ROW}`);
+    const h = (Array.isArray(r) && r[0] && r[0].data) || {};
+    return { mr: Array.isArray(h.mr) ? h.mr : [], rk: Array.isArray(h.rk) ? h.rk : [], yh: Array.isArray(h.yh) ? h.yh : [] };
+  } catch (e) { return { mr: [], rk: [], yh: [] }; }
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -75,8 +86,9 @@ export default async function handler(req, res) {
           if (rv.status === 'waiting' || rv.status === 'running') (rv.items || []).forEach(x => waitIds.add(x.id));
           (rv.results || []).forEach(x => { if (x.ok === true && x.id) doneIds.add(x.id); });
         });
-        const items = (it.items || []).filter(x => !doneIds.has(x.id)).map(x => ({ ...x, st: waitIds.has(x.id) ? 2 : 0 }));
-        return res.status(200).json({ ok: true, items, at: it.at || null });
+        const live = (it.items || []).filter(x => !doneIds.has(x.id));
+        const items = live.filter(x => !yLow(x)).map(x => ({ ...x, st: waitIds.has(x.id) ? 2 : 0 }));
+        return res.status(200).json({ ok: true, items, low: live.length - items.length, at: it.at || null, hide: (await loadHide()).yh });
       }
       if (req.query && req.query.items) {
         const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
@@ -118,7 +130,8 @@ export default async function handler(req, res) {
             });
           });
         } catch (e) { /* 重ねられなくても一覧はそのまま出す */ }
-        return res.status(200).json({ ok: true, items, at: it.at || null, rkAt: it.rkAt || null });
+        const hd = await loadHide();
+        return res.status(200).json({ ok: true, items, at: it.at || null, rkAt: it.rkAt || null, hide: { mr: hd.mr, rk: hd.rk } });
       }
       return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
     }
@@ -149,6 +162,19 @@ export default async function handler(req, res) {
       }
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: PUSH_ROW, data: { subs } }]) });
       return res.status(200).json({ ok: true, n: subs.length });
+    }
+    // 出品の一覧から外す・戻す：tab は mr（メルカリ再出品）／rk（ラクマ）／yh（ヤフオク）。外すのは一覧の表示だけ（出品そのものには触らない）
+    if (b.action === 'hide') {
+      if (!['mr', 'rk', 'yh'].includes(b.tab) || !Array.isArray(b.ids)) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
+      const ids = b.ids.map(x => String(x || '')).filter(x => (b.tab === 'yh' ? YID : /^m\d{6,}$/).test(x)).slice(0, 200);
+      if (!ids.length) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
+      const h = await loadHide();
+      const set = new Set(ids);
+      let cur = h[b.tab].filter(x => !set.has(x));
+      if (b.on) cur = ids.concat(cur).slice(0, 1500);
+      h[b.tab] = cur;
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: HIDE_ROW, data: h }]) });
+      return res.status(200).json({ ok: true, n: cur.length });
     }
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);
@@ -183,6 +209,7 @@ export default async function handler(req, res) {
         if (items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 1 && x.nprice <= 9999999))) return res.status(400).json({ ok: false, error: 'ヤフオクの値段を確かめてください（1〜9,999,999円）' });
         if (items.some(x => !(Number.isInteger(x.nbuy) && x.nbuy >= 0 && x.nbuy <= 9999999))) return res.status(400).json({ ok: false, error: '即決価格を確かめてください（1〜9,999,999円、なしは空欄）' });
         if (items.some(x => x.nbuy > 0 && x.nbuy < x.nprice)) return res.status(400).json({ ok: false, error: '即決価格は、現在価格と同じかそれより高くしてください' });
+        if (items.some(x => x.mode === 'auction' && (x.nprice < YLOW || ONEYEN.test(x.title)))) return res.status(400).json({ ok: false, error: '1円スタートなど、' + YLOW.toLocaleString('ja-JP') + '円より安く始まるオークションは、このアプリからは出せません（ヤフオクの画面から出品してください）' });
         if (!ymdOk(b.ymd)) return res.status(400).json({ ok: false, error: '終了日は明日から7日後までで選んでください' });
         if (!(Number.isInteger(b.hour) && b.hour >= 0 && b.hour <= 23)) return res.status(400).json({ ok: false, error: '終了の時刻を選んでください' });
         const booked = new Set();
