@@ -246,12 +246,13 @@ def cmd_prep(mid, rprice):
     print(js)
 
 
-cmd = sys.argv[1] if len(sys.argv) > 1 else ''
-if cmd == 'flags':
-    cmd_flags()
-elif cmd == 'readjs':
-    print(READJS)
-elif cmd == 'prep':
-    cmd_prep(sys.argv[2], sys.argv[3])
-else:
-    print(__doc__)
+if __name__ == '__main__':  # ほかの道具（yahoo_relist.py）から読み込まれた時は、何も動かさない
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd == 'flags':
+        cmd_flags()
+    elif cmd == 'readjs':
+        print(READJS)
+    elif cmd == 'prep':
+        cmd_prep(sys.argv[2], sys.argv[3])
+    else:
+        print(__doc__)
