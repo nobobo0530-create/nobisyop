@@ -6,11 +6,11 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="値下げ">
+<meta name="apple-mobile-web-app-title" content="値下げ・出品">
 <link rel="manifest" href="/nesage-yoyaku/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/nesage-yoyaku/icon-180.png?v=3">
 <link rel="icon" href="/nesage-yoyaku/icon-180.png?v=3">
-<title>値下げ予約</title>
+<title>値下げ・出品予約</title>
 <style>
 /* 色：土台は白・黒・グレー。手順ごとに1色（1赤 2オレンジ 3藍 4青緑）、コメントだけは紫 */
 :root{--c1:#e11d48;--t1:#ffe4ea;--c2:#ea580c;--t2:#fff1e6;--c3:#4f46e5;--t3:#eceafe;--c4:#0d9488;--t4:#dff5f2;--cv:#7c3aed;--on:#fff;--bg:#f3f4f6;--card:#fff;--ink:#111214;--sub:#6b6f76;--faint:#a2a6ad;--line:#e4e6ea;--accent:#111214;--accent-ink:#fff;--soft:#eceef2;--red:#e5484d;--redbg:#fdecec;--ok:#15803d;--okbg:#e8f6ed;--warn:#a85a07;--warnbg:#fff3df;--seg:#e8eaee;color-scheme:light}
@@ -23,7 +23,8 @@ button{font-family:inherit;cursor:pointer}
 .wrap{max-width:520px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
 
 /* 終わったら通知（2026-12-05） */
-.h1row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.h1row{display:flex;align-items:center;justify-content:space-between;gap:2px 8px;flex-wrap:wrap}
+.h1row h1{white-space:nowrap}
 .h1row h1{margin-bottom:10px}
 .bell{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;min-height:36px;padding:0 12px;font-size:13px;font-weight:800;margin-bottom:8px;white-space:nowrap}
 .bell.on{border-color:transparent;background:var(--t4);color:var(--c4)}
@@ -31,9 +32,12 @@ button{font-family:inherit;cursor:pointer}
 /* 上の見出しとタブ */
 header{position:sticky;top:0;z-index:15;background:var(--bg);padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:10px}
 h1{font-size:21px;margin:2px 0 10px;letter-spacing:.02em}
-.tabs{display:grid;grid-template-columns:repeat(5,1fr);background:var(--seg);border-radius:12px;padding:3px;gap:2px}
-.tabs button{border:0;background:transparent;color:var(--sub);font-size:12.5px;font-weight:800;min-height:40px;border-radius:9px;padding:0 1px;white-space:nowrap}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--seg);border-radius:12px;padding:3px;gap:2px}
+.tabs button{border:0;background:transparent;color:var(--sub);font-size:14px;font-weight:800;min-height:40px;border-radius:9px;padding:0 1px;white-space:nowrap}
 .tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tabs.sub{margin-top:8px;background:transparent;border:1.5px solid var(--line);padding:2px}
+.tabs.sub button{font-size:13px;min-height:36px}
+.tabs.sub button.on{background:var(--seg);box-shadow:none}
 .badge{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;margin-left:2px;padding:0 4px;vertical-align:1px}
 
 main{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
@@ -204,9 +208,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 </head>
 <body>
 <header><div class="wrap">
-  <div class="h1row"><h1>値下げ予約</h1><span style="display:flex;gap:6px"><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></span></div>
+  <div class="h1row"><h1>値下げ・出品予約</h1><span style="display:flex;gap:6px"><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></span></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
-  <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="mr">再出品</button><button data-tab="rk">ラクマ</button><button data-tab="yh">ヤフオク</button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button></div>
+  <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="sell">出品</button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button></div>
+  <div class="tabs sub" id="subtabs" hidden><button data-tab="mr">メルカリ再出品</button><button data-tab="rk">ラクマ</button><button data-tab="yh">ヤフオク</button></div>
 </div></header>
 
 <main id="main"><div class="wrap" id="app">
@@ -351,7 +356,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var $=function(id){return document.getElementById(id);};
   var KEY='';
   try{ var qk=new URLSearchParams(location.search).get('k'); if(qk){ KEY=qk; try{localStorage.setItem('nesageKey',qk);}catch(e){} } else { KEY=localStorage.getItem('nesageKey')||''; } }catch(e){}
-  if(!KEY){ $('app').innerHTML='<div class="card nokey">合言葉つきのリンクから開いてください。<br>（Claude が送ったリンクです）</div>'; $('bar').hidden=true; $('tabs').hidden=true; return; }
+  if(!KEY){ $('app').innerHTML='<div class="card nokey">合言葉つきのリンクから開いてください。<br>（Claude が送ったリンクです）</div>'; $('bar').hidden=true; $('tabs').hidden=true; $('subtabs').hidden=true; return; }
   // 「メルカリ写真 編集」アプリ（mercari-photo-pwa）の下書き画面へ合言葉を渡す（2026-12-06）。別のアプリなので、コピー→貼り付けで1回だけ渡す
   $('toDraft').onclick=function(){
     var done=function(){ $('toDraft').textContent='✓ コピーしました'; bellMsg('メルカリ写真 編集アプリで「📝 メルカリの下書きに保存」を押し、出てきた欄に貼り付けてください。'); };
@@ -384,9 +389,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var COUNTS=[5,10,20,30,50,100], ADDS=[5,10,20,30,50,100];
 
   // ---- タブ ----
-  var tab='new';
-  function setTab(t){ tab=t; $('pNew').hidden=t!=='new'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
-  [].forEach.call($('tabs').children,function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
+  // 上は「値下げ／出品／結果」。出品の中で「メルカリ再出品・ラクマ・ヤフオク」を選ぶ（2026-12-07 ユーザー「はい」）。出品を押すと、前に開いていた所が開く
+  var tab='new', subTab='mr';
+  try{ var st0=localStorage.getItem('nesageSub'); if(st0==='mr'||st0==='rk'||st0==='yh') subTab=st0; }catch(e){}
+  function setTab(t){ if(t==='sell') t=subTab; var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
+  [].forEach.call([].slice.call($('tabs').children).concat([].slice.call($('subtabs').children)),function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
 
   // ---- 1 やること ----
   [].forEach.call($('kinds').children,function(b){ b.onclick=function(){ kind=b.getAttribute('data-k'); onOnly($('kinds'),b); kindShow(); }; });

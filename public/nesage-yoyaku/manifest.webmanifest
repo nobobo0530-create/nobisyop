@@ -1,6 +1,6 @@
 {
-  "name": "値下げ予約",
-  "short_name": "値下げ",
+  "name": "値下げ・出品予約",
+  "short_name": "値下げ・出品",
   "scope": "/nesage-yoyaku/",
   "display": "standalone",
   "background_color": "#f3f4f6",
