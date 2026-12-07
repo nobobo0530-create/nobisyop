@@ -23,21 +23,43 @@ def main():
     j = call('POST', {'action': 'wbclaim'}).get('job')
     if not j:
         print('NONE'); return
+    run(j)
+
+
+def run(j):
+    # 2026-12-07：受け取り・送り返しは4枚ずつ同時に、白くするのは1回の起動でまとめて（前は1枚ずつ順番で遅かった）
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
     wid, count = j['id'], int(j['count'])
     d = WORK + wid + '/'; os.makedirs(d, exist_ok=True)
     exe = whitebg.binary()
-    got = 0
+    src = lambda n: d + 'src_%02d.jpg' % n  # noqa: E731
+    out = lambda n: d + 'out_%02d.jpg' % n  # noqa: E731
+    got, none, lock, sent = 0, [], threading.Lock(), [0]
     try:
+        def fetch(n):
+            open(src(n), 'wb').write(base64.b64decode(call('GET', None, '?wbsrc=1&wid=%s&n=%d' % (wid, n))['data']))
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(fetch, range(1, count + 1)))
+        args = [exe]
         for n in range(1, count + 1):
-            src, out = d + 'src_%02d.jpg' % n, d + 'out_%02d.jpg' % n
-            open(src, 'wb').write(base64.b64decode(call('GET', None, '?wbsrc=1&wid=%s&n=%d' % (wid, n))['data']))
-            r = subprocess.run([exe, src, out], capture_output=True, text=True, timeout=120)
-            if r.stdout.startswith('OK') and os.path.exists(out):
-                call('POST', {'action': 'wbresult', 'wid': wid, 'n': n, 'ok': 1, 'data': base64.b64encode(open(out, 'rb').read()).decode()})
-                got += 1
-            else:
-                call('POST', {'action': 'wbresult', 'wid': wid, 'n': n, 'ok': 0})
-        call('POST', {'action': 'wbfinish', 'wid': wid, 'status': 'done', 'note': '%d枚中 %d枚を白くしました' % (count, got)})
+            args += [src(n), out(n)]
+        r = subprocess.run(args, capture_output=True, text=True, timeout=60 + 20 * count)
+        lines = (r.stdout or '').splitlines()
+
+        def send(n):
+            ok = n - 1 < len(lines) and lines[n - 1].startswith('OK') and os.path.exists(out(n))
+            if ok:
+                data = base64.b64encode(open(out(n), 'rb').read()).decode()
+                with lock:
+                    sent[0] += 1; k = sent[0]
+                call('POST', {'action': 'wbresult', 'wid': wid, 'n': n, 'ok': 1, 'done': k, 'data': data})
+            return ok
+        with ThreadPoolExecutor(4) as ex:
+            oks = list(ex.map(send, range(1, count + 1)))
+        got = sum(oks)
+        none = [n for n, ok in zip(range(1, count + 1), oks) if not ok]
+        call('POST', {'action': 'wbfinish', 'wid': wid, 'status': 'done', 'none': none, 'note': '%d枚中 %d枚を白くしました' % (count, got)})
         print('WB %s %d/%d' % (wid, got, count))
     except Exception as e:  # noqa: BLE001
         try:

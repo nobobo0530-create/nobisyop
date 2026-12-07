@@ -58,7 +58,10 @@ const nowIso = () => new Date().toISOString();
 const WB_ROW = 'whitebg';
 const okWid = (s) => /^w[0-9a-z]{6,14}$/.test(String(s || ''));
 const wbId = (k, wid, n) => `wb${k}_${wid}_${n}`;
-async function wbLoad() { const d = await getRow(WB_ROW); return { jobs: Array.isArray(d.jobs) ? d.jobs : [] }; }
+async function wbLoad() { const d = await getRow(WB_ROW); return { jobs: Array.isArray(d.jobs) ? d.jobs : [], hotAt: d.hotAt || null }; }
+// スマホの写真アプリが開いている（写真を入れた・選んだ）間は、Mac が数秒おきに見に来る（2026-12-07。白抜きを早く返すため）
+const WB_HOT_MS = 15 * 60 * 1000;
+const wbIsHot = (w) => !!(w.hotAt && Date.now() - new Date(w.hotAt) < WB_HOT_MS);
 async function wbSave(d) { d.jobs = d.jobs.slice(0, 30); await upsert(WB_ROW, d); }
 async function wbPurge(wid, count, which) {
   for (const k of which) {
@@ -111,8 +114,11 @@ export default async function handler(req, res) {
         if (!p.data) return res.status(404).json({ ok: false, error: '写真がありません' });
         return res.status(200).json({ ok: true, data: p.data });
       }
-      const wbw = (await wbLoad()).jobs.filter(j => j.status === 'waiting').length;
-      return res.status(200).json({ ok: true, ...(await load()), wbWaiting: wbw, now: nowIso() });
+      const wbl = await wbLoad();
+      const wbw = wbl.jobs.filter(j => j.status === 'waiting').length;
+      // Mac の白抜き見張り用の軽い問い合わせ（下書きの行は読まない）
+      if (q.wbq) return res.status(200).json({ ok: true, wbWaiting: wbw, wbHot: wbIsHot(wbl) });
+      return res.status(200).json({ ok: true, ...(await load()), wbWaiting: wbw, wbHot: wbIsHot(wbl), now: nowIso() });
     }
     if (req.method !== 'POST') return res.status(405).json({ ok: false });
     const b = req.body || {};
@@ -152,17 +158,25 @@ export default async function handler(req, res) {
         }
         if (b.action === 'wbresult') {
           const w = await wbLoad(); const j = w.jobs.find(x => x.id === b.wid);
-          if (j) { j.done = Math.max(Number(j.done) || 0, n); if (!b.ok) j.none = (j.none || []).concat([n]).slice(0, MAX_PHOTOS); await wbSave(w); }
+          // Mac は何枚か同時に返すので、進み具合は Mac が数えた枚数（done）で受ける。できなかった写真の一覧は wbfinish でまとめて受ける
+          const dn = Number(b.done) || n;
+          if (j && dn > (Number(j.done) || 0)) { j.done = Math.min(dn, Number(j.count) || dn); if (!b.ok && b.done == null) j.none = (j.none || []).concat([n]).slice(0, MAX_PHOTOS); await wbSave(w); }
         }
         return res.status(200).json({ ok: true });
       }
       const w = await wbLoad();
       const j = w.jobs.find(x => x.id === b.wid);
+      if (b.action === 'wbhot') {
+        w.hotAt = nowIso();
+        await wbSave(w);
+        return res.status(200).json({ ok: true });
+      }
       if (b.action === 'wbsubmit') {
         const count = Number(b.count);
         if (!okWid(b.wid) || !(count >= 1 && count <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の枚数が違います' });
         if (j) return res.status(409).json({ ok: false, error: 'もう受け付けています' });
         w.jobs.unshift({ id: b.wid, count, status: 'waiting', done: 0, createdAt: nowIso() });
+        w.hotAt = nowIso();
         await wbSave(w);
         return res.status(200).json({ ok: true });
       }
@@ -183,6 +197,8 @@ export default async function handler(req, res) {
       if (b.action === 'wbfinish') {
         if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
         j.status = b.status === 'failed' ? 'failed' : 'done'; j.finishedAt = nowIso(); j.note = String(b.note || '').slice(0, 200);
+        if (Array.isArray(b.none)) j.none = b.none.map(Number).filter(x => x >= 1 && x <= MAX_PHOTOS).slice(0, MAX_PHOTOS);
+        j.done = Number(j.count) || j.done;
         await wbSave(w);
         await wbPurge(j.id, j.count, ['P']);
         return res.status(200).json({ ok: true });

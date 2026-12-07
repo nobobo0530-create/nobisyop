@@ -65,10 +65,12 @@ if cmd == 'claim':
         try:
             q = urllib.request.Request('https://nobisyop.vercel.app/api/shitagaki', headers={'x-nesage-key': KEY})
             g = json.loads(urllib.request.urlopen(q, timeout=30).read())
-            for _ in range(min(5, int(g.get('wbWaiting') or 0))):
+            # 2026-12-07：その場ではやらず、裏で早い見張り（wb_watch.py。3秒おき・アプリを使っている間だけ・1つだけ）を起こす。
+            # Claude が値下げなどで手がふさがっている間も、白抜きは待たせない
+            if g.get('wbWaiting') or g.get('wbHot'):
                 import subprocess
-                subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'whitebg', 'wb_job.py')], timeout=300,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'whitebg', 'wb_watch.py')],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
             return any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in g.get('jobs', []))
         except Exception:
             return False
