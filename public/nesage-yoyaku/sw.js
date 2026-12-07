@@ -16,6 +16,11 @@ function yen(n) { return '¥' + Number(n || 0).toLocaleString('ja-JP'); }
 function describe(r) {
   var res = r.results || [];
   var dl = r.kind === 'del', c = r.kind === 'comment' || dl;
+  if (r.kind === 'rakuma') { // ラクマへ出す予約（2026-12-07）
+    var ok = res.filter(function (x) { return x.ok; }), ng = res.length - ok.length;
+    if (!ok.length) return { title: 'ラクマ出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
+    return { title: 'ラクマに ' + ok.length + '点 出品しました', body: ok[0].title.slice(0, 24) + ' ' + yen(ok[0].after) + (ok.length > 1 ? ' ほか' : '') + (ng ? '（出せず ' + ng + '点）' : '') };
+  }
   if (r.status === 'failed') {
     return { title: '値下げ予約：うまくいきませんでした', body: (r.note || '').slice(0, 120) || '予約と結果を見てください' };
   }

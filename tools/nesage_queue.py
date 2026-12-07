@@ -5,6 +5,7 @@
       時間が来た「待ち」の予約があれば「実行中」にして JSON を1行出す（{"id":..,"count":..,"at":..}）。
       選んだ商品の予約なら "mode":"pick","items":[{"id","title","price"}] も付く。
       コメントだけの予約なら "kind":"comment" が付く（値下げはしない）。
+      ラクマへ出す予約なら "kind":"rakuma" が付き、items は {"id","title","price","rprice"}（rprice＝ラクマの値段）。
       予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
   python3 nesage_queue.py finish <予約id> <結果のJSONファイル>
       結果ファイル: {"status":"done"|"failed","note":"...","results":[{"title","before","after","comment":true,"top":false}]}
@@ -66,10 +67,13 @@ if cmd == 'claim':
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
         if 'comment' in x:
             out['comment'] = x['comment']  # 空文字＝コメントをつけない。{値段} を新しい値段（3桁区切り）に置き換える
-        if x.get('kind') in ('comment', 'del'):
-            out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ
+        if x.get('kind') in ('comment', 'del', 'rakuma'):
+            out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ / rakuma＝メルカリの出品をラクマへ出す（items に rprice）
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
+        if x.get('kind') == 'rakuma':
+            # ラクマへ出す予約は、コメントの見分け用の文は要らない
+            print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
         # 前に書いた自分のコメントを消す時の見分け用：保存してある候補の文（値下げ用・コメントだけ用）と既定の文
         try:
             t = call('GET', None, '?tpl=1').get('templates') or {}

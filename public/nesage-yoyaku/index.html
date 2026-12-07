@@ -31,8 +31,8 @@ button{font-family:inherit;cursor:pointer}
 /* 上の見出しとタブ */
 header{position:sticky;top:0;z-index:15;background:var(--bg);padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:10px}
 h1{font-size:21px;margin:2px 0 10px;letter-spacing:.02em}
-.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--seg);border-radius:12px;padding:3px;gap:3px}
-.tabs button{border:0;background:transparent;color:var(--sub);font-size:15px;font-weight:800;min-height:40px;border-radius:9px}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;background:var(--seg);border-radius:12px;padding:3px;gap:3px}
+.tabs button{border:0;background:transparent;color:var(--sub);font-size:14px;font-weight:800;min-height:40px;border-radius:9px}
 .tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .badge{display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;margin-left:6px;padding:0 6px;vertical-align:1px}
 
@@ -162,13 +162,39 @@ a.t{color:inherit;text-decoration:underline;text-decoration-color:var(--line);te
 details.old{margin-top:14px}
 details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:pointer;padding:6px 0}
 .nokey{font-size:15px;line-height:1.7}
+
+/* ラクマへ出す */
+.rkhead{font-size:13.5px;line-height:1.6;margin-top:12px;font-weight:700}
+.rkhead .s2{display:block;font-size:12.5px;font-weight:600;color:var(--sub)}
+.rklist{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.rkr{display:flex;gap:10px;align-items:flex-start;padding:10px;border-top:1px solid var(--line)}
+.rkr:first-child{border-top:0}
+.rkr.sel{background:var(--soft)}
+.rkr .rkth{flex:none;display:block}
+.rkr img{width:60px;height:60px;border-radius:9px;object-fit:cover;display:block;background:var(--line)}
+.rkr .tx{min-width:0;flex:1}
+.rkr .nm{font-size:13.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rkr .mt{font-size:12.5px;color:var(--sub);margin-top:3px;font-variant-numeric:tabular-nums}
+.rkin{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;font-weight:700}
+.rkin input{width:110px;font-size:16px;font-weight:800;padding:6px 8px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-variant-numeric:tabular-nums}
+.rkne{font-size:11.5px;color:var(--sub);margin-top:4px;line-height:1.5}
+.rkr .ck{width:30px;height:30px;border-radius:15px;margin-top:2px}
+.rkr.sel .ck{background:var(--accent);border-color:var(--accent)}
+.res.rkres li{display:block}
+.res.rkres .p{white-space:normal}
+.okt{color:var(--ok);font-weight:700}
+.ngt{color:var(--red);font-weight:700}
+.ov{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.ovbox{background:var(--card);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));max-height:85vh;overflow-y:auto}
+.ovt{font-size:16px;font-weight:800;line-height:1.5}
+.ovbox .cancel{display:block;width:100%;margin-top:10px;min-height:46px}
 </style>
 </head>
 <body>
 <header><div class="wrap">
   <div class="h1row"><h1>値下げ予約</h1><span style="display:flex;gap:6px"><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></span></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
-  <div class="tabs" id="tabs"><button data-tab="new" class="on">予約する</button><button data-tab="list">予約と結果<span class="badge" id="tabBadge" hidden></span></button></div>
+  <div class="tabs" id="tabs"><button data-tab="new" class="on">予約する</button><button data-tab="rk">ラクマへ出す</button><button data-tab="list">予約と結果<span class="badge" id="tabBadge" hidden></span></button></div>
 </div></header>
 
 <main id="main"><div class="wrap" id="app">
@@ -228,6 +254,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     <div class="warn" id="manyWarn" hidden>一度に30点以上は、メルカリに機械的な操作と見られるおそれがあります。10〜20点から、様子を見て増やすのがおすすめです。</div>
   </section>
 
+  <section id="pRk" hidden>
+    <div class="rkhead" id="rkHead"></div>
+    <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">メルカリに出したばかりの物が無い時は → <button id="rkRefresh" class="bell" style="font-size:12.5px">🔄 一覧を新しくする</button><span id="rkRefMsg"></span></div>
+    <div class="rklist" id="rkList"><div class="empty">読み込み中…</div></div>
+  </section>
+
   <section id="pList" hidden>
     <div class="mac" id="mac"><span class="dot"></span><span>読み込み中…</span></div>
     <div class="done-msg" id="doneMsg" hidden></div>
@@ -239,6 +271,19 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <div class="sum" id="sum"></div>
   <div class="msg" id="msg"></div>
   <button class="go" id="go">予約する</button>
+</div></div>
+
+<div class="bar" id="rkbar" hidden><div class="wrap">
+  <div class="sum" id="rkSum"></div>
+  <div class="msg" id="rkMsg"></div>
+  <button class="go" id="rkGo" disabled>選んだ 0 点をラクマに出品する</button>
+</div></div>
+
+<div class="ov" id="rkConf" hidden><div class="ovbox">
+  <div class="ovt" id="rkCT"></div>
+  <ul class="res" id="rkCL"></ul>
+  <button class="go" id="rkYes" style="margin-top:14px">出品する</button>
+  <button class="cancel" id="rkNo">やめる</button>
 </div></div>
 
 <script>
@@ -280,7 +325,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   // ---- タブ ----
   var tab='new';
-  function setTab(t){ tab=t; $('pNew').hidden=t!=='new'; $('pList').hidden=t!=='list'; $('bar').hidden=t!=='new'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); window.scrollTo(0,0); if(t==='list') load(); }
+  function setTab(t){ tab=t; $('pNew').hidden=t!=='new'; $('pRk').hidden=t!=='rk'; $('pList').hidden=t!=='list'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='rk') loadItems(); }
   [].forEach.call($('tabs').children,function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
 
   // ---- 1 やること ----
@@ -329,7 +374,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('bulkDays').onchange=function(){ $('qmsg').textContent=''; };
   $('clearSel').onclick=function(){ picked={}; $('qmsg').textContent=''; renderItems(); summary(); };
   $('q').oninput=function(){ shown=60; renderItems(); }; $('sort').onchange=function(){ shown=60; renderItems(); };
-  function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; $('snap').textContent=j.at?(fmt(j.at)+' 時点の '+ITEMS.length+'点'):''; renderItems(); },function(e){ $('plist').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
+  function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; RKAT=j.rkAt||null; $('snap').textContent=j.at?(fmt(j.at)+' 時点の '+ITEMS.length+'点'):''; renderItems(); rkRender(); },function(e){ var m='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; $('plist').innerHTML=m; $('rkList').innerHTML=m; }); }
   $('refresh').onclick=function(){ var b=$('refresh'); b.disabled=true; api('POST',{action:'refresh'}).then(function(){ b.textContent='頼みました（15分以内）'; },function(e){ b.disabled=false; $('msg').textContent=e.message; }); };
   $('addLinks').onclick=function(){ var ids=(($('links').value||'').match(/m\d{8,}/g)||[]), add=0;
     ids.forEach(function(id){ if(picked[id]||nPicked()>=100) return; var x=ITEMS.filter(function(i){return i.id===id;})[0]; picked[id]={id:id,title:x?x.title:'（リンクから）'+id,price:x?x.price:0}; add++; });
@@ -379,11 +424,20 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var ST={waiting:'待ち',running:'実行中',done:'完了',failed:'うまくいかず',cancelled:'取り消し'};
   function card(r){
     var dl=r.kind==='del', c=r.kind==='comment'||dl, res=r.results||[];
-    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
-      +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):'')+'</div></div><span class="pill '+r.status+'">'+ST[r.status]+'</span></div>';
+    var rkm=r.kind==='rakuma';
+    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
+      +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):''))+'</div></div><span class="pill '+r.status+'">'+ST[r.status]+'</span></div>';
     var ids={}; (r.items||[]).forEach(function(x){ ids[x.title]=x.id; });
     var lk=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="https://jp.mercari.com/item/'+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
-    if(res.length){ var nc=res.filter(function(x){return x.comment;}).length;
+    if(rkm){
+      if(res.length){ var nok=res.filter(function(x){return x.ok;}).length;
+        h+='<div class="rsum">'+nok+'点をラクマに出品しました'+(nok<res.length?'（出せなかった物 '+(res.length-nok)+'点）':'')+'</div>'
+          +'<details open><summary>くわしく（品名を押すと商品ページ）</summary><ul class="res rkres">'+res.map(function(x){
+            var u=(x.url&&/^https:\/\/item\.fril\.jp\//.test(x.url))?' <a href="'+esc(x.url)+'" target="_blank" rel="noopener">ラクマで見る</a>':'';
+            return '<li>'+lk(x)+'<div class="p">メルカリ '+yen(x.before)+' → ラクマ '+yen(x.after)+'　'+(x.ok?'<span class="okt">✓ 出品しました</span>'+u:'<span class="ngt">✗ '+esc(x.why||'出品できませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul></details>'; }
+      else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details open><summary>出品する物（'+r.items.length+'点）</summary><ul class="res rkres">'+r.items.map(function(x){ return '<li>'+lk(x)+'<div class="p">ラクマ '+(x.rprice?yen(x.rprice):'')+'</div></li>'; }).join('')+'</ul></details>';
+    }
+    else if(res.length){ var nc=res.filter(function(x){return x.comment;}).length;
       // 上位表示：値下げの後に検索（新しい順）の上の方に出たのを確かめた点数（2026-12-05 ユーザー「値下げされたものは上位表示されてるかも知りたい」）
       var nd=res.filter(function(x){return x.after>0&&x.after<x.before;}).length, nt=res.filter(function(x){return x.top;}).length;
       h+='<div class="rsum">'+(dl?nc+'点で前のコメントを消しました':c?nc+'点にコメントを書きました':res.length+'点を値下げ'+(nc?'・コメント'+nc+'点':''))+'</div>';
@@ -401,7 +455,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function render(d){
     BOOKED={}; RETRIED={}; var rs=d.reservations||[];
     rs.forEach(function(r){ if(r.retryOf) RETRIED[r.retryOf]=1; });
-    rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items) r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
+    rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind!=='rakuma') r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
     if(ITEMS.length) renderItems();
     var act=rs.filter(function(r){return r.status==='waiting'||r.status==='running';}).sort(function(x,y){return x.at>y.at?1:-1;});
     var past=rs.filter(function(r){return r.status==='done'||r.status==='failed';});
@@ -434,6 +488,65 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     },function(e){ $('msg').textContent=e.message; summary(); });
   };
 
+
+  // ---- ラクマへ出す（2026-12-07）----
+  var RKSEL={}, RKP={}, rkShown=30, RKAT=null, RKMAX=20, RKBUSY=false;
+  function rkDef(price){ var p=price*0.95, k=Math.floor((p+10)/500); return Math.max(300,k*500-10); }
+  function rkPrice(x){ return Object.prototype.hasOwnProperty.call(RKP,x.id)?RKP[x.id]:rkDef(x.price); }
+  function rkOk(v){ return v>=300&&v<=9999999&&Math.floor(v)===v; }
+  function rkNet(x){ var r=rkPrice(x); return '手取りの目安（送料は引いていません）　メルカリ '+yen(x.price-Math.floor(x.price*0.1))+'　ラクマ '+(rkOk(r)?yen(r-Math.floor(r*0.045)):'—'); }
+  function rkList(){ return ITEMS.filter(function(x){return x.rk===0;}).sort(function(a,b){return (b.created||0)-(a.created||0);}); }
+  function rkPicked(){ return rkList().filter(function(x){return RKSEL[x.id];}); }
+  function rkTime(iso){ var d=new Date(iso); return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+pad(d.getMinutes()); }
+  function rkSummary(){
+    var p=rkPicked(), n=p.length, bad=p.filter(function(x){return !rkOk(rkPrice(x));}).length;
+    $('rkSum').innerHTML=n?(bad?'<span style="color:var(--red)">ラクマの値段を確かめてください（300〜9,999,999円の数字）</span>':'選んだ '+n+' 点'):'ラクマに出す商品を選んでください';
+    $('rkGo').disabled=!n||!!bad||RKBUSY; $('rkGo').textContent='選んだ '+n+' 点をラクマに出品する';
+  }
+  function rkToggle(id,el){
+    $('rkMsg').textContent='';
+    if(RKSEL[id]) delete RKSEL[id]; else { if(rkPicked().length>=RKMAX){ $('rkMsg').textContent='1回に出せるのは'+RKMAX+'点までです。'; return; } RKSEL[id]=1; }
+    el.classList.toggle('sel',!!RKSEL[id]); el.querySelector('.ck').textContent=RKSEL[id]?'✓':''; rkSummary();
+  }
+  function rkRender(){
+    var a=rkList(), w=ITEMS.filter(function(x){return x.rk===2;}).length, L=$('rkList'), byId={};
+    $('rkHead').innerHTML=(RKAT?'メルカリに出していて、ラクマにまだ無い物：'+a.length+'点（'+rkTime(RKAT)+' に調べました）':'まだ調べていません。Mac が一覧を新しくすると出ます')+(w?'<span class="s2">出品待ち：'+w+'点</span>':'');
+    if(!a.length){ L.innerHTML=RKAT?'<div class="empty">ラクマに出せる物はありません。</div>':''; L.hidden=!RKAT; rkSummary(); return; }
+    L.hidden=false;
+    a.forEach(function(x){ byId[x.id]=x; });
+    L.innerHTML=a.slice(0,rkShown).map(function(x){ var s=!!RKSEL[x.id];
+      return '<div class="rkr'+(s?' sel':'')+'" data-id="'+esc(x.id)+'"><a class="rkth" href="https://jp.mercari.com/item/'+esc(x.id)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""></a>'
+        +'<div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">メルカリ '+yen(x.price)+'</div>'
+        +'<div class="rkin">ラクマ ¥<input type="text" inputmode="numeric" pattern="[0-9]*" value="'+rkPrice(x)+'" aria-label="ラクマの値段"></div>'
+        +'<div class="rkne">'+esc(rkNet(x))+'</div></div><div class="ck">'+(s?'✓':'')+'</div></div>'; }).join('')
+      +(a.length>rkShown?'<button class="more" id="rkMore">もっと見る（あと'+(a.length-rkShown)+'点）</button>':'');
+    [].forEach.call(L.querySelectorAll('.rkr'),function(el){
+      var id=el.getAttribute('data-id'), x=byId[id], inp=el.querySelector('input');
+      el.onclick=function(e){ if(e.target.closest&&e.target.closest('a,input')) return; rkToggle(id,el); };
+      inp.oninput=function(){ var v=parseInt(inp.value.replace(/[^0-9]/g,''),10); RKP[id]=isNaN(v)?0:v; el.querySelector('.rkne').textContent=rkNet(x); rkSummary(); };
+    });
+    var m=$('rkMore'); if(m) m.onclick=function(){ rkShown+=30; rkRender(); };
+    rkSummary();
+  }
+  $('rkGo').onclick=function(){
+    var p=rkPicked(); if(!p.length) return;
+    $('rkCT').textContent=p.length+' 点をラクマに出品します。よいですか？';
+    $('rkCL').innerHTML=p.map(function(x){ return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+yen(rkPrice(x))+'</span></li>'; }).join('');
+    $('rkConf').hidden=false;
+  };
+  $('rkNo').onclick=function(){ $('rkConf').hidden=true; };
+  $('rkRefresh').onclick=function(){ var b=$('rkRefresh'); b.disabled=true; api('POST',{action:'refresh'}).then(function(){ $('rkRefMsg').textContent=' 頼みました。15分以内に新しくなります（終わったらこのタブを開き直してください）'; },function(e){ b.disabled=false; $('rkRefMsg').textContent=' '+e.message; }); };
+  $('rkYes').onclick=function(){
+    var p=rkPicked(); if(!p.length||RKBUSY) return;
+    var items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,rprice:rkPrice(x)}; });
+    RKBUSY=true; $('rkYes').disabled=true; $('rkMsg').textContent='';
+    api('POST',{action:'reserve',kind:'rakuma',items:items}).then(function(){
+      items.forEach(function(x){ delete RKSEL[x.id]; });
+      RKBUSY=false; $('rkYes').disabled=false; $('rkConf').hidden=true;
+      $('doneMsg').textContent=items.length+'点のラクマ出品を予約しました。1分ほどで始まります。'; $('doneMsg').hidden=false;
+      loadItems(); setTab('list');
+    },function(e){ RKBUSY=false; $('rkYes').disabled=false; $('rkConf').hidden=true; $('rkMsg').textContent=e.message; rkSummary(); });
+  };
 
   // ===== 終わったら通知（2026-12-05 ユーザー「このアプリだけ通知知りたい」）=====
   // ホーム画面に置いたこのアプリでだけ使える（iPhone の決まり）。Mac が予約を終えると、ここで受けて通知を出す。
@@ -469,7 +582,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   kindShow();
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); },function(){});
   load();
-  document.addEventListener('visibilitychange',function(){ if(!document.hidden) load(); });
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); if(tab==='rk') loadItems(); } });
   setInterval(function(){ if(!document.hidden) load(); },60000);
 })();
 </script>
