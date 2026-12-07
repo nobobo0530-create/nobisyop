@@ -777,7 +777,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   };
 
   // ---- ヤフオク再出品 ----
-  var YITEMS=[], YAT=null, YLOWN=0, YLOW=1000, YSEL={}, YP={}, YB={}, yhShown=30, YMAX=30, YHBUSY=false, yhDays=7, yhHour=22, yhQs='';
+  var YITEMS=[], YAT=null, YLIVE=null, YLIM=100, YLOWN=0, YLOW=1000, YSEL={}, YP={}, YB={}, yhShown=30, YMAX=30, YHBUSY=false, yhDays=7, yhHour=22, yhQs='';
   try{ var ys=JSON.parse(localStorage.getItem('nesageYh')||'null'); if(ys&&ys.days>=1&&ys.days<=7&&ys.hour>=0&&ys.hour<=23){ yhDays=Math.floor(ys.days); yhHour=Math.floor(ys.hour); } }catch(e){}
   var WD=['日','月','火','水','木','金','土'];
   function yhJst(n){ var d=new Date(Date.now()+9*3600000+n*86400000); return {y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate(),w:d.getUTCDay()}; }
@@ -801,12 +801,14 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function yhPicked(){ return yhList().filter(function(x){return YSEL[x.id];}); }
   function yhEnd(e){ var m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(e||''); return m?(+m[2])+'/'+(+m[3])+' '+(+m[4])+':'+m[5]+' 終了':''; }
   function yhWhen(){ var sd=$('yhYmd'), o=sd.options[sd.selectedIndex]; return (o?o.textContent:'')+' '+$('yhHour').value+'時台'; }
+  function yhRoom(){ if(YLIVE==null) return 9999; var w=YITEMS.filter(function(x){return x.st===2;}).length; return Math.max(0,YLIM-YLIVE-w); }
   function yhSummary(){
     var p=yhPicked(), n=p.length; $('yhClr').hidden=!n; var bad=p.filter(function(x){return !yhOk(yhPrice(x));}).length, half=p.filter(function(x){return yhOk(yhPrice(x))&&yhPrev(x)>0&&yhPrice(x)*2<yhPrev(x);}).length, bbad=p.filter(function(x){return yhOk(yhPrice(x))&&yhBuyBad(x);}).length;
     var t='選んだ '+n+' 点をヤフオクに再出品する';
     // 1円スタートなど、安く始まるオークションはこのアプリから出さない（2026-12-07 ユーザー「間違えて出品しちゃわないようにして。入札されたら売らないといけないから」）
     var low=p.filter(function(x){return x.mode==='auction'&&yhOk(yhPrice(x))&&yhPrice(x)<YLOW;}).length;
     if(n&&!bad&&low){ $('yhSum').innerHTML='<span style="color:var(--red)">現在価格が1,000円より安いオークションは、ここからは出せません（1円スタートなどは、ヤフオクの画面から自分で）</span>'; $('yhGo').disabled=true; $('yhGo').textContent=t; return; }
+    if(n>yhRoom()){ $('yhSum').innerHTML='<span style="color:var(--red)">ヤフオクに出せるのは、あと'+yhRoom()+'点までです（今 '+YLIVE+'点 出品中・上限'+YLIM+'点）。選ぶ数を減らしてください</span>'; $('yhGo').disabled=true; $('yhGo').textContent=t; return; }
     if(n&&!bad&&bbad){ $('yhSum').innerHTML='<span style="color:var(--red)">即決価格は、現在価格と同じかそれより高くしてください（なしは空欄）</span>'; $('yhGo').disabled=true; $('yhGo').textContent=t; return; }
     if(n&&!bad&&half){ $('yhSum').innerHTML='<span style="color:var(--red)">前回の半分より安い値段が入っています。直してください</span>'; $('yhGo').disabled=true; $('yhGo').textContent=t; return; }
     $('yhSum').innerHTML=n?(bad?'<span style="color:var(--red)">値段を確かめてください（1〜9,999,999円の数字）</span>':'選んだ '+n+' 点'):'再出品する商品を選んでください';
@@ -820,7 +822,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function yhRender(){
     var a=yhVisible(), all=yhList(), w=YITEMS.filter(function(x){return x.st===2;}).length, L=$('yhList'), byId={}, ho={sel:YSEL,render:yhRender};
     hideBox('yh',YITEMS.filter(function(x){return x.st===0;}),ho);
-    $('yhHead').innerHTML=(YAT?'ヤフオクで落札者なしで終わった物：'+all.length+'点（'+rkTime(YAT)+' に調べました）':'まだ調べていません。「一覧を新しくする」を押すと、Mac が調べます')+(w?'<span class="s2">再出品待ち：'+w+'点</span>':'')+(YLOWN?'<span class="s2">1円スタートなど '+YLOWN+'点は、ここには出していません（ヤフオクの画面から自分で出品）</span>':'');
+    $('yhHead').innerHTML=(YAT?'ヤフオクで落札者なしで終わった物：'+all.length+'点（'+rkTime(YAT)+' に調べました）':'まだ調べていません。「一覧を新しくする」を押すと、Mac が調べます')+(w?'<span class="s2">再出品待ち：'+w+'点</span>':'')+(YLIVE!=null?'<span class="s2">今 ヤフオクに出品中：'+YLIVE+'点（上限'+YLIM+'点・あと'+yhRoom()+'点まで出せます）</span>':'')+(YLOWN?'<span class="s2">1円スタートなど '+YLOWN+'点は、ここには出していません（ヤフオクの画面から自分で出品）</span>':'');
     if(!a.length){ L.innerHTML=YAT?'<div class="empty">'+(all.length?'当てはまる物はありません。':'再出品できる物はありません。')+'</div>':''; L.hidden=!YAT; yhSummary(); return; }
     L.hidden=false;
     a.forEach(function(x){ byId[x.id]=x; });
@@ -841,7 +843,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var m=$('yhMore'); if(m) m.onclick=function(){ yhShown+=30; yhRender(); };
     yhSummary();
   }
-  function yhLoad(){ return api('GET',null,'?yitems=1').then(function(j){ YITEMS=(j.items||[]).filter(function(x){return !(x.mode==='auction'&&(x.start||0)<YLOW);}); YLOWN=(j.low||0)+((j.items||[]).length-YITEMS.length); YAT=j.at||null; setHide('yh',j.hide); yhRender(); },function(e){ $('yhList').hidden=false; $('yhList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
+  function yhLoad(){ return api('GET',null,'?yitems=1').then(function(j){ YITEMS=(j.items||[]).filter(function(x){return !(x.mode==='auction'&&(x.start||0)<YLOW);}); YLOWN=(j.low||0)+((j.items||[]).length-YITEMS.length); YAT=j.at||null; YLIVE=(typeof j.live==='number')?j.live:null; YLIM=j.limit||100; setHide('yh',j.hide); yhRender(); },function(e){ $('yhList').hidden=false; $('yhList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('yhQ').oninput=function(){ yhQs=$('yhQ').value||''; yhShown=30; $('yhQmsg').textContent=''; yhRender(); };
   bulkBar({k:'yh',ns:[5,10,20,30],max:YMAX,sel:YSEL,vis:yhVisible,pk:yhPicked,min:function(x){return x.mode==='auction'?YLOW:1;},base:yhPrev,setP:function(x,v,f){ YP[x.id]=v; if(x.mode==='auction'){ if(x.buy>0) YB[x.id]=String(f(x.buy)); else delete YB[x.id]; } },resetP:function(x){ delete YP[x.id]; delete YB[x.id]; },np:function(){return yhPicked().length;},grow:function(i){ if(i>=yhShown) yhShown=Math.ceil((i+1)/30)*30; },render:function(){ yhRender(); }});
   $('yhYmd').onchange=function(){ yhDays=$('yhYmd').selectedIndex+1; };

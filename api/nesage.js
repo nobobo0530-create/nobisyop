@@ -13,6 +13,7 @@ const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値�
 const YITEMS_ROW = 'nesageYItems'; // Mac が読んだ、ヤフオクで落札者なしで終わった物の一覧（再出品の候補）
 const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
+const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
 const PUSH_ROW = 'nesagePush'; // スマホの通知の宛先（ホーム画面の値下げ予約アプリが登録する）。送るのは Mac（nesage_queue.py finish）
 const KEEP = 40;       // 残す予約の数
@@ -88,7 +89,7 @@ export default async function handler(req, res) {
         });
         const live = (it.items || []).filter(x => !doneIds.has(x.id));
         const items = live.filter(x => !yLow(x)).map(x => ({ ...x, st: waitIds.has(x.id) ? 2 : 0 }));
-        return res.status(200).json({ ok: true, items, low: live.length - items.length, at: it.at || null, hide: (await loadHide()).yh });
+        return res.status(200).json({ live: (typeof it.live === 'number' ? it.live : null), liveAt: it.liveAt || null, limit: YLIMIT, ok: true, items, low: live.length - items.length, at: it.at || null, hide: (await loadHide()).yh });
       }
       if (req.query && req.query.items) {
         const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
@@ -183,8 +184,18 @@ export default async function handler(req, res) {
       const r0 = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
       const it0 = (Array.isArray(r0) && r0[0] && r0[0].data) || {};
       const keep = (it0.items || []).filter(x => !ids.has(x.id));
-      if (keep.length !== (it0.items || []).length) await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { ...it0, items: keep } }]) });
-      return res.status(200).json({ ok: true, count: keep.length });
+      const live1 = (b.listed && typeof it0.live === 'number') ? it0.live + ids.size : it0.live;
+      if (keep.length !== (it0.items || []).length || live1 !== it0.live) await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { ...it0, items: keep, ...(typeof live1 === 'number' ? { live: live1 } : {}) } }]) });
+      return res.status(200).json({ ok: true, count: keep.length, live: typeof live1 === 'number' ? live1 : null });
+    }
+    // Mac がヤフオクの「出品中」の画面で数えた、今の出品数
+    if (b.action === 'ylive') {
+      const n = Number(b.n);
+      if (!(Number.isInteger(n) && n >= 0 && n <= 5000)) return res.status(400).json({ ok: false, error: '点数が読めません' });
+      const r0 = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
+      const it0 = (Array.isArray(r0) && r0[0] && r0[0].data) || {};
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { ...it0, live: n, liveAt: nowIso() } }]) });
+      return res.status(200).json({ ok: true, live: n, room: Math.max(0, YLIMIT - n) });
     }
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);
@@ -225,6 +236,14 @@ export default async function handler(req, res) {
         const booked = new Set();
         d.reservations.forEach(r => { if (r.kind === 'yahoo' && (r.status === 'waiting' || r.status === 'running')) (r.items || []).forEach(x => booked.add(x.id)); });
         if (items.some(x => booked.has(x.id))) return res.status(409).json({ ok: false, error: 'もう再出品待ちに入っています' });
+        try {
+          const rL = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
+          const lv = ((Array.isArray(rL) && rL[0] && rL[0].data) || {}).live;
+          if (typeof lv === 'number' && lv + booked.size + items.length > YLIMIT) {
+            const room = Math.max(0, YLIMIT - lv - booked.size);
+            return res.status(400).json({ ok: false, error: `ヤフオクに出せるのは、あと${room}点までです（今 出品中 ${lv}点${booked.size ? '・再出品待ち ' + booked.size + '点' : ''}・上限${YLIMIT}点）` });
+          }
+        } catch (e) { /* 点数が読めない時は、Mac 側の確かめに任せる */ }
       }
       const count = items ? items.length : Math.round(Number(b.count));
       const at = ((isRk || isYh || isMr) && !b.at) ? new Date() : new Date(b.at);
@@ -318,7 +337,9 @@ export default async function handler(req, res) {
         end: String(x.end || '').slice(0, 20),
         thumb: (typeof x.thumb === 'string' && x.thumb.startsWith('https://')) ? x.thumb.slice(0, 400) : '',
       })).filter(x => Number.isInteger(x.price) && x.price >= 0);
-      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { items, at: nowIso() } }]) });
+      const rL = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
+      const itL = (Array.isArray(rL) && rL[0] && rL[0].data) || {};
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { items, at: nowIso(), ...(typeof itL.live === 'number' ? { live: itL.live, liveAt: itL.liveAt || null } : {}) } }]) });
       d.yrefreshWanted = null;
       await save(d);
       return res.status(200).json({ ok: true, count: items.length });

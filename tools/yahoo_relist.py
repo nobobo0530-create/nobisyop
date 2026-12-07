@@ -12,6 +12,7 @@
   python3 yahoo_relist.py list                 受け取った分をまとめ、予約アプリへ送る（再出品済みの物は除く）
   python3 yahoo_relist.py fill <id> <値段> <終了日 YYYY-MM-DD> <終了の時 0-23> <即決価格。なしは 0>
                                                再出品の画面（/sell/jp/show/resubmit?aID=<id>）で動かす JavaScript を出す（入れるだけ。押さない）
+  python3 yahoo_relist.py live <点数>   ヤフオクの「出品中」の画面で数えた今の出品数を控える（上限100点。3時間より古いと check が止まる）
   python3 yahoo_relist.py check <id> <管理番号>  売れていない物かを見る（OK / STOP。LOOK の行が出たら、その出品ページも見る）。管理番号が無い時は「-」
                                                値段：オークションは <値段>＝現在価格・<即決価格>＝即決（0 でなし）。定額は <値段> だけ使う
   python3 yahoo_relist.py done <id> <新しいid>   再出品できた物を控える（次の一覧から外す）
@@ -231,6 +232,7 @@ def _load_guard():
     _ACT = [x for x in mer + rak if x.get('mgmt')]
 
 
+YLIMIT = 100  # ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 PHOTO_SAME = 10  # 写真の差がこれより小さければ同じ出品写真（同じ物は 0.2〜3.1、別の物は 28 以上だった。2026-12-07 の34点）
 
 
@@ -443,10 +445,25 @@ def cmd_fill(aid, price, ymd, hour, nbuy='0'):
     print(js)
 
 
+def cmd_live(n):
+    """ヤフオクの「出品中」の画面で数えた今の出品数を控え、予約アプリにも送る"""
+    n = int(n)
+    assert 0 <= n <= 5000
+    os.makedirs(D, exist_ok=True)
+    json.dump({'n': n, 'at': time.time()}, open(D + 'live.json', 'w'))
+    api('POST', {'action': 'ylive', 'n': n})
+    print('出品中 %d点（上限 %d点）。あと %d点まで出せます' % (n, YLIMIT, max(0, YLIMIT - n)))
+
+
 def cmd_check(aid, mgmt):
     """出す直前の確かめ。題名は一覧の控えから取る。管理番号は、再出品の画面から読んだ物（無ければ控え）"""
     if aid in load(D + 'relisted.json', {}):
         print('STOP もう再出品した物です'); return
+    lv = load(D + 'live.json', {})
+    if not lv or time.time() - (lv.get('at') or 0) > 3 * 3600:
+        print('STOP 出品中の点数を先に数えてください（ヤフオクの「出品中」の画面の「○件」を読み、YR live <点数>）'); return
+    if lv['n'] >= YLIMIT:
+        print('STOP ヤフオクの出品が上限の%d点です（今 %d点）。これ以上は出せません' % (YLIMIT, lv['n'])); return
     info = (load(D + 'items.json', {}).get('all') or {}).get(aid)
     if not info:
         print('STOP 一覧の控えに無い物です（一覧を新しくしてから）'); return
@@ -470,11 +487,16 @@ def cmd_done(aid, newid):
     os.makedirs(D, exist_ok=True)
     json.dump(done, open(D + 'relisted.json', 'w'), ensure_ascii=False, indent=1)
     print('控えました（再出品済み %d点）' % len(done))
+    lv = load(D + 'live.json', {})
+    if lv:
+        lv['n'] = int(lv.get('n') or 0) + 1
+        json.dump(lv, open(D + 'live.json', 'w'))
+        print('ヤフオクの出品中 %d点（あと %d点）' % (lv['n'], max(0, YLIMIT - lv['n'])))
     # 予約アプリの一覧からも、その場で外す（2026-12-07：途中で止まって結果が届かず、出し終えた10点が一覧に残った）
     try:
         key = open(B + 'nesage/key.txt').read().strip()
         req = urllib.request.Request(API, method='POST', headers={'Content-Type': 'application/json', 'x-nesage-key': key},
-                                     data=json.dumps({'action': 'ydone', 'ids': [aid]}).encode())
+                                     data=json.dumps({'action': 'ydone', 'ids': [aid], 'listed': 1}).encode())
         n = json.loads(urllib.request.urlopen(req, timeout=30).read()).get('count')
         print('予約アプリの一覧からも外しました（残り %s点）' % n)
     except Exception as e:  # noqa: BLE001  出品は済んでいるので、ここで止めない（次の一覧の更新で外れる）
@@ -496,6 +518,8 @@ if __name__ == '__main__':
         cmd_fill(*sys.argv[2:7])
     elif cmd == 'check':
         cmd_check(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else '-')
+    elif cmd == 'live':
+        cmd_live(sys.argv[2])
     elif cmd == 'done':
         cmd_done(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else '-')
     else:
