@@ -38,7 +38,7 @@ def call(method, body=None, qs=''):
 
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 if cmd == 'claim':
-    # 予約してすぐ始められるように、予約が無い時は最大 WAIT 秒、15秒おきに「読むだけ」で見張る（書き込みは最初と、見つけた時だけ）。
+    # 予約してすぐ始められるように、予約が無い時は最大 WAIT 秒、15秒おきに「読むだけ」で見張る（書き込みは最初と、見つけた時だけ。Vercel の無料枠を超えないよう、これより短くしない）。
     # 見回りは10分おきに動くので、どの時間に予約しても、たいてい20秒以内に始まる。
     import time
     WAIT = int(os.environ.get('NESAGE_WAIT', '540'))
@@ -61,9 +61,15 @@ if cmd == 'claim':
 
     def draft_waiting():
         # メルカリ下書きアプリ（/shitagaki/）の「待ち」も同じ見回りで見る（2026-12-06）。値下げの予約が先
+        # 写真の白抜きの依頼（2026-12-07）は、Claude を通さずにここでそのまま片づけて、待ち受けを続ける
         try:
             q = urllib.request.Request('https://nobisyop.vercel.app/api/shitagaki', headers={'x-nesage-key': KEY})
-            return any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in json.loads(urllib.request.urlopen(q, timeout=30).read()).get('jobs', []))
+            g = json.loads(urllib.request.urlopen(q, timeout=30).read())
+            for _ in range(min(5, int(g.get('wbWaiting') or 0))):
+                import subprocess
+                subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'whitebg', 'wb_job.py')], timeout=300,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in g.get('jobs', []))
         except Exception:
             return False
     while not r.get('reservation') and not r.get('running') and not r.get('refresh') and not r.get('yrefresh') and time.time() < end:
