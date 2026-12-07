@@ -34,6 +34,104 @@ def api(method, body=None, qs=''):
         sys.exit('ERROR %s' % e)
 
 
+def mg_tokens(t):
+    """管理番号の文字から番号を拾う（「260918 261029」のように2つ並ぶ物もある）"""
+    return set(re.findall(r'\d{5,6}[a-z]?(?:-[0-9a-z]+)*', unicodedata.normalize('NFKC', str(t or '')).lower()))
+
+
+def r_tokens(v):
+    d = unicodedata.normalize('NFKC', v.get('description') or '')
+    out = set()
+    for line in re.findall(r'管理番号[::]?\s*([^\n]+)', d):
+        out |= mg_tokens(line)
+    return out or mg_tokens(v.get('mgmtNo'))
+
+
+ATTR = [r'総丈\s*(\d{2,3})', r'着丈\s*(\d{2,3})', r'(\d{1,2})号']
+
+
+def conflict(t1, t2):
+    """題名の 総丈・着丈・号数 が両方にあって違う＝別の物"""
+    a, b = unicodedata.normalize('NFKC', t1 or ''), unicodedata.normalize('NFKC', t2 or '')
+    for rx in ATTR:
+        x, y = set(re.findall(rx, a)), set(re.findall(rx, b))
+        if x and y and not (x & y):
+            return True
+    return False
+
+
+class Matcher:
+    """メルカリの1点が、もうラクマに出ているかを見る。
+    2026-12-07：題名と1枚目の写真だけで見ていて、題名を変え写真も撮り直した物（バーバリーのワンショルダー、ブルーフォックスのブルゾン）を
+    「ラクマに無い」と出してしまい、二重に出品した。管理番号も見るようにし、迷う物は「出ている」側に倒す（出さない方が安全）。"""
+
+    def __init__(self, R):
+        from PIL import Image
+        self.R = R
+        self.nt = {h: norm(v['title']) for h, v in R.items()}
+        self.tk = {h: r_tokens(v) for h, v in R.items()}
+        self.rv = {}
+        for h in R:
+            try:
+                self.rv[h] = Image.open(B + 'rakuma_snap/img/' + h + '.jpg').convert('RGB').resize((24, 24))
+            except Exception:
+                pass
+
+    def find(self, title, mgmt, mv):
+        """(理由, ラクマの出品, 新しい決まりで見つけたか) を返す。出ていなければ ('', None, False)"""
+        from PIL import ImageChops, ImageStat
+        nt = norm(title)
+        for h, k in self.nt.items():
+            if k == nt:
+                return '同じ題名', h, False
+        ratio = {h: difflib.SequenceMatcher(None, nt, k).ratio() for h, k in self.nt.items()}
+        dist = {h: sum(ImageStat.Stat(ImageChops.difference(mv, v)).mean) / 3 for h, v in self.rv.items()} if mv is not None else {}
+        bh = max(ratio, key=ratio.get, default=None)
+        if bh and ratio[bh] >= 0.85:
+            return '題名がほぼ同じ', bh, False
+        dh = min(dist, key=dist.get, default=None)
+        if dh and dist[dh] < 10:
+            return '写真が同じ', dh, False
+        mt = mg_tokens(mgmt)
+        best = None
+        for h in self.R:
+            if conflict(title, self.R[h]['title']):
+                continue
+            r, d = ratio[h], dist.get(h, 999)
+            if mt and (mt & self.tk[h]) and (r >= 0.6 or d < 25):
+                sc = (2, r)
+            elif r >= 0.7 and d < 25:
+                sc = (1, r)
+            else:
+                continue
+            if best is None or sc > best[0]:
+                best = (sc, h)
+        if best:
+            return ('管理番号が同じで、題名か写真が近い' if best[0][0] == 2 else '題名と写真が近い'), best[1], True
+        return '', None, False
+
+
+def thumb_vec(mid):
+    from PIL import Image
+    p = D + 'thumbs/' + mid + '.jpg'
+    try:
+        os.makedirs(D + 'thumbs', exist_ok=True)
+        if not os.path.exists(p):
+            b = urllib.request.urlopen(urllib.request.Request('https://static.mercdn.net/thumb/item/webp/%s_1.jpg' % mid, headers=UA), timeout=20).read()
+            Image.open(io.BytesIO(b)).convert('RGB').save(p)
+        return Image.open(p).convert('RGB').resize((24, 24))
+    except Exception:
+        return None
+
+
+def mercari_mgmt():
+    """メルカリの出品一覧の控えにある管理番号（id → 番号）。新しい出品は入っていないことがある"""
+    try:
+        return {k: v.get('mgmt') or '' for k, v in json.load(open(B + 'listings/mercari_items.json'))['items'].items()}
+    except Exception:
+        return {}
+
+
 def rakuma_now(refresh=True):
     """ラクマの出品（いま一覧に出ている物。売り切れ表示も含む）"""
     if refresh:
@@ -44,47 +142,27 @@ def rakuma_now(refresh=True):
 
 
 def cmd_flags():
-    from PIL import Image, ImageChops, ImageStat
     items = api('GET', None, '?items=1').get('items') or []
     if not items:
         sys.exit('ERROR メルカリの出品一覧が空です（先に一覧を新しくする）')
     R, last = rakuma_now()
-    rn = {norm(v['title']): h for h, v in R.items()}
-    flags, rest = {}, []
+    M = Matcher(R)
+    MG = mercari_mgmt()
+    flags, held = {}, []
     for x in items:
-        if norm(x['title']) in rn:
-            flags[x['id']] = 1
-        else:
-            rest.append(x)
-    os.makedirs(D + 'thumbs', exist_ok=True)
-    vec = lambda p: Image.open(p).convert('RGB').resize((24, 24))
-    rv = {}
-    for h in R:
-        try:
-            rv[h] = vec(B + 'rakuma_snap/img/' + h + '.jpg')
-        except Exception:
-            pass
-    for x in rest:
-        p = D + 'thumbs/' + x['id'] + '.jpg'
-        mv = None
-        try:
-            if not os.path.exists(p):
-                b = urllib.request.urlopen(urllib.request.Request('https://static.mercdn.net/thumb/item/webp/%s_1.jpg' % x['id'], headers=UA), timeout=20).read()
-                Image.open(io.BytesIO(b)).convert('RGB').save(p)
-            mv = vec(p)
-        except Exception:
-            pass
-        dist = min((sum(ImageStat.Stat(ImageChops.difference(mv, v)).mean) / 3 for v in rv.values()), default=999) if mv is not None else 999
-        ratio = max((difflib.SequenceMatcher(None, norm(x['title']), k).ratio() for k in rn), default=0)
-        flags[x['id']] = 1 if (dist < 10 or ratio >= 0.85) else 0
+        why, h, new = M.find(x['title'], MG.get(x['id'], ''), thumb_vec(x['id']))
+        flags[x['id']] = 1 if why else 0
+        if new:
+            held.append('%s\n   メルカリ ¥%s %s\n   ラクマ   ¥%s %s\n' % (why, x['price'], x['title'], R[h].get('price'), R[h]['title']))
     r = api('POST', {'action': 'rk', 'flags': flags})
+    open(D + 'held.txt', 'w').write('ラクマに似た出品があるので、「ラクマに無い物」から外した物（%s に調べた）\n\n' % last + '\n'.join(held))
     no = [x for x in items if flags.get(x['id']) == 0]
-    print('OK' if r.get('ok') else r, 'メルカリ', len(items), '点 / ラクマに無い', len(no), '点 / ラクマの読み直し', last)
+    print('OK' if r.get('ok') else r, 'メルカリ', len(items), '点 / ラクマに無い', len(no), '点 / 似た出品があるので外した', len(held), '点 / ラクマの読み直し', last)
     for x in sorted(no, key=lambda x: -(x.get('created') or 0))[:10]:
         print('  ', x['price'], x['title'][:40])
 
 
-READJS = r"""(()=>{const q=s=>document.querySelector(s);const tx=s=>((q(s)||{}).innerText||'').trim();const id=location.pathname.split('/item/')[1];const n=new Set([...document.querySelectorAll('img')].map(i=>i.src.split('?')[0]).filter(s=>s.indexOf('/item/detail/orig/photos/'+id+'_')>0)).size;const m={id,title:((q('h1')||{}).innerText||'').trim(),price:Number(tx('[data-testid="price"]').replace(/[^0-9]/g,'')),desc:tx('[data-testid="description"]').replace(/\r\n/g,'\n').replace(/\r/g,'\n'),photos:n,cat:[...document.querySelectorAll('[data-testid="item-detail-category"] a')].map(a=>a.innerText.trim()),cond:tx('[data-testid="商品の状態"]').split('\n')[0],brand:tx('[data-testid="ブランド"]'),size:tx('[data-testid="商品のサイズ"]'),sold:/売り切れ/.test(tx('[data-testid="checkout-button-container"]'))};const ok=!!(m.title&&m.desc&&n&&!m.sold);if(ok)setTimeout(()=>{location.href='https://fril.jp/item/new#nb='+encodeURIComponent(JSON.stringify({id:m.id,t:m.title,d:m.desc}))},1200);return JSON.stringify({id:m.id,title:m.title,price:m.price,descLen:m.desc.length,photos:n,cat:m.cat,cond:m.cond,brand:m.brand,size:m.size,sold:m.sold,next:ok?'ラクマの出品画面へ移ります':'移りません'})})()"""
+READJS = r"""(()=>{const q=s=>document.querySelector(s);const tx=s=>((q(s)||{}).innerText||'').trim();const id=location.pathname.split('/item/')[1];const n=new Set([...document.querySelectorAll('img')].map(i=>i.src.split('?')[0]).filter(s=>s.indexOf('/item/detail/orig/photos/'+id+'_')>0)).size;const m={id,title:((q('h1')||{}).innerText||'').trim(),price:Number(tx('[data-testid="price"]').replace(/[^0-9]/g,'')),desc:tx('[data-testid="description"]').replace(/\r\n/g,'\n').replace(/\r/g,'\n'),photos:n,cat:[...document.querySelectorAll('[data-testid="item-detail-category"] a')].map(a=>a.innerText.trim()),cond:tx('[data-testid="商品の状態"]').split('\n')[0],brand:tx('[data-testid="ブランド"]'),size:tx('[data-testid="商品のサイズ"]'),sold:/売り切れ/.test(tx('[data-testid="checkout-button-container"]'))};const ok=!!(m.title&&m.desc&&n&&!m.sold);if(ok)setTimeout(()=>{location.href='https://fril.jp/item/new#nb='+encodeURIComponent(JSON.stringify({id:m.id,t:m.title,d:m.desc}))},1200);return JSON.stringify({id:m.id,title:m.title,price:m.price,descLen:m.desc.length,photos:n,cat:m.cat,cond:m.cond,brand:m.brand,size:m.size,sold:m.sold,mgmt:((m.desc.match(/管理番号[：:\s]*([0-9A-Za-z\- 　]+)/)||[])[1]||'').trim(),next:ok?'ラクマの出品画面へ移ります':'移りません'})})()"""
 
 STATUS = {'新品、未使用': '5', '未使用に近い': '4', '目立った傷や汚れなし': '6', 'やや傷や汚れあり': '3', '傷や汚れあり': '2', '全体的に状態が悪い': '1'}
 # メルカリのカテゴリ名 → ラクマのカテゴリ名（違う物だけ。あとは「・」を「/」に替えて同じ名前を探す）
@@ -117,8 +195,9 @@ def cmd_prep(mid, rprice):
     if m.get('sold'):
         print('SOLD メルカリでもう売れています'); return
     R, last = rakuma_now(refresh=False)
-    if norm(m['title']) in {norm(v['title']) for v in R.values()}:
-        print('DUP もうラクマに同じ題名の出品があります'); return
+    why, h, _ = Matcher(R).find(m['title'], m.get('mgmt') or mercari_mgmt().get(mid, ''), thumb_vec(mid))
+    if why:
+        print('DUP もうラクマに出ている物のようです（%s）：¥%s %s' % (why, R[h].get('price'), R[h]['title'][:40])); return
     rprice = int(rprice)
     assert 300 <= rprice <= 9999999
     if m.get('price') and rprice * 2 < int(m['price']):
