@@ -14,8 +14,11 @@
       売上管理アプリと同じ決まりで出品文と管理番号を作り、<依頼id>/text.txt に保存（読むだけ）。値段の目安も出す。
   python3 shitagaki_queue.py link <依頼id> <在庫id>
       text で作った出品日（今日）と管理番号を在庫に書き込み、出品中にする（売れた物には書かない。前の管理番号は mgmtNoPrev に残す）。
+  python3 shitagaki_queue.py unlink <依頼id>
+      前に link で結びつけた在庫を元に戻す（出品日・管理番号・状態・前の管理番号だけ。<依頼id>/backup_inv.json の値に。
+      今の管理番号が link で書いた物のままの時だけ。違う時は警告だけ出して書かない）。スマホで選び直された時、新しく結びつける前にやる。
   python3 shitagaki_queue.py picks
-      スマホで「どの仕入れか」を選んだ依頼を出す（{"id","itemId"}。itemId が none なら結びつけない）。
+      スマホで「どの仕入れか」を選んだ依頼を出す（{"id","itemId","prevItemId"}。itemId が none なら結びつけない。prevItemId があれば先に unlink）。
   python3 shitagaki_queue.py picked <依頼id> <結果のJSONファイル>
       選ばれた仕入れに結びつけ終わったことを返す（{"status":"done"|"failed","note","result":{"item","mgmtNo","purchasePrice","sure":true,"linked":true}}）。
   python3 shitagaki_queue.py finish <依頼id> <結果のJSONファイル>
@@ -95,7 +98,9 @@ def attach_inv(rid, res):
     if res.get('linked') and not res.get('inv'):
         lp = os.path.join(BASE, rid, 'link.json')
         if os.path.exists(lp):
-            c = inv_card(json.load(open(lp))['itemId'])
+            lk = json.load(open(lp))
+            res['itemId'] = lk['itemId']
+            c = inv_card(lk['itemId'])
             if c:
                 res['inv'] = c
     return res
@@ -267,13 +272,58 @@ elif cmd == 'link':
     cloud_get.invalidate()
     print('書き込みました' if not r.get('error') else r, '（控え %s）' % bk, '出品日', lk['listDate'], '管理番号', lk['mgmtNo'], '出品中にしました', '（前の番号 %s）' % it.get('mgmtNo') if it.get('mgmtNo') and it.get('mgmtNo') != lk['mgmtNo'] else '')
 
+elif cmd == 'unlink':
+    # 選び直された時、前に結びつけた在庫を元に戻す（2026-12-07）。書くのは 出品日・管理番号・状態・前の管理番号 の4つだけ
+    rid = args[0]; d = jdir(rid)
+    lp, bk = os.path.join(d, 'link.json'), os.path.join(d, 'backup_inv.json')
+    if not os.path.exists(lp) or not os.path.exists(bk):
+        print('外す物はありません（結びつけの記録が無い）')
+        sys.exit(0)
+    lk = json.load(open(lp)); old = json.load(open(bk))
+    iid = lk['itemId']
+    if old.get('id') != iid:
+        sys.exit('控えと結びつけの記録の在庫が違います。何も書いていません')
+    import cloud_get
+    cloud_get.invalidate()
+    data = cloud_get.get_cloud()
+    it = next((x for x in data['inventory'] if x['id'] == iid), None)
+    if not it:
+        sys.exit('在庫が見つかりません。何も書いていません')
+    if it.get('status') == 'sold':
+        print('警告：もう売れた在庫なので戻しません（%s）' % (it.get('productName') or ''))
+        sys.exit(0)
+    if (it.get('mgmtNo') or '') != lk['mgmtNo']:
+        print('警告：今の管理番号 %s は、結びつけで書いた %s と違います（アプリで直された可能性）。戻さず、何も書いていません' % (it.get('mgmtNo'), lk['mgmtNo']))
+        sys.exit(0)
+    keys = ('listDate', 'mgmtNo', 'status', 'mgmtNoPrev')
+    rec = dict(it)
+    for k in keys:
+        if k in old:
+            rec[k] = old[k]
+        else:
+            rec.pop(k, None)
+    rec['updatedAt'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    cp = os.path.join(d, 'backup_before_unlink.json')   # 戻す前の在庫の控え
+    json.dump(it, open(cp, 'w'), ensure_ascii=False)
+    req = urllib.request.Request(DATA_API, method='POST', data=json.dumps({'invUpsert': [{'id': iid, 'data': rec}]}).encode(), headers={'Content-Type': 'application/json'})
+    r = json.loads(urllib.request.urlopen(req, timeout=60).read())
+    cloud_get.invalidate()
+    if r.get('error'):
+        print(r)
+        sys.exit(1)
+    # 2回外さないよう、使い終わった控えは名前を変える
+    os.rename(bk, os.path.join(d, 'backup_inv_undone_%s.json' % int(time.time())))
+    print('戻しました：%s（控え %s）' % (it.get('productName') or '', cp))
+    for k in keys:
+        print('  %s: %s → %s' % (k, it.get(k) or '-', rec.get(k) or '-'))
+
 elif cmd == 'picks':
     r = call('GET')
     n = 0
     for x in r.get('jobs', []):
         if x.get('pickState') == 'waiting' and x.get('pick'):
             n += 1
-            print(json.dumps({'id': x['id'], 'itemId': x['pick'].get('itemId'), 'title': (x.get('result') or {}).get('title')}, ensure_ascii=False))
+            print(json.dumps({'id': x['id'], 'itemId': x['pick'].get('itemId'), 'prevItemId': x['pick'].get('prevItemId') or '', 'title': (x.get('result') or {}).get('title')}, ensure_ascii=False))
     if not n:
         print('NONE')
 

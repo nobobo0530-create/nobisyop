@@ -8,7 +8,8 @@
 //   GET ?photo=1&rid=&n=                 … 写真1枚（Mac が取りに来る）
 //   GET ?push=1                          … 通知の宛先（Mac が送る）
 //   POST claim / finish / purge / cancel / pushSub / pushDel
-//   POST {action:'pick', id, itemId}      … 在庫を決めきれなかった時、スマホで選んだ仕入れ（'none' = どれでもない）
+//   POST {action:'pick', id, itemId}      … スマホで選んだ仕入れ（'none' = どれでもない）。決めきれなかった時の候補でも、検索で選んだ在庫でも、結びつけ済みの選び直しでもよい（2026-12-07）
+//   GET ?invq=<言葉>                      … 在庫の検索（売れていない物だけ・最大20件・新しい仕入れ順。写真は小さい1枚）
 //   POST {action:'picked', id, result, note} … Mac が選ばれた仕入れに結びつけ終わった
 // 背景の白抜き（2026-12-07 ユーザー「写真を選んだ後、白抜きする写真も選んでから、白抜きした画像を見れるように」）
 //   スマホ：POST wbphoto {wid,n,data} → POST wbsubmit {wid,count} → GET ?wb=<wid>（進み具合）→ GET ?wbres=1&wid=&n= → POST wbpurge {wid}
@@ -82,6 +83,49 @@ const cleanInv = (v) => {
     url: /^https:\/\//.test(String(v.url || '')) ? t(v.url, 200) : '', thumb: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb) ? thumb : '' };
 };
 
+// 在庫の検索（2026-12-07 ユーザー「違ってた場合に、他の仕入れの選択もできて」）。light 列（写真なしの小さい控え）だけを引く。
+// 写真は結果の最大20件の先頭1枚（約30KB）だけ別に引く。売れた在庫（状態が売却済み・または売上に紐付いている）は出さない
+const inList = (a) => a.map(id => `"${String(id).replace(/"/g, '')}"`).join(',');
+const soldIdsOf = async (ids) => {
+  if (!ids.length) return new Set();
+  const ls = await sb(`sales?select=iid:data->>inventoryId&data->>inventoryId=in.(${inList(ids)})`);
+  return new Set((Array.isArray(ls) ? ls : []).map(r => r.iid).filter(Boolean));
+};
+const invRow = (r, sold) => {
+  const l = r.light || {};
+  const t = (x, n) => String(x == null ? '' : x).slice(0, n);
+  return { id: r.id, name: t(l.productName, 120), date: t(l.purchaseDate, 10), cost: Number(l.purchasePrice) || 0, status: sold ? '売却済み' : (l.status === 'listed' ? '出品中' : '未出品'),
+    mgmtNo: t(l.mgmtNo, 40), brand: t(l.brand, 40) };
+};
+async function searchInv(raw) {
+  const words = String(raw || '').replace(/[,()*\\"%:]/g, ' ').split(/[\s　]+/).filter(Boolean).slice(0, 5).map(w => w.slice(0, 30));
+  if (!words.length) return [];
+  const fields = ['productName', 'brand', 'mgmtNo', 'mgmtNoPrev'];
+  const conds = words.map(w => { const e = encodeURIComponent(w); return `or(${fields.map(f => `light->>${f}.ilike.*${e}*`).join(',')})`; });
+  conds.push('or(light->>status.is.null,light->>status.neq.sold)');
+  const rows = await sb(`inventory?select=id,light&and=(${conds.join(',')})&order=light->>purchaseDate.desc.nullslast&limit=30`);
+  const list = (Array.isArray(rows) ? rows : []);
+  const sold = await soldIdsOf(list.map(r => r.id));
+  const out = list.filter(r => !sold.has(r.id)).slice(0, 20);
+  const res = out.map(r => invRow(r, false));
+  if (res.length) {
+    try {
+      const ph = await sb(`inventory?select=id,th:data->photos->0->>thumbDataUrl&id=in.(${inList(res.map(r => r.id))})`);
+      const m = new Map((Array.isArray(ph) ? ph : []).map(r => [r.id, r.th]));
+      for (const r of res) { const th = String(m.get(r.id) || ''); r.thumb = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(th) && th.length < 80000 ? th : ''; }
+    } catch (e) { /* 写真が引けなくても検索結果は返す */ }
+  }
+  return res;
+}
+// この在庫に結びつけてよいか（あって、売れていない）。よければ行を返す
+async function pickableInv(id) {
+  const rows = await sb(`inventory?select=id,light&id=eq.${encodeURIComponent(id)}`);
+  const r = Array.isArray(rows) && rows[0];
+  if (!r) return { ok: false, error: 'その仕入れが見つかりません' };
+  if ((r.light || {}).status === 'sold' || (await soldIdsOf([id])).size) return { ok: false, error: 'その仕入れはもう売れています' };
+  return { ok: true, row: r };
+}
+
 export const config = { api: { bodyParser: { sizeLimit: '4mb' } } };
 
 export default async function handler(req, res) {
@@ -94,6 +138,7 @@ export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       const q = req.query || {};
+      if (q.invq !== undefined) return res.status(200).json({ ok: true, items: await searchInv(q.invq) });
       if (q.push) return res.status(200).json({ ok: true, subs: (await getRow(PUSH_ROW)).subs || [] });
       if (q.wb) {
         if (!okWid(q.wb)) return res.status(400).json({ ok: false, error: '指定が違います' });
@@ -256,9 +301,10 @@ export default async function handler(req, res) {
       j.result = {
         title: String(r.title || '').slice(0, 80), item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40),
         price: Number(r.price) || 0, purchasePrice: Number(r.purchasePrice) || 0, sure: !!r.sure, others: String(r.others || '').slice(0, 300),
-        linked: !!r.linked, inv: cleanInv(r.inv),
+        linked: !!r.linked, itemId: String(r.itemId || '').slice(0, 80), inv: cleanInv(r.inv),
         cands: (Array.isArray(r.cands) ? r.cands : []).slice(0, 5).map(c => ({ id: String(c.id || '').slice(0, 80), name: String(c.name || '').slice(0, 80), cost: Number(c.cost) || 0, date: String(c.date || '').slice(0, 10) })).filter(c => c.id),
       };
+      j.linkedId = r.linked ? String(r.itemId || '').slice(0, 80) : '';
       j.note = String(b.note || '').slice(0, 400);
       await save(d);
       if (b.purge !== false) await purgePhotos(j.id, j.count);
@@ -269,8 +315,15 @@ export default async function handler(req, res) {
       if (!j || j.status !== 'done') return res.status(404).json({ ok: false, error: '見つかりません' });
       const itemId = String(b.itemId || '').slice(0, 80);
       if (!itemId) return res.status(400).json({ ok: false, error: '選んだ仕入れが読めません' });
-      if (itemId !== 'none' && !((j.result && j.result.cands) || []).some(c => c.id === itemId)) return res.status(400).json({ ok: false, error: '候補にない仕入れです' });
-      j.pick = { itemId, at: nowIso() }; j.pickState = 'waiting'; j.pickNote = '';
+      if (j.pickState === 'waiting') return res.status(409).json({ ok: false, error: 'いま結びつけ中です。終わってからやり直してください' });
+      // 今結びついている在庫（Mac が外せるように控える）。まだ決まっていない依頼や、どれでもない を選んだ後は無し
+      const prev = j.linkedId || ((j.result && j.result.linked) ? 'unknown' : '');   // 'unknown' = 古い依頼で在庫のidを控えていない（Mac は link.json で外す）
+      if (itemId === prev) return res.status(400).json({ ok: false, error: 'もうその仕入れに結びついています' });
+      if (itemId !== 'none') {
+        const chk = await pickableInv(itemId);
+        if (!chk.ok) return res.status(400).json({ ok: false, error: chk.error });
+      }
+      j.pick = { itemId, at: nowIso(), prevItemId: prev }; j.pickState = 'waiting'; j.pickNote = '';
       await save(d);
       return res.status(200).json({ ok: true });
     }
@@ -280,8 +333,9 @@ export default async function handler(req, res) {
       const r = b.result || {};
       j.result = Object.assign({}, j.result || {}, {
         item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40), purchasePrice: Number(r.purchasePrice) || 0,
-        sure: !!r.sure, linked: !!r.linked, inv: cleanInv(r.inv),
+        sure: !!r.sure, linked: !!r.linked, itemId: String(r.itemId || '').slice(0, 80), inv: cleanInv(r.inv),
       });
+      if (r.linked) j.linkedId = String(r.itemId || (j.pick && j.pick.itemId) || '').slice(0, 80); else if (b.status !== 'failed') j.linkedId = '';
       j.pickState = b.status === 'failed' ? 'failed' : 'done';
       j.pickNote = String(b.note || '').slice(0, 300);
       await save(d);
