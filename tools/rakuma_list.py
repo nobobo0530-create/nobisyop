@@ -121,6 +121,8 @@ def cmd_prep(mid, rprice):
         print('DUP もうラクマに同じ題名の出品があります'); return
     rprice = int(rprice)
     assert 300 <= rprice <= 9999999
+    if m.get('price') and rprice * 2 < int(m['price']):
+        print('PRICE ラクマの値段（¥%d）が、今のメルカリの値段（¥%d）の半分より安い' % (rprice, int(m['price']))); return
     title = m['title'].strip()[:65]
     note = []
     paths = []

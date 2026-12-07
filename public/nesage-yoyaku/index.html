@@ -499,7 +499,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rkPicked(){ return rkList().filter(function(x){return RKSEL[x.id];}); }
   function rkTime(iso){ var d=new Date(iso); return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+pad(d.getMinutes()); }
   function rkSummary(){
-    var p=rkPicked(), n=p.length, bad=p.filter(function(x){return !rkOk(rkPrice(x));}).length;
+    var p=rkPicked(), n=p.length, bad=p.filter(function(x){return !rkOk(rkPrice(x));}).length, half=p.filter(function(x){return rkOk(rkPrice(x))&&rkPrice(x)*2<x.price;}).length;
+    if(n&&!bad&&half){ $('rkSum').innerHTML='<span style="color:var(--red)">メルカリの半分より安い値段が入っています。直してください</span>'; $('rkGo').disabled=true; $('rkGo').textContent='選んだ '+n+' 点をラクマに出品する'; return; }
     $('rkSum').innerHTML=n?(bad?'<span style="color:var(--red)">ラクマの値段を確かめてください（300〜9,999,999円の数字）</span>':'選んだ '+n+' 点'):'ラクマに出す商品を選んでください';
     $('rkGo').disabled=!n||!!bad||RKBUSY; $('rkGo').textContent='選んだ '+n+' 点をラクマに出品する';
   }
@@ -531,7 +532,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('rkGo').onclick=function(){
     var p=rkPicked(); if(!p.length) return;
     $('rkCT').textContent=p.length+' 点をラクマに出品します。よいですか？';
-    $('rkCL').innerHTML=p.map(function(x){ return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+yen(rkPrice(x))+'</span></li>'; }).join('');
+    $('rkCL').innerHTML=p.map(function(x){ var r=rkPrice(x), w=r<x.price*0.7?'メルカリより'+Math.round((1-r/x.price)*100)+'%安い値段です':(r>x.price?'メルカリより高い値段です':'');
+      return '<li><span class="t">'+esc(x.title)+'</span><span class="p">'+yen(x.price)+' → <b style="color:var(--ink,inherit)">'+yen(r)+'</b></span></li>'+(w?'<li style="border-top:0;padding-top:0;color:var(--red)">⚠ '+w+'。合っていればそのまま進めてください</li>':''); }).join('');
     $('rkConf').hidden=false;
   };
   $('rkNo').onclick=function(){ $('rkConf').hidden=true; };
