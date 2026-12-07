@@ -190,7 +190,8 @@ def cmd_list():
     # 同じ題名が、今ヤフオクに出ている／ヤフオクで落札された物は外す（もう出し直した物・売れた物。記録は yahoo_sold_watch.py の控え）
     seen = load(B + 'listings/yahoo_seen.json', {})
     live = {v.get('title') for v in seen.values() if v.get('state') == 'active'}
-    sold = {v.get('title') for v in seen.values() if v.get('state') == 'sold'}
+    back = load(B + 'returned_aids.json', {})  # 落札の後で取り消し・返品になった物（売れていないので、外さない）
+    sold = {v.get('title') for k, v in seen.items() if v.get('state') == 'sold' and k not in back}
     out_live = [r for r in rows if r['title'] in live]
     out_sold = [r for r in rows if r['title'] in sold and r['title'] not in live]
     skip = {r['id'] for r in out_live + out_sold}
