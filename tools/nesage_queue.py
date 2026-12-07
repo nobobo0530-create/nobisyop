@@ -6,6 +6,8 @@
       選んだ商品の予約なら "mode":"pick","items":[{"id","title","price"}] も付く。
       コメントだけの予約なら "kind":"comment" が付く（値下げはしない）。
       ラクマへ出す予約なら "kind":"rakuma" が付き、items は {"id","title","price","rprice"}（rprice＝ラクマの値段）。
+      ヤフオク再出品の予約なら {"kind":"yahoo","mode":"pick","items":[{"id","title","price","nprice"}],"ymd":"2026-12-13","hour":22}（nprice＝再出品の値段。終了日と時刻は全部同じ）。
+      予約が無く、アプリで「ヤフオクの一覧を新しくする」が押されていれば YREFRESH（ヤフオクの一覧は python3 nesage_queue.py の代わりに POST {"action":"yitems","items":[{"id","title","price","end","thumb"}]} で送る）。
       予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
   python3 nesage_queue.py finish <予約id> <結果のJSONファイル>
       結果ファイル: {"status":"done"|"failed","note":"...","results":[{"title","before","after","comment":true,"top":false}]}
@@ -63,7 +65,7 @@ if cmd == 'claim':
             return any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in json.loads(urllib.request.urlopen(q, timeout=30).read()).get('jobs', []))
         except Exception:
             return False
-    while not r.get('reservation') and not r.get('running') and not r.get('refresh') and time.time() < end:
+    while not r.get('reservation') and not r.get('running') and not r.get('refresh') and not r.get('yrefresh') and time.time() < end:
         if draft_waiting():
             print('DRAFT'); sys.exit(0)
         time.sleep(15)
@@ -74,17 +76,20 @@ if cmd == 'claim':
         now = time.time()
         due = any(z.get('status') == 'waiting' and time.mktime(time.strptime(z['at'][:19], '%Y-%m-%dT%H:%M:%S')) - time.timezone <= now
                   for z in g.get('reservations', []))
-        if due or g.get('refreshWanted'):
+        if due or g.get('refreshWanted') or g.get('yrefreshWanted'):
             r = call('POST', {'action': 'claim'})
     x = r.get('reservation')
     if x:
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
         if 'comment' in x:
             out['comment'] = x['comment']  # 空文字＝コメントをつけない。{値段} を新しい値段（3桁区切り）に置き換える
-        if x.get('kind') in ('comment', 'del', 'rakuma'):
+        if x.get('kind') in ('comment', 'del', 'rakuma', 'yahoo'):
             out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ / rakuma＝メルカリの出品をラクマへ出す（items に rprice）
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
+        if x.get('kind') == 'yahoo':
+            out['ymd'] = x.get('ymd'); out['hour'] = x.get('hour')
+            print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
         if x.get('kind') == 'rakuma':
             # ラクマへ出す予約は、コメントの見分け用の文は要らない
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
@@ -104,6 +109,8 @@ if cmd == 'claim':
         print('NONE（実行中の予約があります: %s）' % r['running']['id'])
     elif r.get('refresh'):
         print('REFRESH')
+    elif r.get('yrefresh'):
+        print('YREFRESH')
     else:
         print('NONE')
 elif cmd == 'finish':
