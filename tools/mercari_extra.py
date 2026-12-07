@@ -104,7 +104,11 @@ def cmd_pcheck(mid):
         when = str(s.get('date') or s.get('soldAt') or s.get('createdAt') or '')
         if when < '2026-12-08':
             continue
-        st = norm(s.get('mailTitle') or s.get('productName') or '')
+        raw = s.get('mailTitle') or s.get('productName') or ''
+        if re.search(r'まとめ|\d点', raw):
+            # まとめ売りは題名から中身が分からない（12/8 に3点がまとめ売りの中で売れていた）。中身を確かめるまで出さない
+            print('STOP 12/8 より後に、まとめ売り（%s）が売れています。中身を確かめてから出してください' % raw[:30]); return
+        st = norm(raw)
         if st and difflib.SequenceMatcher(None, t, st).ratio() >= 0.7:
             print('STOP 12/8 より後に、名前の近い物が売れています（%s）' % (s.get('mailTitle') or s.get('productName'))[:40]); return
     print('OK 公開停止中の候補（12/8 にどこでも売れていないと確かめた物。その後の売上・ラクマにも見当たりません）')
