@@ -176,6 +176,16 @@ export default async function handler(req, res) {
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: HIDE_ROW, data: h }]) });
       return res.status(200).json({ ok: true, n: cur.length });
     }
+    // Mac が再出品できた物を、その場で一覧から外す（結果が届かずに止まっても、出し終えた物が一覧に残らないように。2026-12-07）
+    if (b.action === 'ydone') {
+      const ids = new Set((Array.isArray(b.ids) ? b.ids : []).map(x => String(x || '')).filter(x => YID.test(x)).slice(0, 200));
+      if (!ids.size) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
+      const r0 = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
+      const it0 = (Array.isArray(r0) && r0[0] && r0[0].data) || {};
+      const keep = (it0.items || []).filter(x => !ids.has(x.id));
+      if (keep.length !== (it0.items || []).length) await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { ...it0, items: keep } }]) });
+      return res.status(200).json({ ok: true, count: keep.length });
+    }
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);
 

@@ -416,6 +416,15 @@ def cmd_done(aid, newid):
     os.makedirs(D, exist_ok=True)
     json.dump(done, open(D + 'relisted.json', 'w'), ensure_ascii=False, indent=1)
     print('控えました（再出品済み %d点）' % len(done))
+    # 予約アプリの一覧からも、その場で外す（2026-12-07：途中で止まって結果が届かず、出し終えた10点が一覧に残った）
+    try:
+        key = open(B + 'nesage/key.txt').read().strip()
+        req = urllib.request.Request(API, method='POST', headers={'Content-Type': 'application/json', 'x-nesage-key': key},
+                                     data=json.dumps({'action': 'ydone', 'ids': [aid]}).encode())
+        n = json.loads(urllib.request.urlopen(req, timeout=30).read()).get('count')
+        print('予約アプリの一覧からも外しました（残り %s点）' % n)
+    except Exception as e:  # noqa: BLE001  出品は済んでいるので、ここで止めない（次の一覧の更新で外れる）
+        print('予約アプリの一覧からは外せませんでした（%s）。出品は済んでいます。そのまま次へ' % str(e)[:60])
 
 
 if __name__ == '__main__':
