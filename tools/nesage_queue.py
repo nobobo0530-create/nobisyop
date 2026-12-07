@@ -6,6 +6,7 @@
       選んだ商品の予約なら "mode":"pick","items":[{"id","title","price"}] も付く。
       コメントだけの予約なら "kind":"comment" が付く（値下げはしない）。
       ラクマへ出す予約なら "kind":"rakuma" が付き、items は {"id","title","price","rprice"}（rprice＝ラクマの値段）。
+      メルカリ再出品の予約なら "kind":"mrelist" が付き、items は {"id","title","price","ntitle","nprice"}（ntitle＝新しい題名、nprice＝新しい値段）。
       ヤフオク再出品の予約なら {"kind":"yahoo","mode":"pick","items":[{"id","title","price","nprice","mode","nbuy"}],"ymd":"2026-12-13","hour":22}（nprice＝再出品の値段＝オークションの現在価格／定額の即決価格。nbuy＝オークションの即決価格、0＝なし。mode＝"auction"か"buynow"か""。終了日と時刻は全部同じ）。
       予約が無く、アプリで「ヤフオクの一覧を新しくする」が押されていれば YREFRESH（ヤフオクの一覧は python3 nesage_queue.py の代わりに POST {"action":"yitems","items":[{"id","title","price","end","thumb","mode","start","buy"}]} で送る）。
       予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
@@ -83,14 +84,14 @@ if cmd == 'claim':
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
         if 'comment' in x:
             out['comment'] = x['comment']  # 空文字＝コメントをつけない。{値段} を新しい値段（3桁区切り）に置き換える
-        if x.get('kind') in ('comment', 'del', 'rakuma', 'yahoo'):
+        if x.get('kind') in ('comment', 'del', 'rakuma', 'yahoo', 'mrelist'):
             out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ / rakuma＝メルカリの出品をラクマへ出す（items に rprice）
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
         if x.get('kind') == 'yahoo':
             out['ymd'] = x.get('ymd'); out['hour'] = x.get('hour')
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
-        if x.get('kind') == 'rakuma':
+        if x.get('kind') in ('rakuma', 'mrelist'):
             # ラクマへ出す予約は、コメントの見分け用の文は要らない
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
         # 前に書いた自分のコメントを消す時の見分け用：保存してある候補の文（値下げ用・コメントだけ用）と既定の文

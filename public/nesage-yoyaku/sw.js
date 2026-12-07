@@ -21,6 +21,11 @@ function describe(r) {
     if (!ok.length) return { title: 'ラクマ出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: 'ラクマに ' + ok.length + '点 出品しました', body: ok[0].title.slice(0, 24) + ' ' + yen(ok[0].after) + (ok.length > 1 ? ' ほか' : '') + (ng ? '（出せず ' + ng + '点）' : '') };
   }
+  if (r.kind === 'mrelist') { // メルカリ再出品の予約
+    var mok = res.filter(function (x) { return x.ok; }), mng = res.length - mok.length;
+    if (!mok.length) return { title: 'メルカリ再出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
+    return { title: 'メルカリに ' + mok.length + '点 再出品しました', body: mok[0].title.slice(0, 24) + ' ' + yen(mok[0].after) + (mok.length > 1 ? ' ほか' : '') + (mng ? '（出せず ' + mng + '点）' : '') };
+  }
   if (r.kind === 'yahoo') { // ヤフオク再出品の予約
     var yok = res.filter(function (x) { return x.ok; }), yng = res.length - yok.length;
     if (!yok.length) return { title: 'ヤフオク再出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
