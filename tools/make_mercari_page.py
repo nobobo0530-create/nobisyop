@@ -59,7 +59,8 @@ if hist_changed:
     json.dump(hist, open(HIST_SRC, 'w'), ensure_ascii=False)
 BASE = hist.get('base') or ''
 HAS_ORD = all('k' in x for x in items)
-data = json.dumps({'at': d.get('scannedAt') or '', 'onlyAt': only.get('at') or '', 'items': items, 'r': ritems, 'ord': 1 if HAS_ORD else 0, 'base': (str(int(BASE[5:7])) + '/' + str(int(BASE[8:10]))) if BASE else ''}, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+LASTD = max([hist['first'].get(it['i']) or '' for it in items if it.get('n')] or [''])   # いちばん新しい追加の日（今回の追加）
+data = json.dumps({'last': (str(int(LASTD[5:7])) + '/' + str(int(LASTD[8:10]))) if LASTD else '', 'at': d.get('scannedAt') or '', 'onlyAt': only.get('at') or '', 'items': items, 'r': ritems, 'ord': 1 if HAS_ORD else 0, 'base': (str(int(BASE[5:7])) + '/' + str(int(BASE[8:10]))) if BASE else ''}, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
 
 HTML = r'''<!doctype html>
 <html lang="ja">
@@ -83,6 +84,8 @@ h1{font-size:20px;margin:0}
 .chip.on{background:var(--chipOn);color:var(--chipOnInk);border-color:var(--chipOn)}
 .chip.sort{font-size:12.5px;min-height:36px}
 .new{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;color:#fff;background:#16a34a;border-radius:8px;padding:3px 9px;margin:0 0 6px}
+.new.hot{font-size:14px;background:#c2410c;padding:4px 10px}
+.card.isnew.hot{border:3px solid #c2410c;background:linear-gradient(0deg,rgba(194,65,12,.10),rgba(194,65,12,.10)),var(--card)}
 .card.isnew{border:2px solid #16a34a;background:linear-gradient(0deg,rgba(22,163,74,.07),rgba(22,163,74,.07)),var(--card)}
 .no{display:inline-block;min-width:1.6em;margin-right:6px;font-size:12px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums}
 #q{width:100%;min-height:42px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:16px;padding:6px 12px}
@@ -119,6 +122,7 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--sub);display:flex;justify-conten
     <button class="chip sort" data-s="month">月ごとに区切る</button>
     <button class="chip sort" data-s="old">出品が古い順</button>
   </div>
+  <div class="chips" id="lastRow" style="display:none"><button class="chip" id="lastOnly"></button></div>
   <div class="chips" id="newRow" style="display:none"><button class="chip" id="newOnly"></button></div>
   <div class="chips" id="onlyRow" style="display:none"><button class="chip" id="only">ラクマに無い物だけ</button><button class="chip" id="ronly" style="display:none">ラクマだけの物</button></div>
   <input id="q" type="search" placeholder="タイトル・管理番号でしぼる" autocomplete="off">
@@ -133,8 +137,14 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--sub);display:flex;justify-conten
   // 並び：出品が古い順（既定）／新しい順／仕入れ月ごと。選んだ並びはこの端末に覚えておく
   var sortMode = 'mgmt';   // 既定は前と同じ「管理番号が古い順」（ユーザーがこの順でラックに掛けている）
   var newOnly = false, newBtn = document.getElementById('newOnly'), newN = D.items.filter(function(x){ return x.n; }).length;
+  // 今回（いちばん新しい版）で入った物は、オレンジの「🆕 今回追加」で目立たせる（2026-12-07 ユーザー「新しく登録したものは分かりやすくね」）
+  var lastOnly = false, lastBtn = document.getElementById('lastOnly'), LAST = D.last || '';
+  function hot(x){ return !!x.n && x.n === LAST; }
+  var lastN = D.items.filter(hot).length;
   if (newN) { document.getElementById('newRow').style.display = ''; newBtn.textContent = '✅ ' + D.base + ' より後に追加した物だけ（' + newN + '点）';
-    newBtn.addEventListener('click', function(){ newOnly = !newOnly; newBtn.className = 'chip' + (newOnly ? ' on' : ''); render(); window.scrollTo(0, 0); }); }
+    newBtn.addEventListener('click', function(){ newOnly = !newOnly; lastOnly = false; lastBtn.className = 'chip'; newBtn.className = 'chip' + (newOnly ? ' on' : ''); render(); window.scrollTo(0, 0); }); }
+  if (lastN) { document.getElementById('lastRow').style.display = ''; lastBtn.textContent = '🆕 今回（' + LAST + '）新しく入った物だけ（' + lastN + '点）';
+    lastBtn.addEventListener('click', function(){ lastOnly = !lastOnly; newOnly = false; newBtn.className = 'chip'; lastBtn.className = 'chip' + (lastOnly ? ' on' : ''); render(); window.scrollTo(0, 0); }); }
   // 開くたびに必ず「管理番号が古い順」から始める（2026-11-28：前に選んだ並びを覚えていると、ラックの順と違う並びで開いてしまう）
   try { localStorage.removeItem('mercari-sort'); } catch (e) {}
   var onlyBtn = document.getElementById('only'), onlyN = D.items.filter(function(x){ return x.o; }).length;
@@ -162,6 +172,7 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--sub);display:flex;justify-conten
       if (mode === 'other' && x.f) return false;
       if (!rak && only && !x.o) return false;
       if (!rak && newOnly && !x.n) return false;
+      if (!rak && lastOnly && !hot(x)) return false;
       if (kw && (x.t + ' ' + x.m).toLowerCase().indexOf(kw) < 0) return false;
       return true;
     });
@@ -180,16 +191,20 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--sub);display:flex;justify-conten
     }
     else rows.forEach(function(x){ var g = month(x.m); if (!cur || cur.name !== g) { cur = { name: g, rows: [] }; groups.push(cur); } cur.rows.push(x); });
     var seq = 0;
+    // 管理番号順の時の番号は、しぼり込んでも変えない（ラックの順の通し番号のまま。「今回追加だけ」で見ても、掛ける場所の番号が分かるように）
+    var pos = null;
+    if (flat && !byOrd) { pos = {}; var pn = 0; D.items.forEach(function(x){ if (mode === 'fur' && !x.f) return; if (mode === 'other' && x.f) return; pn++; pos[x.i] = pn; }); }
     var frag = document.createDocumentFragment();
     groups.forEach(function(g){
       if (g.name) { var h = el('h2'); h.appendChild(el('span', null, g.name)); h.appendChild(el('span', null, g.rows.length + '点')); frag.appendChild(h); }
       g.rows.forEach(function(x){
-        var card = el('div', 'card' + (!rak && x.n ? ' isnew' : ''));
+        var card = el('div', 'card' + (!rak && x.n ? ' isnew' : '') + (!rak && hot(x) ? ' hot' : ''));
         var a = el('a', 'ph'); a.href = rak ? 'https://item.fril.jp/' + x.h : 'https://jp.mercari.com/item/' + x.i; a.target = '_blank'; a.rel = 'noopener noreferrer';
         var img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = rak ? x.u : 'https://static.mercdn.net/thumb/item/webp/' + x.i + '_1.jpg'; a.appendChild(img); card.appendChild(a);
         var body = el('div', 'body');
-        if (!rak && x.n) body.appendChild(el('div', 'new', '✅ 追加（' + x.n + ' の一覧から）'));
-        var tt = el('div', 't'); if (flat) { seq++; tt.appendChild(el('span', 'no', seq + '.')); } tt.appendChild(document.createTextNode(x.t)); body.appendChild(tt);
+        if (!rak && hot(x)) body.appendChild(el('div', 'new hot', '🆕 今回追加（' + x.n + '）'));
+        else if (!rak && x.n) body.appendChild(el('div', 'new', '✅ 追加（' + x.n + ' の一覧から）'));
+        var tt = el('div', 't'); if (flat) { seq++; tt.appendChild(el('span', 'no', (pos ? pos[x.i] : seq) + '.')); } tt.appendChild(document.createTextNode(x.t)); body.appendChild(tt);
         var meta = el('div', 'meta'); var pr = el('b', null, '¥' + x.p.toLocaleString()); meta.appendChild(pr); meta.appendChild(el('span', null, x.m ? '管理番号 ' + x.m : '管理番号なし')); if (rak) meta.appendChild(el('span', 'tag', 'メルカリに無い')); else if (x.o) meta.appendChild(el('span', 'tag', 'ラクマに無い')); body.appendChild(meta);
         var btns = el('div', 'btns');
         var b1 = el('button', 'btn', '📋 タイトルコピー'); b1.addEventListener('click', function(){ copy(x.t).then(function(ok){ toast(ok ? '📋 コピーしました' : 'コピーできませんでした'); }); });
