@@ -15,6 +15,7 @@ const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コ
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
 const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
+const NOTE_ROW = 'claudeNote'; // Claude（Mac）からスマホへの一言（許可待ち・終わった）。通知はこのアプリの宛先へ送り、sw.js がここを読んで出す（2026-12-07）
 const PUSH_ROW = 'nesagePush'; // スマホの通知の宛先（ホーム画面の値下げ予約アプリが登録する）。送るのは Mac（nesage_queue.py finish）
 const KEEP = 40;       // 残す予約の数
 const MAX_COUNT = 100;  // 1回の予約の上限
@@ -70,6 +71,10 @@ export default async function handler(req, res) {
         const r = await sb(`app_settings?select=data&id=eq.${TPL_ROW}`);
         const t = (Array.isArray(r) && r[0] && r[0].data) || {};
         return res.status(200).json({ ok: true, templates: t.templates || null });
+      }
+      if (req.query && req.query.note) {
+        const r = await sb(`app_settings?select=data&id=eq.${NOTE_ROW}`);
+        return res.status(200).json({ ok: true, note: (Array.isArray(r) && r[0] && r[0].data) || null });
       }
       if (req.query && req.query.push) {
         const r = await sb(`app_settings?select=data&id=eq.${PUSH_ROW}`);
@@ -148,6 +153,12 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
     // 通知の宛先を登録・削除（2026-12-05 ユーザー「このアプリだけ通知知りたい」）
+    if (b.action === 'note') {
+      const note = { title: String(b.title || '').slice(0, 60), body: String(b.body || '').slice(0, 160), at: new Date().toISOString() };
+      if (!note.title) return res.status(400).json({ ok: false, error: '題がありません' });
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: NOTE_ROW, data: note }]) });
+      return res.status(200).json({ ok: true });
+    }
     if (b.action === 'pushSub' || b.action === 'pushDel') {
       const r = await sb(`app_settings?select=data&id=eq.${PUSH_ROW}`);
       const p = (Array.isArray(r) && r[0] && r[0].data) || {};

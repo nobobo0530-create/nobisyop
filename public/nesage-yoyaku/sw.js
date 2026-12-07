@@ -49,16 +49,23 @@ function describe(r) {
 self.addEventListener('push', function (e) {
   e.waitUntil(readKey().then(function (key) {
     if (!key) return { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' };
-    return fetch('/api/nesage', { headers: { 'x-nesage-key': key }, cache: 'no-store' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        var rs = (j.reservations || []).filter(function (r) { return (r.status === 'done' || r.status === 'failed') && r.finishedAt; })
-          .sort(function (a, b) { return a.finishedAt < b.finishedAt ? 1 : -1; });
-        return rs[0] ? describe(rs[0]) : { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' };
+    // Claude からの一言（許可待ち・終わった。2026-12-07）が2分以内なら、それを出す。無ければ予約の結果
+    return fetch('/api/nesage?note=1', { headers: { 'x-nesage-key': key }, cache: 'no-store' })
+      .then(function (r) { return r.json(); }).catch(function () { return {}; })
+      .then(function (nj) {
+        var nt = nj && nj.note;
+        if (nt && nt.title && Date.now() - new Date(nt.at).getTime() < 2 * 60 * 1000) return { title: nt.title, body: nt.body || '', tag: 'claude-note' };
+        return fetch('/api/nesage', { headers: { 'x-nesage-key': key }, cache: 'no-store' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            var rs = (j.reservations || []).filter(function (r) { return (r.status === 'done' || r.status === 'failed') && r.finishedAt; })
+              .sort(function (a, b) { return a.finishedAt < b.finishedAt ? 1 : -1; });
+            return rs[0] ? describe(rs[0]) : { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' };
+          });
       })
       .catch(function () { return { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' }; });
   }).then(function (n) {
-    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: 'nesage-result', renotify: true });
+    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: n.tag || 'nesage-result', renotify: true });
   }));
 });
 
