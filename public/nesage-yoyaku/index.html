@@ -281,7 +281,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   <section id="pMr" hidden>
     <div class="rkhead" id="mrHead"></div>
-    <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">今の出品は公開停止にして、題名と値段を変えて新しく出品し直します（出品が古い順）。</div>
+    <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">題名と値段を変えて新しく出品し直します。出品中の物は先に公開停止にします。公開停止中の物は、そのまま新しく出品します。</div>
     <input type="search" class="yhq" id="mrQ" placeholder="題名でしぼる" enterkeyhint="search">
     <div class="bulk"><span>上から選ぶ</span><div class="adds" id="mrAdds"></div><button class="link" id="mrClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値引き（今の値段から）</span><button class="link" id="mrUndo">値段を戻す</button></div>
@@ -730,7 +730,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function mrPool(){ return MRPAUSED.concat(ITEMS); }
   function mrRank(x){ return x.ps?0:((x.lk||0)>=MRLK?1:2); }
   function mrAll(){ var a=mrPool().filter(function(x){return !MRBOOK[x.id]&&!HIDE.mr[x.id];}).map(function(x,i){ return {x:x,i:i}; });
-    a.sort(function(p,q){ var r=mrRank(p.x)-mrRank(q.x); if(r) return r; if(r===0&&mrRank(p.x)===1){ var l=(q.x.lk||0)-(p.x.lk||0); if(l) return l; } var c=(p.x.created||0)-(q.x.created||0); return c?c:q.i-p.i; });
+    a.sort(function(p,q){ var r=mrRank(p.x)-mrRank(q.x); if(r) return r; if(mrRank(p.x)===0){ var v=(q.x.price||0)-(p.x.price||0); if(v) return v; } if(mrRank(p.x)===1){ var l=(q.x.lk||0)-(p.x.lk||0); if(l) return l; } var c=(p.x.created||0)-(q.x.created||0); return c?c:q.i-p.i; });
     return a.map(function(o){return o.x;}); }
   function mrVisible(){ var ws=mrQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return mrAll().filter(function(x){ var t=String(x.title).toLowerCase(); return ws.every(function(w){return t.indexOf(w)>=0;}); }); }
   function mrPicked(){ return mrAll().filter(function(x){return MRSEL[x.id];}); }
@@ -758,7 +758,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     a.forEach(function(x){ byId[x.id]=x; });
     L.innerHTML=a.slice(0,mrShown).map(function(x){ var s=!!MRSEL[x.id];
       return '<div class="rkr'+(s?' sel':'')+'" data-id="'+esc(x.id)+'"><a class="rkth" href="https://jp.mercari.com/item/'+esc(x.id)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""></a>'
-        +'<div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+(x.ps?'公開停止中 '+yen(x.price)+'<span class="tag">どこでも売れていない</span>':'今 '+yen(x.price))+((x.lk||0)>=MRLK?'<span class="tag" style="background:var(--t1);color:var(--c1)">♥ '+x.lk+'</span>':'')+'</div>'
+        +'<div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+(x.ps?'公開停止中 '+yen(x.price)+'<span class="tag">どこでも売れていない</span>'+(x.note?'<span class="tag" style="background:var(--soft);color:var(--sub)">'+esc(x.note)+'</span>':''):'今 '+yen(x.price))+((x.lk||0)>=MRLK?'<span class="tag" style="background:var(--t1);color:var(--c1)">♥ '+x.lk+'</span>':'')+'</div>'
         +'<div class="rkin mrin mrtr"><span>新題名</span><textarea class="mrti" maxlength="40" rows="3" aria-label="新しい題名">'+esc(mrTitle(x))+'</textarea></div>'
         +'<div class="rkin mrin"><span>新値段 ¥</span><input type="text" class="mrpr" inputmode="numeric" pattern="[0-9]*" value="'+mrPrice(x)+'" aria-label="新しい値段"></div>'+HB+'</div><div class="ck">'+(s?'✓':'')+'</div></div>'; }).join('')
       +(a.length>mrShown?'<button class="more" id="mrMore">もっと見る（あと'+(a.length-mrShown)+'点）</button>':'');
