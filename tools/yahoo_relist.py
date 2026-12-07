@@ -231,13 +231,65 @@ def _load_guard():
     _ACT = [x for x in mer + rak if x.get('mgmt')]
 
 
+PHOTO_SAME = 10  # 写真の差がこれより小さければ同じ出品写真（同じ物は 0.2〜3.1、別の物は 28 以上だった。2026-12-07 の34点）
+
+
+def _yphoto(aid):
+    """ヤフオクの出品の1枚目（小さい写真）。一覧の控えのアドレスから取り、yahoo_relist/ythumb/ に置く。取れなければ None"""
+    if not aid:
+        return None
+    try:
+        from PIL import Image
+        import io
+        p = D + 'ythumb/' + aid + '.jpg'
+        if not os.path.exists(p):
+            u = ((load(D + 'items.json', {}).get('all') or {}).get(aid) or {}).get('thumb') or ''
+            if not u and os.path.isdir(RECV):
+                for f in sorted(os.listdir(RECV)):
+                    if f.startswith('page_'):
+                        u = next((r.get('thumb') or '' for r in json.load(open(RECV + f))['rows'] if r['id'] == aid), '')
+                        if u:
+                            break
+            if not u.startswith('https://'):
+                return None
+            os.makedirs(D + 'ythumb', exist_ok=True)
+            b = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20).read()
+            Image.open(io.BytesIO(b)).convert('RGB').save(p)
+        return Image.open(p).convert('RGB').resize((24, 24))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _lphoto(L):
+    """メルカリ・ラクマの出品の1枚目。取れなければ None"""
+    try:
+        from PIL import Image
+        u = L.get('url') or ''
+        if 'mercari.com' in u:
+            import rakuma_list as RL
+            return RL.thumb_vec(u.rstrip('/').rsplit('/', 1)[1])
+        return Image.open(B + 'rakuma_snap/img/' + u.rstrip('/').rsplit('/', 1)[1] + '.jpg').convert('RGB').resize((24, 24))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _pdist(a, b):
+    if a is None or b is None:
+        return 999
+    from PIL import ImageChops, ImageStat
+    return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+
+
 def stock_state(mgmt, title='', aid=''):
     """売れていない物かを見る → ('ok'|'sold'|'amb'|'unk', 説明, 見に行く出品のURL か None)
     ok にするのは次のどちらかだけ：
       1) 在庫に同じ管理番号（または仕入れ日＋仕入れ値が同じ）の物があり、売れていない
       2) メルカリかラクマに、同じ管理番号・似た題名で今も出品中
     日付だけの管理番号は仕入れ日ではないので、在庫とは照らさない（2 だけで見る）。
-    ok でも、題名がよく似た売上（在庫が別物と分かる物は除く）があれば止める。"""
+    ok でも、題名がよく似た売上（在庫が別物と分かる物は除く）があれば止める。
+    2026-12-07：2 は「写真も同じ」時だけ認める。日付だけの番号（260813-0816）は別の品と重なり、同じ番号の別のバーバリーが
+    メルカリに出ていたため、ラクマで売れたバケツ型バッグを「出品中」と取り違えて一覧に出した（ユーザー「二重売れは絶対ダメ」）。
+    写真で確かめられず在庫だけが根拠の時は、似た売上の基準も厳しくする（0.8 → 0.6）。迷う物は出さない側に倒す。"""
     _load_guard()
     import listings_audit as LA
     m = _norm_mgmt(mgmt if mgmt != '-' else '')
@@ -256,14 +308,16 @@ def stock_state(mgmt, title='', aid=''):
             if sold:
                 return 'amb', '在庫を1つに決められません（%s：%d点のうち %d点が売れています）' % (how, len(cand), len(sold)), None
             why = '在庫は売れていません（%s：%d点）' % (how, len(cand))
-    look = None
+    look, seen_photo = None, False
     if m:
-        same = sorted(((LA.title_sim(title, L['title']), L) for L in _ACT if _norm_mgmt(L['mgmt']) == m),
-                      key=lambda t: -t[0])
-        if same and (same[0][0] >= 0.5 or (why and len(same) == 1)):
-            look = same[0][1]['url']
+        yv = _yphoto(aid)
+        same = sorted(((_pdist(yv, _lphoto(L)), -LA.title_sim(title, L['title']), L) for L in _ACT if _norm_mgmt(L['mgmt']) == m),
+                      key=lambda t: t[:2])
+        if same and same[0][0] < PHOTO_SAME:
+            look = same[0][2]['url']
+            seen_photo = True
             if not why:
-                why = '%sに同じ管理番号で出品中です' % same[0][1]['platform']
+                why = '%sに同じ管理番号・同じ写真で出品中です' % same[0][2]['platform']
     if not why:
         return 'unk', '売れていないか確かめられません（在庫にも、メルカリ・ラクマの出品中にも、同じ管理番号の物が見つからない）', None
     ids = {i['id'] for i in cand}
@@ -280,7 +334,7 @@ def stock_state(mgmt, title='', aid=''):
             if (ids and iid not in ids) or (om and om != m):
                 continue  # 別の在庫の売上と分かっている
         nm = x.get('mailTitle') or x.get('productName') or ''
-        if title and LA.title_sim(title, nm) >= 0.8:
+        if title and LA.title_sim(title, nm) >= (0.8 if seen_photo else 0.6):
             return 'amb', '題名がよく似た売上があります（%s %s「%s」）' % (x.get('platform'), x.get('saleDate'), nm[:24]), None
     return 'ok', why, look
 
@@ -340,7 +394,7 @@ def cmd_list(dry=False):
     items.sort(key=lambda x: x['end'], reverse=True)
     os.makedirs(D, exist_ok=True)
     json.dump({'at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'items': items,
-               'all': {x['id']: {'title': x['title'], 'mgmt': x.get('mgmt') or ''} for x in rows},
+               'all': {x['id']: {'title': x['title'], 'mgmt': x.get('mgmt') or '', 'thumb': x.get('thumb') or ''} for x in rows},
                'out': {k: [{'id': x['id'], 'title': x['title'], 'mgmt': x.get('mgmt')} for x in v] for k, v in out.items()}},
               open(D + 'items.json', 'w'), ensure_ascii=False, indent=1)
     cnt = len(items)
