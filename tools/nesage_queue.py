@@ -39,7 +39,21 @@ if cmd == 'claim':
     # 見回りは10分おきに動くので、どの時間に予約しても、たいてい20秒以内に始まる。
     import time
     WAIT = int(os.environ.get('NESAGE_WAIT', '540'))
-    end = time.time() + WAIT
+    # 「claim again」＝同じ見回りの中で、仕事が終わった後にもう一度待ち受ける（2026-12-07。仕事の直後に入った予約が、次の見回りまで待たされないように）。
+    # 待つのは、この見回りの最初の claim から WAIT 秒まで（次の見回りと重ならない）。
+    T0 = os.path.expanduser('~/Documents/nobushop_mail/nesage/run_start.txt')
+    if len(sys.argv) > 2 and sys.argv[2] == 'again':
+        try:
+            t0 = float(open(T0).read().strip())
+        except Exception:
+            t0 = 0
+        end = t0 + WAIT if time.time() - t0 < WAIT else time.time()
+    else:
+        end = time.time() + WAIT
+        try:
+            open(T0, 'w').write(str(time.time()))
+        except Exception:
+            pass
     r = call('POST', {'action': 'claim'})
 
     def draft_waiting():
