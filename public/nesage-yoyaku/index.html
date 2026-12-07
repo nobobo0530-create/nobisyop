@@ -70,6 +70,10 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .adds button:active{background:var(--soft)}
 .qmsg{font-size:12.5px;color:var(--sub);margin-top:8px;line-height:1.5;min-height:0}
 .qmsg:empty{display:none}
+.bulk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;font-weight:700;color:var(--sub)}
+.bulk .adds{flex:1;margin-top:0;grid-template-columns:repeat(4,1fr)}
+.bulk .adds button{min-height:38px}
+.bulk .link{white-space:nowrap}
 .selrow{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
 .selrow b{font-size:16px}
 .link{border:0;background:transparent;color:var(--accent);font-size:14px;font-weight:700;padding:6px 0}
@@ -266,12 +270,16 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     <div class="rkhead" id="mrHead"></div>
     <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">今の出品は公開停止にして、題名と値段を変えて新しく出品し直します（出品が古い順）。</div>
     <input type="search" class="yhq" id="mrQ" placeholder="題名でしぼる" enterkeyhint="search">
+    <div class="bulk"><span>上から選ぶ</span><div class="adds" id="mrAdds"></div><button class="link" id="mrClr" hidden>全部はずす</button></div>
+    <div class="qmsg" id="mrQmsg"></div>
     <div class="rklist" id="mrList"><div class="empty">読み込み中…</div></div>
   </section>
 
   <section id="pRk" hidden>
     <div class="rkhead" id="rkHead"></div>
     <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">メルカリに出したばかりの物が無い時は → <button id="rkRefresh" class="bell" style="font-size:12.5px">🔄 一覧を新しくする</button><span id="rkRefMsg"></span></div>
+    <div class="bulk"><span>上から選ぶ</span><div class="adds" id="rkAdds"></div><button class="link" id="rkClr" hidden>全部はずす</button></div>
+    <div class="qmsg" id="rkQmsg"></div>
     <div class="rklist" id="rkList"><div class="empty">読み込み中…</div></div>
   </section>
 
@@ -281,6 +289,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     <div class="yhbox"><div class="yl">終了日と時刻（選んだ物ぜんぶ同じ）</div>
       <div class="yr"><select id="yhYmd" aria-label="終了日"></select><select id="yhHour" aria-label="終了の時刻"></select></div></div>
     <input type="search" class="yhq" id="yhQ" placeholder="題名でしぼる" enterkeyhint="search">
+    <div class="bulk"><span>上から選ぶ</span><div class="adds" id="yhAdds"></div><button class="link" id="yhClr" hidden>全部はずす</button></div>
+    <div class="qmsg" id="yhQmsg"></div>
     <div class="rklist" id="yhList"><div class="empty">読み込み中…</div></div>
   </section>
 
@@ -557,6 +567,17 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
 
   // ---- ラクマへ出す（2026-12-07）----
+  // 上からまとめて選ぶ（2026-12-07 ユーザー「まとめて選択できるようにして欲しい」）。今見えている並び（しぼり込み後）の上から足す。上限はタブごと
+  function bulkBar(o){
+    o.ns.forEach(function(n){ var b=document.createElement('button'); b.textContent='+'+n; b.onclick=function(){
+      var add=0, last=-1, v=o.vis();
+      v.some(function(x,i){ if(add>=n||o.np()>=o.max) return true; if(!o.sel[x.id]){ o.sel[x.id]=1; add++; last=i; } });
+      var left=v.filter(function(x){return !o.sel[x.id];}).length, full=o.np()>=o.max;
+      $(o.k+'Qmsg').textContent=add?(add+'点を足しました。'+(full?'1回に出せるのは'+o.max+'点までです。':left>0?'残りは '+left+'点です。':'表示中の物は全部選びました。')):(full?'1回に出せるのは'+o.max+'点までです。':'選べる物がもうありません。');
+      o.grow(last); o.render();
+    }; $(o.k+'Adds').appendChild(b); });
+    $(o.k+'Clr').onclick=function(){ Object.keys(o.sel).forEach(function(id){ delete o.sel[id]; }); $(o.k+'Qmsg').textContent=''; o.render(); };
+  }
   var RKSEL={}, RKP={}, rkShown=30, RKAT=null, RKMAX=20, RKBUSY=false;
   function rkDef(price){ var p=price*0.95, k=Math.floor((p+10)/500); return Math.max(300,k*500-10); }
   function rkPrice(x){ return Object.prototype.hasOwnProperty.call(RKP,x.id)?RKP[x.id]:rkDef(x.price); }
@@ -566,7 +587,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rkPicked(){ return rkList().filter(function(x){return RKSEL[x.id];}); }
   function rkTime(iso){ var d=new Date(iso); return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+pad(d.getMinutes()); }
   function rkSummary(){
-    var p=rkPicked(), n=p.length, bad=p.filter(function(x){return !rkOk(rkPrice(x));}).length, half=p.filter(function(x){return rkOk(rkPrice(x))&&rkPrice(x)*2<x.price;}).length;
+    var p=rkPicked(), n=p.length; $('rkClr').hidden=!n; var bad=p.filter(function(x){return !rkOk(rkPrice(x));}).length, half=p.filter(function(x){return rkOk(rkPrice(x))&&rkPrice(x)*2<x.price;}).length;
     if(n&&!bad&&half){ $('rkSum').innerHTML='<span style="color:var(--red)">メルカリの半分より安い値段が入っています。直してください</span>'; $('rkGo').disabled=true; $('rkGo').textContent='選んだ '+n+' 点をラクマに出品する'; return; }
     $('rkSum').innerHTML=n?(bad?'<span style="color:var(--red)">ラクマの値段を確かめてください（300〜9,999,999円の数字）</span>':'選んだ '+n+' 点'):'ラクマに出す商品を選んでください';
     $('rkGo').disabled=!n||!!bad||RKBUSY; $('rkGo').textContent='選んだ '+n+' 点をラクマに出品する';
@@ -596,6 +617,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var m=$('rkMore'); if(m) m.onclick=function(){ rkShown+=30; rkRender(); };
     rkSummary();
   }
+  bulkBar({k:'rk',ns:[5,10,20],max:RKMAX,sel:RKSEL,vis:rkList,np:function(){return rkPicked().length;},grow:function(i){ if(i>=rkShown) rkShown=Math.ceil((i+1)/30)*30; },render:function(){ rkRender(); }});
   $('rkGo').onclick=function(){
     var p=rkPicked(); if(!p.length) return;
     $('rkCT').textContent=p.length+' 点をラクマに出品します。よいですか？';
@@ -638,7 +660,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function mrVisible(){ var ws=mrQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return mrAll().filter(function(x){ var t=String(x.title).toLowerCase(); return ws.every(function(w){return t.indexOf(w)>=0;}); }); }
   function mrPicked(){ return mrAll().filter(function(x){return MRSEL[x.id];}); }
   function mrSummary(){
-    var p=mrPicked(), n=p.length, tb=p.filter(function(x){return !mrTOk(mrTitle(x));}).length, pb=p.filter(function(x){return !mrOk(mrPrice(x));}).length,
+    var p=mrPicked(), n=p.length; $('mrClr').hidden=!n; var tb=p.filter(function(x){return !mrTOk(mrTitle(x));}).length, pb=p.filter(function(x){return !mrOk(mrPrice(x));}).length,
       half=p.filter(function(x){return mrOk(mrPrice(x))&&mrPrice(x)*2<x.price;}).length, same=p.filter(function(x){return mrTitle(x).replace(/^[\s　]+|[\s　]+$/g,'')===x.title;}).length, red=function(t){return '<span style="color:var(--red)">'+t+'</span>';}, bad=true;
     if(n&&tb) $('mrSum').innerHTML=red('題名は1〜40文字で入れてください');
     else if(n&&pb) $('mrSum').innerHTML=red('値段は300〜9,999,999円で入れてください');
@@ -673,7 +695,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var m=$('mrMore'); if(m) m.onclick=function(){ mrShown+=30; mrRender(); };
     mrSummary();
   }
-  $('mrQ').oninput=function(){ mrQs=$('mrQ').value||''; mrShown=30; mrRender(); };
+  $('mrQ').oninput=function(){ mrQs=$('mrQ').value||''; mrShown=30; $('mrQmsg').textContent=''; mrRender(); };
+  bulkBar({k:'mr',ns:[3,5,10],max:MRMAX,sel:MRSEL,vis:mrVisible,np:function(){return mrPicked().length;},grow:function(i){ if(i>=mrShown) mrShown=Math.ceil((i+1)/30)*30; },render:function(){ mrRender(); }});
   $('mrGo').onclick=function(){
     var p=mrPicked(); if(!p.length) return;
     $('mrCT').textContent=p.length+' 点をメルカリで再出品します。今の出品は公開停止にして、新しく出品します。よいですか？';
@@ -720,7 +743,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function yhEnd(e){ var m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(e||''); return m?(+m[2])+'/'+(+m[3])+' '+(+m[4])+':'+m[5]+' 終了':''; }
   function yhWhen(){ var sd=$('yhYmd'), o=sd.options[sd.selectedIndex]; return (o?o.textContent:'')+' '+$('yhHour').value+'時台'; }
   function yhSummary(){
-    var p=yhPicked(), n=p.length, bad=p.filter(function(x){return !yhOk(yhPrice(x));}).length, half=p.filter(function(x){return yhOk(yhPrice(x))&&yhPrev(x)>0&&yhPrice(x)*2<yhPrev(x);}).length, bbad=p.filter(function(x){return yhOk(yhPrice(x))&&yhBuyBad(x);}).length;
+    var p=yhPicked(), n=p.length; $('yhClr').hidden=!n; var bad=p.filter(function(x){return !yhOk(yhPrice(x));}).length, half=p.filter(function(x){return yhOk(yhPrice(x))&&yhPrev(x)>0&&yhPrice(x)*2<yhPrev(x);}).length, bbad=p.filter(function(x){return yhOk(yhPrice(x))&&yhBuyBad(x);}).length;
     var t='選んだ '+n+' 点をヤフオクに再出品する';
     if(n&&!bad&&bbad){ $('yhSum').innerHTML='<span style="color:var(--red)">即決価格は、現在価格と同じかそれより高くしてください（なしは空欄）</span>'; $('yhGo').disabled=true; $('yhGo').textContent=t; return; }
     if(n&&!bad&&half){ $('yhSum').innerHTML='<span style="color:var(--red)">前回の半分より安い値段が入っています。直してください</span>'; $('yhGo').disabled=true; $('yhGo').textContent=t; return; }
@@ -755,7 +778,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     yhSummary();
   }
   function yhLoad(){ return api('GET',null,'?yitems=1').then(function(j){ YITEMS=j.items||[]; YAT=j.at||null; yhRender(); },function(e){ $('yhList').hidden=false; $('yhList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
-  $('yhQ').oninput=function(){ yhQs=$('yhQ').value||''; yhShown=30; yhRender(); };
+  $('yhQ').oninput=function(){ yhQs=$('yhQ').value||''; yhShown=30; $('yhQmsg').textContent=''; yhRender(); };
+  bulkBar({k:'yh',ns:[5,10,20,30],max:YMAX,sel:YSEL,vis:yhVisible,np:function(){return yhPicked().length;},grow:function(i){ if(i>=yhShown) yhShown=Math.ceil((i+1)/30)*30; },render:function(){ yhRender(); }});
   $('yhYmd').onchange=function(){ yhDays=$('yhYmd').selectedIndex+1; };
   $('yhHour').onchange=function(){ yhHour=+$('yhHour').value; };
   $('yhGo').onclick=function(){
