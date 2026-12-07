@@ -416,7 +416,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   // ---- 状態 ----
   var kind='nesage', mode='auto', count=5, when='now';
-  var ITEMS=[], picked={}, shown=60, BOOKED={};
+  var ITEMS=[], MRPAUSED=[], picked={}, shown=60, BOOKED={};
   var COUNTS=[5,10,20,30,50,100], ADDS=[5,10,20,30,50,100];
 
   // ---- タブ ----
@@ -472,7 +472,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('bulkDays').onchange=function(){ $('qmsg').textContent=''; };
   $('clearSel').onclick=function(){ picked={}; $('qmsg').textContent=''; renderItems(); summary(); };
   $('q').oninput=function(){ shown=60; renderItems(); }; $('sort').onchange=function(){ shown=60; renderItems(); };
-  function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; RKAT=j.rkAt||null; setHide('mr',(j.hide||{}).mr); setHide('rk',(j.hide||{}).rk); $('snap').textContent=j.at?(fmt(j.at)+' 時点の '+ITEMS.length+'点'):''; renderItems(); rkRender(); mrRender(); },function(e){ var m='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; $('plist').innerHTML=m; $('rkList').innerHTML=m; $('mrList').innerHTML=m; }); }
+  function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; MRPAUSED=j.paused||[]; RKAT=j.rkAt||null; setHide('mr',(j.hide||{}).mr); setHide('rk',(j.hide||{}).rk); $('snap').textContent=j.at?(fmt(j.at)+' 時点の '+ITEMS.length+'点'):''; renderItems(); rkRender(); mrRender(); },function(e){ var m='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; $('plist').innerHTML=m; $('rkList').innerHTML=m; $('mrList').innerHTML=m; }); }
   $('refresh').onclick=function(){ var b=$('refresh'); b.disabled=true; api('POST',{action:'refresh'}).then(function(){ b.textContent='頼みました（15分以内）'; },function(e){ b.disabled=false; $('msg').textContent=e.message; }); };
   $('addLinks').onclick=function(){ var ids=(($('links').value||'').match(/m\d{8,}/g)||[]), add=0;
     ids.forEach(function(id){ if(picked[id]||nPicked()>=100) return; var x=ITEMS.filter(function(i){return i.id===id;})[0]; picked[id]={id:id,title:x?x.title:'（リンクから）'+id,price:x?x.price:0}; add++; });
@@ -725,8 +725,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function mrPrice(x){ return Object.prototype.hasOwnProperty.call(MRP,x.id)?MRP[x.id]:x.price; }
   function mrOk(v){ return v>=300&&v<=9999999&&Math.floor(v)===v; }
   function mrTOk(t){ var s=String(t).replace(/^[\s　]+|[\s　]+$/g,''); return s.length>=1&&String(t).length<=40; }
-  function mrAll(){ var a=ITEMS.filter(function(x){return !MRBOOK[x.id]&&!HIDE.mr[x.id];}).map(function(x,i){ return {x:x,i:i}; });
-    a.sort(function(p,q){ var c=(p.x.created||0)-(q.x.created||0); return c?c:q.i-p.i; });
+  // 並び：①公開停止中でどこでも売れていない物 → ②いいね20以上（多い順） → ③ほかは出品が古い順（2026-12-08 ユーザー要望）
+  var MRLK=20;
+  function mrPool(){ return MRPAUSED.concat(ITEMS); }
+  function mrRank(x){ return x.ps?0:((x.lk||0)>=MRLK?1:2); }
+  function mrAll(){ var a=mrPool().filter(function(x){return !MRBOOK[x.id]&&!HIDE.mr[x.id];}).map(function(x,i){ return {x:x,i:i}; });
+    a.sort(function(p,q){ var r=mrRank(p.x)-mrRank(q.x); if(r) return r; if(r===0&&mrRank(p.x)===1){ var l=(q.x.lk||0)-(p.x.lk||0); if(l) return l; } var c=(p.x.created||0)-(q.x.created||0); return c?c:q.i-p.i; });
     return a.map(function(o){return o.x;}); }
   function mrVisible(){ var ws=mrQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return mrAll().filter(function(x){ var t=String(x.title).toLowerCase(); return ws.every(function(w){return t.indexOf(w)>=0;}); }); }
   function mrPicked(){ return mrAll().filter(function(x){return MRSEL[x.id];}); }
@@ -746,13 +750,15 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   }
   function mrRender(){
     var a=mrVisible(), all=mrAll(), L=$('mrList'), byId={}, ho={sel:MRSEL,render:mrRender};
-    hideBox('mr',ITEMS,ho);
-    $('mrHead').innerHTML=ITEMS.length?'メルカリで出品中の物：'+all.length+'点'+(mrQs?'（しぼり込み '+a.length+'点）':''):'読み込み中…';
+    hideBox('mr',mrPool(),ho);
+    var nps=all.filter(function(x){return x.ps;}).length, nlk=all.filter(function(x){return !x.ps&&(x.lk||0)>=MRLK;}).length;
+    $('mrHead').innerHTML=ITEMS.length?'メルカリの再出品の候補：'+all.length+'点'+(mrQs?'（しぼり込み '+a.length+'点）':'')
+      +((nps||nlk)?'<div class="s2" style="font-weight:400;font-size:12.5px;color:var(--sub);margin-top:4px">上から、'+(nps?'<b>公開停止中で、どこでも売れていない物 '+nps+'点</b>':'')+(nps&&nlk?'、':'')+(nlk?'<b>いいね'+MRLK+'以上 '+nlk+'点</b>（多い順。再出品すると、いいねは0に戻ります）':'')+'、ほかは出品が古い順</div>':''):'読み込み中…';
     if(!a.length){ L.innerHTML=ITEMS.length?'<div class="empty">'+(all.length?'当てはまる物はありません。':'再出品できる物はありません。')+'</div>':'<div class="empty">読み込み中…</div>'; mrSummary(); return; }
     a.forEach(function(x){ byId[x.id]=x; });
     L.innerHTML=a.slice(0,mrShown).map(function(x){ var s=!!MRSEL[x.id];
       return '<div class="rkr'+(s?' sel':'')+'" data-id="'+esc(x.id)+'"><a class="rkth" href="https://jp.mercari.com/item/'+esc(x.id)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""></a>'
-        +'<div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">今 '+yen(x.price)+'</div>'
+        +'<div class="tx"><div class="nm">'+esc(x.title)+'</div><div class="mt">'+(x.ps?'公開停止中 '+yen(x.price)+'<span class="tag">どこでも売れていない</span>':'今 '+yen(x.price))+((x.lk||0)>=MRLK?'<span class="tag" style="background:var(--t1);color:var(--c1)">♥ '+x.lk+'</span>':'')+'</div>'
         +'<div class="rkin mrin mrtr"><span>新題名</span><textarea class="mrti" maxlength="40" rows="3" aria-label="新しい題名">'+esc(mrTitle(x))+'</textarea></div>'
         +'<div class="rkin mrin"><span>新値段 ¥</span><input type="text" class="mrpr" inputmode="numeric" pattern="[0-9]*" value="'+mrPrice(x)+'" aria-label="新しい値段"></div>'+HB+'</div><div class="ck">'+(s?'✓':'')+'</div></div>'; }).join('')
       +(a.length>mrShown?'<button class="more" id="mrMore">もっと見る（あと'+(a.length-mrShown)+'点）</button>':'');
@@ -772,9 +778,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   bulkBar({k:'mr',ns:[3,5,10],max:MRMAX,sel:MRSEL,vis:mrVisible,pk:mrPicked,min:300,base:function(x){return x.price;},setP:function(x,v){ MRP[x.id]=v; },resetP:function(x){ delete MRP[x.id]; },np:function(){return mrPicked().length;},grow:function(i){ if(i>=mrShown) mrShown=Math.ceil((i+1)/30)*30; },render:function(){ mrRender(); }});
   $('mrGo').onclick=function(){
     var p=mrPicked(); if(!p.length) return;
-    $('mrCT').textContent=p.length+' 点をメルカリで再出品します。今の出品は公開停止にして、新しく出品します。よいですか？';
+    var nps=p.filter(function(x){return x.ps;}).length;
+    $('mrCT').textContent=p.length+' 点をメルカリで再出品します。'+(nps<p.length?'出品中の物は公開停止にしてから、':'')+(nps?'公開停止中の物はそのまま、':'')+'新しく出品します。よいですか？';
     $('mrCL').innerHTML=p.map(function(x){ var same=mrTitle(x).replace(/^[\s　]+|[\s　]+$/g,'')===x.title;
-      return '<li><span class="t" style="white-space:normal">'+esc(mrTitle(x))+'</span><div class="p">'+yen(x.price)+' → <b style="color:var(--ink,inherit)">'+yen(mrPrice(x))+'</b></div></li>'+(same?'<li style="border-top:0;padding-top:0;color:var(--red)">⚠ 題名が前と同じです</li>':''); }).join('');
+      return '<li><span class="t" style="white-space:normal">'+(x.ps?'<span class="tag" style="margin:0 4px 0 0">停止中</span>':'')+esc(mrTitle(x))+'</span><div class="p">'+yen(x.price)+' → <b style="color:var(--ink,inherit)">'+yen(mrPrice(x))+'</b></div></li>'+(same?'<li style="border-top:0;padding-top:0;color:var(--red)">⚠ 題名が前と同じです</li>':''); }).join('');
     $('mrConf').hidden=false;
   };
   $('mrNo').onclick=function(){ $('mrConf').hidden=true; };

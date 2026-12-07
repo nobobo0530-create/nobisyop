@@ -12,6 +12,7 @@ const ROW = 'nesage';
 const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
 const YITEMS_ROW = 'nesageYItems'; // Mac が読んだ、ヤフオクで落札者なしで終わった物の一覧（再出品の候補）
 const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
+const MREXTRA_ROW = 'nesageMrExtra'; // メルカリ再出品の候補を足す物：いいねの数（likes）と、公開停止中でどこでも売れていない物（paused）。2026-12-08 ユーザー要望
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
 const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
@@ -49,6 +50,12 @@ const ymdOk = s => {
 const YID = /^[a-z]?\d{8,12}$/; // 数字だけの番号もある
 const ONEYEN = /(?<![0-9０-９,，.])[1１]\s*円\s*(スタ|[〜~～])|(?<![0-9０-９,，.])[1１]\s*スタ(?!イ)|(?<![0-9０-９,，.])[1１]円出品/; // 題名の「1円〜」「1スタ」
 const yLow = x => x.mode === 'auction' && ((Number(x.start) || 0) < YLOW || ONEYEN.test(String(x.title || '')));
+async function loadMrExtra() {
+  try {
+    const r = await sb(`app_settings?select=data&id=eq.${MREXTRA_ROW}`);
+    return (Array.isArray(r) && r[0] && r[0].data) || {};
+  } catch (e) { return {}; }
+}
 async function loadHide() {
   try {
     const r = await sb(`app_settings?select=data&id=eq.${HIDE_ROW}`);
@@ -136,8 +143,24 @@ export default async function handler(req, res) {
             });
           });
         } catch (e) { /* 重ねられなくても一覧はそのまま出す */ }
+        // いいねの数（lk）を重ね、公開停止中でどこでも売れていない物（paused）を別に返す（再出品タブだけで使う）。
+        // 再出品の予約に入った物・再出品できた物・今メルカリで出品中の物は paused から外す。
+        let paused = [], likesAt = null, pausedAt = null;
+        try {
+          const ex = await loadMrExtra();
+          const lk = ex.likes || {};
+          items.forEach(x => { if (lk[x.id] > 0) x.lk = lk[x.id]; });
+          likesAt = ex.likesAt || null; pausedAt = ex.pausedAt || null;
+          const used = new Set(items.map(x => x.id));
+          rvs.forEach(rv => {
+            if (rv.kind !== 'mrelist') return;
+            if (rv.status === 'waiting' || rv.status === 'running') (rv.items || []).forEach(x => used.add(x.id));
+            (rv.results || []).forEach(x => { if (x.ok === true) used.add(x.id); });
+          });
+          paused = (ex.paused || []).filter(x => !used.has(x.id)).map(x => ({ ...x, ps: 1 }));
+        } catch (e) { /* 読めなくても一覧は出す */ }
         const hd = await loadHide();
-        return res.status(200).json({ ok: true, items, at: it.at || null, rkAt: it.rkAt || null, hide: { mr: hd.mr, rk: hd.rk } });
+        return res.status(200).json({ ok: true, items, paused, likesAt, pausedAt, at: it.at || null, rkAt: it.rkAt || null, hide: { mr: hd.mr, rk: hd.rk } });
       }
       return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
     }
@@ -234,6 +257,9 @@ export default async function handler(req, res) {
         const booked = new Set();
         d.reservations.forEach(r => { if (r.kind === 'mrelist' && (r.status === 'waiting' || r.status === 'running')) (r.items || []).forEach(x => booked.add(x.id)); });
         if (items.some(x => booked.has(x.id))) return res.status(409).json({ ok: false, error: 'もう再出品待ちに入っています' });
+        // 公開停止中の候補は、Mac が「公開停止」の手順を飛ばせるように印（ps）を付ける。印はアプリからではなく、ここの一覧で決める
+        const pz = new Set(((await loadMrExtra()).paused || []).map(x => x.id));
+        items.forEach(x => { if (pz.has(x.id)) x.ps = 1; });
       }
       if (isYh) {
         if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
@@ -339,6 +365,24 @@ export default async function handler(req, res) {
       d.refreshWanted = null;
       await save(d);
       return res.status(200).json({ ok: true, n: items.length });
+    }
+    // Mac が調べた、メルカリのいいねの数と、公開停止中でどこでも売れていない物（再出品の候補）。送った方だけ置き換える
+    if (b.action === 'mrextra') {
+      const ex = await loadMrExtra();
+      if (b.likes && typeof b.likes === 'object') {
+        const lk = {};
+        Object.keys(b.likes).slice(0, 1500).forEach(k => { const n = Number(b.likes[k]); if (/^m\d{6,}$/.test(k) && Number.isInteger(n) && n > 0 && n < 100000) lk[k] = n; });
+        ex.likes = lk; ex.likesAt = nowIso();
+      }
+      if (Array.isArray(b.paused)) {
+        ex.paused = b.paused.slice(0, 300).map(x => ({
+          id: String(x.id || ''), title: String(x.title || '').slice(0, 80), price: Number(x.price) || 0,
+          created: Number(x.created) || 0, thumb: String(x.thumb || '').slice(0, 200), note: String(x.note || '').slice(0, 60),
+        })).filter(x => /^m\d{6,}$/.test(x.id));
+        ex.pausedAt = nowIso();
+      }
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: MREXTRA_ROW, data: ex }]) });
+      return res.status(200).json({ ok: true, likes: Object.keys(ex.likes || {}).length, paused: (ex.paused || []).length });
     }
     // Mac が調べた、ヤフオクで落札者なしで終わった物の一覧
     if (b.action === 'yitems') {
