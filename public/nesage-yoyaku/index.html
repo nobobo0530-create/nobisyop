@@ -373,17 +373,31 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var $=function(id){return document.getElementById(id);};
   var KEY='';
   try{ var qk=new URLSearchParams(location.search).get('k'); if(qk){ KEY=qk; try{localStorage.setItem('nesageKey',qk);}catch(e){} } else { KEY=localStorage.getItem('nesageKey')||''; } }catch(e){}
-  if(!KEY){ $('app').innerHTML='<div class="card nokey">合言葉つきのリンクから開いてください。<br>（Claude が送ったリンクです）</div>'; $('bar').hidden=true; $('tabs').hidden=true; $('subtabs').hidden=true; return; }
+  if(!KEY){
+    // ホーム画面に追加し直した時は合言葉が空になる（アイコンごとに別の保存場所のため）。前のアイコンでコピーして、ここに貼り付ける（2026-12-07）
+    $('app').innerHTML='<div class="card nokey">合言葉を入れてください。<br>前からある「値下げ&amp;出品」（または「フリマアプリ値下げ」）のアイコンを開き、右上の「🔑 合言葉をコピー」→ ここに貼り付け。'
+      +'<input id="keyIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ここに貼り付け" style="width:100%;margin-top:12px;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font-size:16px;background:var(--card);color:var(--ink)">'
+      +'<button class="go" id="keyGo" style="margin-top:12px">使う</button><div id="keyMsg" style="margin-top:8px;color:#c0392b" hidden></div></div>';
+    $('bar').hidden=true; $('tabs').hidden=true; $('subtabs').hidden=true; $('toDraft').hidden=true;
+    $('keyGo').onclick=function(){
+      var k=($('keyIn').value||'').trim(), m=$('keyMsg'); if(!k){ m.textContent='貼り付けてから押してください'; m.hidden=false; return; }
+      $('keyGo').disabled=true; m.hidden=true;
+      fetch('/api/nesage',{headers:{'x-nesage-key':k},cache:'no-store'}).then(function(r){ return r.json().then(function(j){ return r.ok&&j.ok; },function(){ return false; }); })
+        .then(function(ok){ if(!ok) throw 0; try{ localStorage.setItem('nesageKey',k); }catch(e){} location.reload(); })
+        .catch(function(){ $('keyGo').disabled=false; m.textContent='合言葉が違うようです。もう一度コピーして貼り付けてください'; m.hidden=false; });
+    };
+    return;
+  }
   // 「メルカリ写真 編集」アプリ（mercari-photo-pwa）の下書き画面へ合言葉を渡す（2026-12-06）。別のアプリなので、コピー→貼り付けで1回だけ渡す
   $('toDraft').onclick=function(){
-    var done=function(){ $('toDraft').textContent='✓ コピーしました'; bellMsg('メルカリ写真 編集アプリで「📝 メルカリの下書きに保存」を押し、出てきた欄に貼り付けてください。'); };
+    var done=function(){ $('toDraft').textContent='✓ コピーしました'; bellMsg('貼り付け先：新しく追加した「値下げ&出品」の最初の画面、または「下書き作成」アプリで「📝 メルカリの下書きに保存」を押して出てくる欄。'); };
     try{ navigator.clipboard.writeText(KEY).then(done,function(){ window.prompt('この合言葉をコピーしてください',KEY); }); }catch(e){ window.prompt('この合言葉をコピーしてください',KEY); }
   };
   // 下書きを使い始めたら（通知をオンにした・1回でも送った）、このボタンは消す（2026-12-06 ユーザー「はい」）
   try{
     var hdr={headers:{'x-nesage-key':KEY},cache:'no-store'};
     Promise.all([fetch('/api/shitagaki?push=1',hdr).then(function(r){return r.json()}),fetch('/api/shitagaki',hdr).then(function(r){return r.json()})])
-      .then(function(a){ if(((a[0].subs||[]).length)||((a[1].jobs||[]).length)) $('toDraft').hidden=true; }).catch(function(){});
+      .then(function(a){ /* 2026-12-07：ホーム画面に追加し直す時に要るので、隠さず出したままにする */ }).catch(function(){});
   }catch(e){}
 
   function api(method,body,qs){
