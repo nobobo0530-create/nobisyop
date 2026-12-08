@@ -15,6 +15,22 @@ const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コ
 const MREXTRA_ROW = 'nesageMrExtra'; // メルカリ再出品の候補を足す物：いいねの数（likes）と、公開停止中でどこでも売れていない物（paused）。2026-12-08 ユーザー要望
 const STOP_ROW = 'nesageStop'; // 売れた物が、ほかのサイトにまだ出ている時の「出品停止の候補」（Mac の stop_push.py が送る）。2026-12-08 ユーザー要望
 const STOPID = /^(mercari|rakuma|yahoo):[A-Za-z0-9]{6,40}$/;
+const STOPDONE_ROW = 'nesageStopDone'; // 「出品停止にする」で Mac が止められた物 {id: {at, how}}。候補の一覧とは別の行（候補は棚卸しのたびに置き換わるため）
+async function loadStopDone() {
+  try {
+    const r = await sb(`app_settings?select=data&id=eq.${STOPDONE_ROW}`);
+    const d = (Array.isArray(r) && r[0] && r[0].data) || {};
+    return d.done && typeof d.done === 'object' ? d.done : {};
+  } catch (e) { return {}; }
+}
+async function addStopDone(list) { // list: [{id, how}]
+  const done = await loadStopDone();
+  list.forEach(x => { if (STOPID.test(x.id)) done[x.id] = { at: nowIso(), how: String(x.how || '').slice(0, 60) }; });
+  const keys = Object.keys(done).sort((a, b) => (done[b].at > done[a].at ? 1 : -1)).slice(0, 300);
+  const keep = {}; keys.forEach(k => { keep[k] = done[k]; });
+  await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: STOPDONE_ROW, data: { done: keep } }]) });
+}
+const PICK_KINDS = ['rakuma', 'yahoo', 'mrelist', 'stop']; // 商品を選んで入れる予約（時刻の重なりを見ない・6時間まで待つ）
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
 const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
@@ -93,7 +109,18 @@ export default async function handler(req, res) {
       if (req.query && req.query.stop) {
         const r = await sb(`app_settings?select=data&id=eq.${STOP_ROW}`);
         const st = (Array.isArray(r) && r[0] && r[0].data) || {};
-        return res.status(200).json({ ok: true, items: st.items || [], at: st.at || null, sentAt: st.sentAt || null, done: (await loadHide()).st });
+        // 出品停止の予約の様子を重ねる：wait＝Mac が止めるのを待っている／fail＝止められなかった（理由）／stopped＝止めた
+        const sd = await loadStopDone();
+        let rvs = [];
+        try { rvs = (await load()).reservations; } catch (e) { /* 読めなくても一覧は出す */ }
+        const wait = new Set(), fail = {};
+        rvs.slice().reverse().forEach(rv => { // 古い順に見て、新しい結果で上書きする
+          if (rv.kind !== 'stop') return;
+          if (rv.status === 'waiting' || rv.status === 'running') (rv.items || []).forEach(x => wait.add(x.id));
+          (rv.results || []).forEach(x => { if (x.id && x.ok === false) fail[x.id] = x.why || '止められませんでした'; if (x.id && x.ok === true) delete fail[x.id]; });
+        });
+        const items = (st.items || []).map(x => ({ ...x, ...(sd[x.id] ? { stopped: sd[x.id] } : wait.has(x.id) ? { wait: 1 } : fail[x.id] ? { fail: fail[x.id] } : {}) }));
+        return res.status(200).json({ ok: true, items, at: st.at || null, sentAt: st.sentAt || null, done: (await loadHide()).st });
       }
       if (req.query && req.query.yitems) {
         const r = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
@@ -137,7 +164,7 @@ export default async function handler(req, res) {
           items.forEach(x => { byId[x.id] = x; if (x.title) byTitle[x.title] = x; });
           const snapAt = it.at ? new Date(it.at).getTime() / 1000 : 0;
           rvs.forEach(rv => {
-            if (!(rv.status === 'done' || rv.status === 'failed') || !rv.finishedAt || rv.kind === 'del' || rv.kind === 'rakuma' || rv.kind === 'yahoo' || rv.kind === 'mrelist') return;
+            if (!(rv.status === 'done' || rv.status === 'failed') || !rv.finishedAt || rv.kind === 'del' || PICK_KINDS.includes(rv.kind)) return;
             const t = Math.floor(new Date(rv.finishedAt).getTime() / 1000);
             const ids = {}; (rv.items || []).forEach(x => { ids[x.title] = x.id; });
             (rv.results || []).forEach(x => {
@@ -233,6 +260,13 @@ export default async function handler(req, res) {
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: STOP_ROW, data: { items, at: S(b.at, 20), sentAt: nowIso() } }]) });
       return res.status(200).json({ ok: true, n: items.length });
     }
+    // 止めた物の印を Mac から直接つける（予約の外で止めた物。12/8 にラクマ3点を下書きに戻した分）
+    if (b.action === 'stopmark') {
+      const list = (Array.isArray(b.items) ? b.items : []).filter(x => x && STOPID.test(String(x.id || ''))).slice(0, 50).map(x => ({ id: String(x.id), how: String(x.how || '') }));
+      if (!list.length) return res.status(400).json({ ok: false, error: '印をつける物が読めません' });
+      await addStopDone(list);
+      return res.status(200).json({ ok: true, n: list.length });
+    }
     // Mac が再出品できた物を、その場で一覧から外す（結果が届かずに止まっても、出し終えた物が一覧に残らないように。2026-12-07）
     if (b.action === 'ydone') {
       const ids = new Set((Array.isArray(b.ids) ? b.ids : []).map(x => String(x || '')).filter(x => YID.test(x)).slice(0, 200));
@@ -256,6 +290,25 @@ export default async function handler(req, res) {
     const d = await load();
     const find = id => d.reservations.find(r => r.id === id);
 
+    if (b.action === 'reserve' && b.kind === 'stop') {
+      // 出品停止：停止候補タブで、ユーザーが「出品停止にする」を押した物だけ（2026-12-08 ユーザー「出品停止にするってボタンを押したら、出品停止にするように」）
+      const S = (v, n) => String(v == null ? '' : v).slice(0, n);
+      const cand = {};
+      try { const r0 = await sb(`app_settings?select=data&id=eq.${STOP_ROW}`); (((Array.isArray(r0) && r0[0] && r0[0].data) || {}).items || []).forEach(x => { cand[x.id] = x; }); } catch (e) { /* 下で弾く */ }
+      const ids = (Array.isArray(b.items) ? b.items : []).map(x => S(x && x.id, 50)).filter(id => STOPID.test(id) && cand[id]).slice(0, 10);
+      if (!ids.length) return res.status(400).json({ ok: false, error: '止める出品が、停止候補の中に見つかりません（一覧が新しくなったのかもしれません）' });
+      const sd = await loadStopDone();
+      if (ids.some(id => sd[id])) return res.status(409).json({ ok: false, error: 'もう止めてあります' });
+      const booked = new Set();
+      d.reservations.forEach(r => { if (r.kind === 'stop' && (r.status === 'waiting' || r.status === 'running')) (r.items || []).forEach(x => booked.add(x.id)); });
+      if (ids.some(id => booked.has(id))) return res.status(409).json({ ok: false, error: 'もう停止待ちに入っています' });
+      const items = ids.map(id => { const c = cand[id]; return { id, site: c.site, lid: c.lid, title: S(c.title, 120), price: c.price || 0, url: c.url || '', mgmt: c.mgmt || '' }; });
+      const r = { id: 'r' + Date.now().toString(36), at: nowIso(), count: items.length, status: 'waiting', createdAt: nowIso(), kind: 'stop', mode: 'pick', items, comment: '' };
+      d.reservations.unshift(r);
+      d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
+      await save(d);
+      return res.status(200).json({ ok: true, reservation: r });
+    }
     if (b.action === 'reserve') {
       const isYh = b.kind === 'yahoo';
       const items = Array.isArray(b.items) ? b.items.filter(x => (isYh ? YID : /^m\d{6,}$/).test(String(x.id || ''))).slice(0, MAX_COUNT)
@@ -308,7 +361,7 @@ export default async function handler(req, res) {
       const at = ((isRk || isYh || isMr) && !b.at) ? new Date() : new Date(b.at);
       if (!(count >= 1 && count <= MAX_COUNT)) return res.status(400).json({ ok: false, error: `点数は1〜${MAX_COUNT}` });
       if (isNaN(at.getTime())) return res.status(400).json({ ok: false, error: '時刻が読めません' });
-      if (!isRk && !isYh && !isMr && d.reservations.some(r => r.kind !== 'rakuma' && r.kind !== 'yahoo' && r.kind !== 'mrelist' && r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
+      if (!isRk && !isYh && !isMr && d.reservations.some(r => !PICK_KINDS.includes(r.kind) && r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
         return res.status(409).json({ ok: false, error: '同じ時間帯にもう予約があります' });
       const r = { id: 'r' + Date.now().toString(36), at: at.toISOString(), count, status: 'waiting', createdAt: nowIso() };
       if (items) { r.mode = 'pick'; r.items = items; }
@@ -348,7 +401,7 @@ export default async function handler(req, res) {
       }
       if ('comment' in o) r.comment = o.comment;
       if (o.items && o.items.length) {
-        r.mode = 'pick'; r.items = o.items.filter(x => (o.kind === 'rakuma' || o.kind === 'yahoo' || o.kind === 'mrelist' ? !doneIds.has(x.id) : !doneTitles.has(x.title))); r.count = r.items.length;
+        r.mode = 'pick'; r.items = o.items.filter(x => (PICK_KINDS.includes(o.kind) ? !doneIds.has(x.id) : !doneTitles.has(x.title))); r.count = r.items.length;
       } else r.count = Math.max(0, (Number(o.count) || 0) - doneTitles.size);
       if (!r.count) return res.status(400).json({ ok: false, error: 'もう全部済んでいます' });
       d.reservations.unshift(r);
@@ -441,7 +494,7 @@ export default async function handler(req, res) {
       // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時
       d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
       // 予定より30分以上遅れた予約は動かさない（Mac が眠っていた時に、思わぬ時間に始まらないように）
-      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > (r.kind === 'rakuma' || r.kind === 'yahoo' || r.kind === 'mrelist' ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
+      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
       const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => (x.at > y.at ? 1 : -1))[0];
       const running = d.reservations.find(r => r.status === 'running');
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
@@ -454,11 +507,17 @@ export default async function handler(req, res) {
       r.status = b.status === 'failed' ? 'failed' : 'done';
       r.finishedAt = nowIso();
       r.results = Array.isArray(b.results) ? b.results.slice(0, MAX_COUNT).map(x => ({
-        title: String(x.title || '').slice(0, 80), ...((r.kind === 'yahoo' ? YID : /^m\d{6,}$/).test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, ...(r.kind === 'yahoo' ? { buy: Number(x.buy) || 0 } : {}), comment: !!x.comment, top: !!x.top, ok: !!x.ok,
+        title: String(x.title || '').slice(0, 80), ...((r.kind === 'stop' ? STOPID : r.kind === 'yahoo' ? YID : /^m\d{6,}$/).test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, ...(r.kind === 'yahoo' ? { buy: Number(x.buy) || 0 } : {}), comment: !!x.comment, top: !!x.top, ok: !!x.ok,
         ...(typeof x.url === 'string' && x.url.startsWith(r.kind === 'yahoo' ? 'https://auctions.yahoo.co.jp/jp/auction/' : r.kind === 'mrelist' ? 'https://jp.mercari.com/item/' : 'https://item.fril.jp/') ? { url: x.url.slice(0, 200) } : {}),
         ...(x.why ? { why: String(x.why).slice(0, 80) } : {}),
       })) : [];
       r.note = String(b.note || '').slice(0, 300);
+      if (r.kind === 'stop') {
+        const how = { rakuma: 'ラクマの下書きに戻しました', mercari: 'メルカリで公開停止にしました', yahoo: 'ヤフオクの出品を取り消しました' };
+        const site = {}; (r.items || []).forEach(x => { site[x.id] = x.site; });
+        const ok = r.results.filter(x => x.ok && x.id && site[x.id]).map(x => ({ id: x.id, how: how[site[x.id]] }));
+        if (ok.length) await addStopDone(ok);
+      }
       await save(d);
       return res.status(200).json({ ok: true });
     }

@@ -97,7 +97,16 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .str .mt{font-size:12.5px;color:var(--sub);margin-top:4px;line-height:1.5;font-variant-numeric:tabular-nums}
 .str .bt{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .sbtn{display:inline-flex;align-items:center;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;min-height:34px;padding:0 12px;font-size:13px;font-weight:800;text-decoration:none}
-.sbtn.ok{border-color:transparent;background:var(--accent);color:var(--accent-ink)}
+.sbtn.stopb{border-color:transparent;background:var(--red);color:#fff}
+.sbtn.stopb.cf{background:var(--ink);color:var(--card)}
+.sbtn:disabled{opacity:.5}
+.str .self{border:0;background:transparent;color:var(--sub);font-size:12.5px;text-decoration:underline;padding:6px 2px}
+.str .stw{font-size:12.5px;font-weight:800;margin-top:6px;line-height:1.5}
+.str .stw.wait{color:var(--warn)}
+.str .stw.fail{color:var(--red)}
+.str .stw.done{color:var(--ok)}
+.str.dn{opacity:.75}
+.sth{font-size:13.5px;font-weight:800;margin:16px 0 0;padding-top:12px;border-top:1.5px solid var(--line)}
 .hidbox .hr{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
 .hidbox .hr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub)}
 .tools{display:flex;gap:8px;margin-top:10px}
@@ -546,12 +555,19 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var ST={waiting:'待ち',running:'実行中',done:'完了',failed:'うまくいかず',cancelled:'取り消し'};
   function card(r){
     var dl=r.kind==='del', c=r.kind==='comment'||dl, res=r.results||[];
-    var rkm=r.kind==='rakuma', yhm=r.kind==='yahoo', mrm=r.kind==='mrelist';
-    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(mrm?'メルカリ再出品 '+r.count+'点':yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
+    var rkm=r.kind==='rakuma', yhm=r.kind==='yahoo', mrm=r.kind==='mrelist', stm=r.kind==='stop';
+    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(stm?'出品停止 '+r.count+'点':mrm?'メルカリ再出品 '+r.count+'点':yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
       +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):''))+'</div></div><span class="pill '+r.status+'">'+ST[r.status]+'</span></div>';
     var ids={}; (r.items||[]).forEach(function(x){ ids[x.title]=x.id; });
     var lk=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="'+(yhm?'https://auctions.yahoo.co.jp/jp/auction/':'https://jp.mercari.com/item/')+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
-    if(mrm){
+    if(stm){
+      var sit={}; (r.items||[]).forEach(function(x){ sit[x.id]=x; });
+      var sl=function(x){ var it=sit[x.id]||{}; return (it.url?'<a class="t" href="'+esc(it.url)+'" target="_blank" rel="noopener">':'<span class="t">')+esc((SN[it.site]?SN[it.site]+'　':'')+(it.title||x.title))+(it.url?'</a>':'</span>'); };
+      if(res.length){ var sok=res.filter(function(x){return x.ok;}).length;
+        h+='<div class="rsum">'+sok+'点の出品を止めました'+(sok<res.length?'（止められなかった物 '+(res.length-sok)+'点）':'')+'</div><ul class="res rkres">'+res.map(function(x){ return '<li>'+sl(x)+'<div class="p">'+(x.ok?'<span class="okt">✓ 止めました</span>':'<span class="ngt">✗ '+esc(x.why||'止められませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul>'; }
+      else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<ul class="res rkres">'+r.items.map(function(x){ return '<li>'+sl(x)+'<div class="p">'+yen(x.price||0)+'</div></li>'; }).join('')+'</ul>';
+    }
+    else if(mrm){
       if(res.length){ var mok=res.filter(function(x){return x.ok;}).length;
         h+='<div class="rsum">'+mok+'点をメルカリで再出品しました'+(mok<res.length?'（出せなかった物 '+(res.length-mok)+'点）':'')+'</div>'
           +'<details open><summary>くわしく（題名を押すと商品ページ）</summary><ul class="res rkres">'+res.map(function(x){
@@ -593,7 +609,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function render(d){
     BOOKED={}; RETRIED={}; var rs=d.reservations||[];
     rs.forEach(function(r){ if(r.retryOf) RETRIED[r.retryOf]=1; });
-    rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind!=='rakuma'&&r.kind!=='yahoo'&&r.kind!=='mrelist') r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
+    rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind!=='rakuma'&&r.kind!=='yahoo'&&r.kind!=='mrelist'&&r.kind!=='stop') r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
     MRBOOK={}; rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind==='mrelist') r.items.forEach(function(x){ MRBOOK[x.id]=1; }); });
     if(ITEMS.length){ renderItems(); mrRender(); }
     var act=rs.filter(function(r){return r.status==='waiting'||r.status==='running';}).sort(function(x,y){return x.at>y.at?1:-1;});
@@ -658,29 +674,45 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   // ---- 停止候補（売れた物が、ほかのサイトにまだ出ている） ----
   var STITEMS=[], STAT=null, SN={mercari:'メルカリ',rakuma:'ラクマ',yahoo:'ヤフオク'}, SB={photo:'写真が同じ',mgmt:'管理番号が同じ',title:'題名がほぼ同じ',weak:'題名だけ同じ・別の物かも'};
   function stMd(s){ var m=/^\d{4}-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(s||''); return m?(+m[1])+'/'+(+m[2])+(m[3]?' '+(+m[3])+':'+m[4]:''):''; }
-  function stBadge(){ var n=STITEMS.filter(function(x){return !HIDE.st[x.id];}).length; $('stBadge').textContent=n; $('stBadge').hidden=!n; }
+  function stBadge(){ var n=STITEMS.filter(function(x){return !HIDE.st[x.id]&&!x.stopped&&!x.wait;}).length; $('stBadge').textContent=n; $('stBadge').hidden=!n; }
   function stLoad(){ return api('GET',null,'?stop=1').then(function(j){ STITEMS=(j.items||[]).slice().sort(function(a,b){ var x=(a.sale||{}).date||'', y=(b.sale||{}).date||''; return x<y?1:x>y?-1:0; }); STAT=j.at||null; setHide('st',j.done); stRender(); },function(e){ $('stHead').textContent='読み込めませんでした（'+e.message+'）'; }); }
   function stDo(id,on){
     if(on) HIDE.st[id]=1; else delete HIDE.st[id];
     stRender();
     api('POST',{action:'hide',tab:'st',ids:[id],on:on?1:0}).then(function(){},function(e){ if(on) delete HIDE.st[id]; else HIDE.st[id]=1; stRender(); $('stMsg').hidden=false; $('stMsg').textContent=(on?'記録できませんでした（':'戻せませんでした（')+e.message+'）'; });
   }
+  var STCF={}, STHOW={rakuma:'ラクマの下書きに戻します（消しません）',mercari:'メルカリで公開停止にします（消しません）',yahoo:'ヤフオクの出品を取り消します（入札が入っている時は止めません）'};
+  function stRow(x,done){ var s=x.sale||{}, im=(x.thumb||s.thumb);
+    var h='<div class="str'+(done?' dn':'')+'" data-id="'+esc(x.id)+'">'+(x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener">':'<span>')+(im?'<img loading="lazy" src="'+esc(im)+'" alt="" onerror="this.style.visibility=\'hidden\'">':'<img alt="">')+(x.url?'</a>':'</span>')
+      +'<div class="tx"><div class="wh">'+esc(SN[x.site]||'')+(done?' ':'に出品中 ')+yen(x.price)+(done?'':'<span class="tag">'+esc(SB[x.basis]||'')+'</span>')+'</div>'
+      +'<div class="nm">'+esc(x.title)+'</div>'
+      +'<div class="mt">売れた所：'+esc(SN[s.site]||'記録あり')+(s.date?' '+stMd(s.date):'')+(s.price?' '+yen(s.price):'')+(s.open?'（取引中）':'')+(!done&&s.title&&s.title!==x.title?'<br>'+esc(s.title):'')+'</div>';
+    if(done) return h+'<div class="stw done">✓ 停止済み：'+esc(x.stopped.how||'止めました')+'（'+stMd(new Date(new Date(x.stopped.at).getTime()+9*3600000).toISOString())+'）</div></div></div>';
+    if(x.wait) h+='<div class="stw wait">停止待ち：Mac が止めています。数分〜10分ほどで終わります</div>';
+    else if(x.fail) h+='<div class="stw fail">止められませんでした：'+esc(x.fail)+'</div>';
+    h+='<div class="bt">'+(x.wait?'':'<button class="sbtn stopb'+(STCF[x.id]?' cf':'')+'">'+(STCF[x.id]?'もう一度押すと止めます':(x.fail?'もう一度、出品停止にする':'出品停止にする'))+'</button>')
+      +(x.url?'<a class="sbtn" href="'+esc(x.url)+'" target="_blank" rel="noopener">出品を開く</a>':'')+'<button class="sbtn cp">題名をコピー</button></div>'
+      +(STCF[x.id]?'<div class="mt">'+esc(STHOW[x.site]||'')+'</div>':'')
+      +(x.wait?'':'<button class="self">自分で止めた・消した（一覧から外す）</button>')+'</div></div>';
+    return h; }
+  function stStop(id,b){
+    if(!STCF[id]){ STCF={}; STCF[id]=1; stRender(); setTimeout(function(){ if(STCF[id]){ delete STCF[id]; stRender(); } },6000); return; }
+    delete STCF[id]; b.disabled=true; b.textContent='送っています…';
+    api('POST',{action:'reserve',kind:'stop',items:[{id:id}]}).then(function(){ STITEMS.forEach(function(x){ if(x.id===id){ x.wait=1; delete x.fail; } }); stRender(); $('stMsg').hidden=false; $('stMsg').textContent='止める予約を入れました。Mac が止めたら「停止済み」に変わります。'; },
+      function(e){ b.disabled=false; stRender(); $('stMsg').hidden=false; $('stMsg').textContent='送れませんでした（'+e.message+'）'; });
+  }
   function stRender(){
-    var a=STITEMS.filter(function(x){return !HIDE.st[x.id];}), when=STAT?stMd(STAT)+' に調べた結果です。':'';
-    $('stHead').textContent=a.length?when+'出品を止めるか消したら「止めた」を押してください。発送前は、わざと残していてもかまいません。':(when+'今、止める候補はありません。');
-    $('stList').innerHTML=a.map(function(x){ var s=x.sale||{};
-      return '<div class="str" data-id="'+esc(x.id)+'">'+(x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener">':'<span>')+((x.thumb||s.thumb)?'<img loading="lazy" src="'+esc(x.thumb||s.thumb)+'" alt="" onerror="this.style.visibility=\'hidden\'">':'<img alt="">')+(x.url?'</a>':'</span>')
-        +'<div class="tx"><div class="wh">'+esc(SN[x.site]||'')+'に出品中 '+yen(x.price)+'<span class="tag">'+esc(SB[x.basis]||'')+'</span></div>'
-        +'<div class="nm">'+esc(x.title)+'</div>'
-        +'<div class="mt">売れた所：'+esc(SN[s.site]||'記録あり')+(s.date?' '+stMd(s.date):'')+(s.price?' '+yen(s.price):'')+(s.open?'（取引中）':'')+(s.title&&s.title!==x.title?'<br>'+esc(s.title):'')+'</div>'
-        +'<div class="bt">'+(x.url?'<a class="sbtn" href="'+esc(x.url)+'" target="_blank" rel="noopener">出品を開く</a>':'')+'<button class="sbtn cp">題名をコピー</button><button class="sbtn ok">止めた</button></div></div></div>'; }).join('');
+    var a=STITEMS.filter(function(x){return !HIDE.st[x.id]&&!x.stopped;}), dn=STITEMS.filter(function(x){return x.stopped;}), when=STAT?stMd(STAT)+' に調べた結果です。':'';
+    $('stHead').textContent=a.length?when+'「出品停止にする」を押すと、Mac がその出品を止めます（押した物だけ）。発送前に残しておきたい物は、そのままにしてください。':(when+'今、止める候補はありません。');
+    $('stList').innerHTML=a.map(function(x){ return stRow(x,false); }).join('')+(dn.length?'<div class="sth">停止済み（'+dn.length+'点）</div>'+dn.map(function(x){ return stRow(x,true); }).join(''):'');
     [].forEach.call($('stList').querySelectorAll('.str'),function(el){ var id=el.getAttribute('data-id'), x=STITEMS.filter(function(y){return y.id===id;})[0];
-      el.querySelector('.ok').onclick=function(){ stDo(id,true); };
-      el.querySelector('.cp').onclick=function(){ var b=this, ok=function(){ b.textContent='コピーしました'; setTimeout(function(){ b.textContent='題名をコピー'; },1500); };
+      var sb=el.querySelector('.stopb'); if(sb) sb.onclick=function(){ stStop(id,sb); };
+      var sf=el.querySelector('.self'); if(sf) sf.onclick=function(){ stDo(id,true); };
+      var cp=el.querySelector('.cp'); if(cp) cp.onclick=function(){ var b=this, ok=function(){ b.textContent='コピーしました'; setTimeout(function(){ b.textContent='題名をコピー'; },1500); };
         try{ navigator.clipboard.writeText(x.title).then(ok,function(){ window.prompt('題名をコピーしてください',x.title); }); }catch(e){ window.prompt('題名をコピーしてください',x.title); } };
     });
-    var d=STITEMS.filter(function(x){return HIDE.st[x.id];}), B=$('stHid');
-    B.innerHTML=d.length?'<button class="link" id="stHidT">'+(HOPEN.st?'▾':'▸')+' 「止めた」にした物：'+d.length+'点'+(HOPEN.st?'':'（押すと出ます）')+'</button>'
+    var d=STITEMS.filter(function(x){return HIDE.st[x.id]&&!x.stopped;}), B=$('stHid');
+    B.innerHTML=d.length?'<button class="link" id="stHidT">'+(HOPEN.st?'▾':'▸')+' 自分で止めた・消した物：'+d.length+'点'+(HOPEN.st?'':'（押すと出ます）')+'</button>'
       +(HOPEN.st?d.map(function(x){ return '<div class="hr" data-id="'+esc(x.id)+'"><span>'+esc(SN[x.site]||'')+'　'+esc(x.title)+'</span><button class="link">戻す</button></div>'; }).join(''):''):'';
     if(d.length){ $('stHidT').onclick=function(){ HOPEN.st=!HOPEN.st; stRender(); }; [].forEach.call(B.querySelectorAll('.hr'),function(el){ el.querySelector('button').onclick=function(){ stDo(el.getAttribute('data-id'),false); }; }); }
     stBadge();
@@ -990,7 +1022,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); },function(){});
   load();
   stLoad();
-  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); if(tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhLoad(); } });
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); stLoad(); if(tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhLoad(); } });
   setInterval(function(){ if(!document.hidden) load(); },60000);
 })();
 </script>
