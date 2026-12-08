@@ -15,7 +15,7 @@ function yen(n) { return '¥' + Number(n || 0).toLocaleString('ja-JP'); }
 
 function describe(r) {
   var res = r.results || [];
-  var dl = r.kind === 'del', c = r.kind === 'comment' || dl;
+  var dl = r.kind === 'del', c = r.kind === 'comment' || dl || !!r.conly; // conly＝ラクマのコメントだけ
   if (r.kind === 'rakuma') { // ラクマへ出す予約（2026-12-07）
     var ok = res.filter(function (x) { return x.ok; }), ng = res.length - ok.length;
     if (!ok.length) return { title: 'ラクマ出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
@@ -30,6 +30,11 @@ function describe(r) {
     var yok = res.filter(function (x) { return x.ok; }), yng = res.length - yok.length;
     if (!yok.length) return { title: 'ヤフオク再出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: 'ヤフオクに ' + yok.length + '点 再出品しました', body: yok[0].title.slice(0, 24) + ' ' + yen(yok[0].after) + (yok.length > 1 ? ' ほか' : '') + (yng ? '（出せず ' + yng + '点）' : '') };
+  }
+  if (r.kind === 'stop') { // 二重売れ防止（出品を止める）の予約。2026-12-08 これが無くて「値下げ完了 0点」と出ていた
+    var sok = res.filter(function (x) { return x.ok; }), sng = res.length - sok.length;
+    if (!sok.length) return { title: '出品停止：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
+    return { title: '出品を ' + sok.length + '点 止めました', body: (r.note ? r.note.slice(0, 40) + '。' : '') + sok[0].title.slice(0, 24) + (sok.length > 1 ? ' ほか' : '') + (sng ? '（止められず ' + sng + '点）' : '') };
   }
   if (r.status === 'failed') {
     return { title: '値下げ予約：うまくいきませんでした', body: (r.note || '').slice(0, 120) || '予約と結果を見てください' };
