@@ -741,8 +741,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     $(o.k+'Clr').onclick=function(){ Object.keys(o.sel).forEach(function(id){ delete o.sel[id]; }); $(o.k+'Qmsg').textContent=''; o.render(); };
     // 選んだ物をまとめて値引き（2026-12-07 ユーザー「まとめて1000円値引きか、5％引きとか選べるように」）。
     // 元の値段（前回・今・メルカリ）から引く。2回押しても重ならない。%引きは10円未満を切り捨て。元の半分より安くなる物・下限より安くなる物は変えない
-    DISCS.forEach(function(d){ var b=document.createElement('button'); b.textContent=d.t; b.onclick=function(){
-      var p=o.pk(), done=0, skip=0, f=function(v){ return d.yen?v-d.yen:Math.floor(v*(100-d.pct)/1000)*10; };
+    (o.discs||DISCS).forEach(function(d){ var b=document.createElement('button'); b.textContent=d.t; b.onclick=function(){
+      var p=o.pk(), done=0, skip=0, f=function(v){ return d.fn?d.fn(v):d.yen?v-d.yen:Math.floor(v*(100-d.pct)/1000)*10; };
       if(!p.length){ $(o.k+'Qmsg').textContent='先に、値引きする物を選んでください。'; return; }
       p.forEach(function(x){ var bs=o.base(x), nv=f(bs), mn=typeof o.min==='function'?o.min(x):o.min; if(!(bs>0)||nv<mn||nv*2<bs){ skip++; return; } o.setP(x,nv,f); done++; });
       $(o.k+'Qmsg').textContent=(done?'選んだ '+done+'点を '+d.t.replace('−','')+'引きにしました。':'')+(skip?'安くなりすぎる '+skip+'点は変えていません。':'');
@@ -883,7 +883,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   // ---- ラクマ値下げ（2026-12-08 ユーザー「ラクマもメルカリと同様に、値下げする機能欲しい」）----
   var RITEMS=[], RNSEL={}, RNP={}, rnShown=30, RNAT=null, RNMAX=30, RNBUSY=false, rnQs='', rnWhen='now';
-  function rnDef(price){ return Math.max(300,Math.floor(Math.floor(price*95/100)/100)*100-10); }
+  // 既定は3%引き（2026-12-08 ユーザー「基本3%にしよう」。ラクマは3%以上下げると新着順に上がる）。100円未満を切り捨てて −10円なので、必ず3%以上になる
+  function rnDef(price){ return Math.max(300,Math.floor(Math.floor(price*97/100)/100)*100-10); }
   function rnPrice(x){ return Object.prototype.hasOwnProperty.call(RNP,x.id)?RNP[x.id]:rnDef(x.price); }
   // 12/8 の30点の結果：3%以上下げた物はラクマの新着順の上に出た。2%台の物は出なかった（例外1点）。目安として知らせる
   function rnHint(x){ var v=rnPrice(x); if(rnBad(x)||!x.price) return ''; var p=(x.price-v)/x.price*100; return p<3?'下げ幅 '+(Math.round(p*10)/10)+'%：3%より小さいと、ラクマの新着順に上がらないことがあります':''; }
@@ -943,7 +944,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rnLoad(){ return api('GET',null,'?ritems=1').then(function(j){ RITEMS=j.items||[]; RNAT=j.at||null; setHide('rn',j.hide); rnRender(); },function(e){ $('rnList').hidden=false; $('rnList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('rnQ').oninput=function(){ rnQs=$('rnQ').value||''; rnShown=30; $('rnQmsg').textContent=''; rnRender(); };
   $('rnSort').onchange=function(){ rnShown=30; rnRender(); };
-  bulkBar({k:'rn',ns:[5,10,20],max:RNMAX,sel:RNSEL,vis:rnVisible,pk:rnPicked,min:300,base:function(x){return x.price;},setP:function(x,v){ RNP[x.id]=v; },resetP:function(x){ delete RNP[x.id]; },np:function(){return rnPicked().length;},grow:function(i){ if(i>=rnShown) rnShown=Math.ceil((i+1)/30)*30; },render:function(){ rnRender(); }});
+  bulkBar({k:'rn',discs:[{t:'−3%',fn:function(v){ return rnDef(v); }},{t:'−5%',pct:5},{t:'−10%',pct:10},{t:'−500円',yen:500},{t:'−1,000円',yen:1000}],ns:[5,10,20],max:RNMAX,sel:RNSEL,vis:rnVisible,pk:rnPicked,min:300,base:function(x){return x.price;},setP:function(x,v){ RNP[x.id]=v; },resetP:function(x){ delete RNP[x.id]; },np:function(){return rnPicked().length;},grow:function(i){ if(i>=rnShown) rnShown=Math.ceil((i+1)/30)*30; },render:function(){ rnRender(); }});
   $('rnGo').onclick=function(){
     var p=rnPicked(); if(!p.length) return;
     $('rnCT').textContent=p.length+' 点をラクマで値下げします。よいですか？';
