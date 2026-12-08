@@ -98,6 +98,8 @@ if cmd == 'claim':
             out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ / rakuma＝メルカリの出品をラクマへ出す（items に rprice）
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
+        if x.get('conly'):
+            out['conly'] = True  # ラクマのコメントだけ（値段は変えない。rakuma_nesage.md の「コメントだけ」）
         if x.get('kind') == 'yahoo':
             out['ymd'] = x.get('ymd'); out['hour'] = x.get('hour')
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)

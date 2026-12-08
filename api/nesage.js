@@ -342,8 +342,9 @@ export default async function handler(req, res) {
     if (b.action === 'reserve') {
       const isYh = b.kind === 'yahoo';
       const isRn = b.kind === 'rnesage';
+      const isRc = isRn && b.conly === true;  // ラクマのコメントだけ（値段は変えない。2026-12-08 ユーザー「メルカリと一緒で、コメントのみも作って」）
       const items = Array.isArray(b.items) ? b.items.filter(x => (isYh ? YID : isRn ? RID : /^m\d{6,}$/).test(String(x.id || ''))).slice(0, MAX_COUNT)
-        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(isRn ? { nprice: Number(x.nprice) } : {}), ...(b.kind === 'mrelist' ? { ntitle: String(x.ntitle || '').trim(), nprice: Number(x.nprice) } : {}), ...(isYh ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}) })) : null;
+        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(isRn ? { nprice: isRc ? Number(x.price) || 0 : Number(x.nprice) } : {}), ...(b.kind === 'mrelist' ? { ntitle: String(x.ntitle || '').trim(), nprice: Number(x.nprice) } : {}), ...(isYh ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}) })) : null;
       if (Array.isArray(b.items) && !(items && items.length)) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
       const isRk = b.kind === 'rakuma';
       if (isRk) {
@@ -357,10 +358,11 @@ export default async function handler(req, res) {
       if (isRn) {
         if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
         if (items.length > 50) return res.status(400).json({ ok: false, error: 'ラクマの値下げは1回に50点までです' });  // 12/8 ユーザー「50点にあげよう」
-        if (items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 300 && x.price > 0 && x.nprice < x.price && x.nprice * 2 >= x.price))) return res.status(400).json({ ok: false, error: '新しい値段を確かめてください（300円以上・今より安く・今の半分以上）' });
+        if (isRc && !(typeof b.comment === 'string' && b.comment.trim())) return res.status(400).json({ ok: false, error: 'コメントの文を入れてください' });
+        if (!isRc && items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 300 && x.price > 0 && x.nprice < x.price && x.nprice * 2 >= x.price))) return res.status(400).json({ ok: false, error: '新しい値段を確かめてください（300円以上・今より安く・今の半分以上）' });
         const booked = new Set();
         d.reservations.forEach(r => { if (r.kind === 'rnesage' && (r.status === 'waiting' || r.status === 'running')) (r.items || []).forEach(x => booked.add(x.id)); });
-        if (items.some(x => booked.has(x.id))) return res.status(409).json({ ok: false, error: 'もう値下げ待ちに入っています' });
+        if (items.some(x => booked.has(x.id))) return res.status(409).json({ ok: false, error: 'もう値下げ・コメント待ちに入っています' });
       }
       const isMr = b.kind === 'mrelist';
       if (isMr) {
@@ -417,7 +419,7 @@ export default async function handler(req, res) {
       // kind='rakuma'：メルカリの商品をラクマに出す（実際の出品は Mac が行う）
       if (isRk) { r.kind = 'rakuma'; r.mode = 'pick'; r.items = items; r.comment = ''; }
       if (isRn) {
-        r.kind = 'rnesage'; r.mode = 'pick'; r.items = items;
+        r.kind = 'rnesage'; r.mode = 'pick'; r.items = items; if (isRc) r.conly = true;
         // 値下げ後のコメント（2026-12-08 追加）。ラクマのコメントは140文字まで（{値段} を入れた後）。未指定・空なら書かない
         r.comment = typeof b.comment === 'string' ? b.comment.trim() : '';
         if (r.comment && items.some(x => r.comment.split('{値段}').join(Number(x.nprice).toLocaleString('ja-JP')).length > 140))
@@ -550,7 +552,7 @@ export default async function handler(req, res) {
       // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時
       d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
       // 予定より30分以上遅れた予約は動かさない（Mac が眠っていた時に、思わぬ時間に始まらないように）
-      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'rnesage' ? '時間切れ：6時間たっても始められなかったので、値下げしませんでした' : r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
+      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'rnesage' ? (r.conly ? '時間切れ：6時間たっても始められなかったので、コメントしませんでした' : '時間切れ：6時間たっても始められなかったので、値下げしませんでした') : r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
       const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => (x.at > y.at ? 1 : -1))[0];
       const running = d.reservations.find(r => r.status === 'running');
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }

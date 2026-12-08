@@ -337,14 +337,16 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   <section id="pRn" hidden>
     <div class="rkhead" id="rnHead"></div>
+    <div class="seg" id="rnKinds" style="margin-top:10px"><button data-k="nesage" class="on">値下げ</button><button data-k="comment">コメントだけ</button></div>
+    <p class="hint" id="rnKindHint" style="margin:6px 0 0"></p>
     <div class="tools"><input type="search" id="rnQ" placeholder="品名でさがす" enterkeyhint="search"><select id="rnSort" aria-label="並び順"><option value="old">更新が古い順</option><option value="hi">高い順</option><option value="lo">安い順</option></select></div>
     <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="rnAdds"></div><button class="link" id="rnClr" hidden>全部はずす</button></div>
-    <div class="dischead"><span>選んだ物をまとめて値下げ（今の値段から）</span></div>
-    <div class="adds disc" id="rnDisc"><button class="undo" id="rnUndo">元の値段に戻す</button></div>
-    <div class="yhbox"><div class="yl">いつ値下げする？（選んだ物ぜんぶ同じ）</div>
+    <div id="rnDiscWrap"><div class="dischead"><span>選んだ物をまとめて値下げ（今の値段から）</span></div>
+    <div class="adds disc" id="rnDisc"><button class="undo" id="rnUndo">元の値段に戻す</button></div></div>
+    <div class="yhbox"><div class="yl" id="rnWhenLbl">いつ値下げする？（選んだ物ぜんぶ同じ）</div>
       <div class="seg three" id="rnWhens"><button data-w="now" class="on">今すぐ</button><button data-w="0">今日</button><button data-w="1">明日</button></div>
       <div class="row" id="rnTimeRow" hidden style="margin-top:8px"><input type="time" id="rnTm" value="20:00" step="300"><span style="color:var(--sub)">から</span></div></div>
-    <div class="yhbox"><div class="sh" style="margin:0;font-size:14px"><span class="grow">値下げ後にコメントを書く</span><label class="sw"><input type="checkbox" id="rnCmSw" aria-label="値下げ後にコメントを書く"><span></span></label></div>
+    <div class="yhbox"><div class="sh" style="margin:0;font-size:14px"><span class="grow" id="rnCmLbl">値下げ後にコメントを書く</span><label class="sw" id="rnCmSwWrap"><input type="checkbox" id="rnCmSw" aria-label="値下げ後にコメントを書く"><span></span></label></div>
       <div id="rnCmBox" hidden style="margin-top:10px">
         <div class="slots" id="rnCmT"></div>
         <textarea id="rnCmText" rows="3" placeholder="ここに書いた文が、選んでいる候補に保存されます（メルカリと同じ候補）"></textarea>
@@ -627,7 +629,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function card(r){
     var dl=r.kind==='del', c=r.kind==='comment'||dl, res=r.results||[];
     var rkm=r.kind==='rakuma', yhm=r.kind==='yahoo', mrm=r.kind==='mrelist', stm=r.kind==='stop', rnm=r.kind==='rnesage';
-    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(rnm?'ラクマ値下げ '+r.count+'点'+(r.comment?'・コメントあり':''):stm?'出品停止 '+r.count+'点':mrm?'メルカリ再出品 '+r.count+'点':yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
+    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(rnm?(r.conly?'ラクマ コメント '+r.count+'点':'ラクマ値下げ '+r.count+'点'+(r.comment?'・コメントあり':'')):stm?'出品停止 '+r.count+'点':mrm?'メルカリ再出品 '+r.count+'点':yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
       +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):''))+'</div></div><span class="pill '+r.status+'">'+ST[r.status]+'</span></div>';
     var ids={}; (r.items||[]).forEach(function(x){ ids[x.title]=x.id; });
     var lk=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="'+(yhm?'https://auctions.yahoo.co.jp/jp/auction/':'https://jp.mercari.com/item/')+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
@@ -656,11 +658,15 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     }
     else if(rnm){
       var rl=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="https://item.fril.jp/'+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
-      if(res.length){ var rnok=res.filter(function(x){return x.ok;}).length;
+      if(res.length&&r.conly){ var rcok=res.filter(function(x){return x.ok&&x.comment;}).length;
+        h+='<div class="rsum">'+rcok+'点にラクマでコメントしました'+(rcok<res.length?'（できなかった物 '+(res.length-rcok)+'点）':'')+'</div>'
+          +'<details open><summary>くわしく（品名を押すと商品ページ）</summary><ul class="res rkres">'+res.map(function(x){
+            return '<li>'+rl(x)+'<div class="p">'+yen(x.before)+'　'+(x.ok&&x.comment?'<span class="okt">✓ コメントしました</span>':'<span class="ngt">✗ '+esc(x.why||'コメントできませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul></details>'; }
+      else if(res.length){ var rnok=res.filter(function(x){return x.ok;}).length;
         h+='<div class="rsum">'+rnok+'点をラクマで値下げしました'+(rnok<res.length?'（できなかった物 '+(res.length-rnok)+'点）':'')+'</div>'
           +'<details open><summary>くわしく（品名を押すと商品ページ）</summary><ul class="res rkres">'+res.map(function(x){
             return '<li>'+rl(x)+'<div class="p">今 '+yen(x.before)+' → '+yen(x.after)+'　'+(x.ok?'<span class="okt">✓ 値下げしました</span>'+(r.comment?(x.comment?'<span class="okt">・コメントしました</span>':'<span class="ngt">・コメントはできませんでした</span>'):''):'<span class="ngt">✗ '+esc(x.why||'値下げできませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul></details>'; }
-      else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details open><summary>値下げする物（'+r.items.length+'点）</summary><ul class="res rkres">'+r.items.map(function(x){ return '<li>'+rl(x)+'<div class="p">今 '+yen(x.price||0)+' → '+yen(x.nprice||0)+'</div></li>'; }).join('')+'</ul></details>';
+      else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details open><summary>'+(r.conly?'コメントする物':'値下げする物')+'（'+r.items.length+'点）</summary><ul class="res rkres">'+r.items.map(function(x){ return '<li>'+rl(x)+'<div class="p">'+(r.conly?'今 '+yen(x.price||0):'今 '+yen(x.price||0)+' → '+yen(x.nprice||0))+'</div></li>'; }).join('')+'</ul></details>';
     }
     else if(rkm){
       if(res.length){ var nok=res.filter(function(x){return x.ok;}).length;
@@ -709,7 +715,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   // ---- 今動いている予約（Mac は1回に1件だけ。同時にはできない。2026-12-08 ユーザー「今はできないよ、っていうのをやっとけば」）----
   var RUNNING=null, NWAIT=0;
   var KMIN={rnesage:1,stop:1.5,rakuma:2,mrelist:2.5,yahoo:3,comment:0.7,del:0.7};
-  function kname(r){ return r.kind==='rnesage'?'ラクマの値下げ':r.kind==='stop'?'出品停止':r.kind==='rakuma'?'ラクマへの出品':r.kind==='mrelist'?'メルカリの出し直し':r.kind==='yahoo'?'ヤフオクの再出品':r.kind==='comment'?'メルカリのコメント':r.kind==='del'?'コメント消し':'メルカリの値下げ'; }
+  function kname(r){ return r.kind==='rnesage'?(r.conly?'ラクマのコメント':'ラクマの値下げ'):r.kind==='stop'?'出品停止':r.kind==='rakuma'?'ラクマへの出品':r.kind==='mrelist'?'メルカリの出し直し':r.kind==='yahoo'?'ヤフオクの再出品':r.kind==='comment'?'メルカリのコメント':r.kind==='del'?'コメント消し':'メルカリの値下げ'; }
   function etaOf(r){ var st=new Date(r.startedAt||r.at).getTime(), m=(KMIN[r.kind]||1)*(Number(r.count)||1)+2, e=new Date(Math.max(st+m*60000,Date.now()+60000)); return e.getHours()+':'+('0'+e.getMinutes()).slice(-2); }
   function startNote(){ return RUNNING?'今は「'+kname(RUNNING)+'」の途中なので、それが終わってから始まります（'+etaOf(RUNNING)+'ごろから）。':'1分ほどで始まります。'; }
   function busyRender(rs){
@@ -897,8 +903,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rnDef(price){ return Math.max(300,Math.floor(Math.floor(price*97/100)/100)*100-10); }
   function rnPrice(x){ return Object.prototype.hasOwnProperty.call(RNP,x.id)?RNP[x.id]:rnDef(x.price); }
   // 12/8 の30点の結果：3%以上下げた物はラクマの新着順の上に出た。2%台の物は出なかった（例外1点）。目安として知らせる
-  function rnHint(x){ var v=rnPrice(x); if(rnBad(x)||!x.price) return ''; var p=(x.price-v)/x.price*100; return p<3?'下げ幅 '+(Math.round(p*10)/10)+'%：3%より小さいと、ラクマの新着順に上がらないことがあります':''; }
-  function rnBad(x){ var v=rnPrice(x); if(!(Math.floor(v)===v&&v>=300)) return '300円以上の数字にしてください'; if(v>=x.price) return '今の値段より安くしてください'; if(v*2<x.price) return '今の半分より安くはできません'; return ''; }
+  function rnHint(x){ if(rnMode==='comment') return ''; var v=rnPrice(x); if(rnBad(x)||!x.price) return ''; var p=(x.price-v)/x.price*100; return p<3?'下げ幅 '+(Math.round(p*10)/10)+'%：3%より小さいと、ラクマの新着順に上がらないことがあります':''; }
+  function rnBad(x){ if(rnMode==='comment') return ''; var v=rnPrice(x); if(!(Math.floor(v)===v&&v>=300)) return '300円以上の数字にしてください'; if(v>=x.price) return '今の値段より安くしてください'; if(v*2<x.price) return '今の半分より安くはできません'; return ''; }
   // 並びと表示は「最後に更新した日」（ラクマの商品ページの「○日前」＝upd と、このアプリで値下げした時刻＝dropped の新しい方）。2026-12-08 ユーザー「出品した日じゃなくて、前回の更新した日が何日前かを記載して欲しい」
   function rnT(x){ return Math.max(x.upd||0,x.dropped||0); }
   // 古い順：ラクマの「○日前」は日単位なので、同じ日の物は出品が古い方を先に（2026-12-08）
@@ -918,29 +924,36 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   [].forEach.call($('rnWhens').children,function(b){ b.onclick=function(){ rnWhen=b.getAttribute('data-w'); onOnly($('rnWhens'),b); $('rnTimeRow').hidden=rnWhen==='now'; rnSummary(); }; });
   $('rnTm').onchange=function(){ rnSummary(); };
   // ---- ラクマ：値下げ後のコメント（2026-12-08 ユーザー「ラクマも、値下げ後、コメント機能欲しい。メルカリと同じ感じで」）。候補はメルカリの値下げ用と同じ5つ。ラクマのコメントは140文字まで ----
-  var rnCmOn=false, rnCmIdx=0, rnSaveT=null;
-  try{ var rsv=JSON.parse(localStorage.getItem('nesageRnCm')||'null'); if(rsv){ rnCmOn=!!rsv.on; rnCmIdx=Math.min(4,Math.max(0,rsv.idx|0)); } }catch(e){}
-  function rnCmRemember(){ try{ localStorage.setItem('nesageRnCm',JSON.stringify({on:rnCmOn,idx:rnCmIdx})); }catch(e){} }
+  // rnMode：'nesage'＝値下げ（コメントはスイッチで選ぶ）／'comment'＝コメントだけ（値段は変えない。12/8 ユーザー「メルカリと一緒で、コメントのみも作って」）
+  var rnMode='nesage', rnCmOn=false, RNIDX={nesage:0,comment:0}, rnSaveT=null;
+  try{ var rsv=JSON.parse(localStorage.getItem('nesageRnCm')||'null'); if(rsv){ rnCmOn=!!rsv.on; if(rsv.idx&&typeof rsv.idx==='object'){ RNIDX.nesage=Math.min(4,Math.max(0,rsv.idx.nesage|0)); RNIDX.comment=Math.min(4,Math.max(0,rsv.idx.comment|0)); } else RNIDX.nesage=Math.min(4,Math.max(0,rsv.idx|0)); } }catch(e){}
+  function rnCmK(){ return rnMode==='comment'?'comment':'nesage'; }
+  function rnCmUse(){ return rnMode==='comment'||rnCmOn; }
+  function rnCmRemember(){ try{ localStorage.setItem('nesageRnCm',JSON.stringify({on:rnCmOn,idx:RNIDX})); }catch(e){} }
   function rnCmTxt(){ return ($('rnCmText').value||'').trim(); }
-  function rnCmLen(){ var mx=rnPicked().reduce(function(m,x){ return Math.max(m,rnPrice(x)); },0)||99999; return rnCmTxt().split('{値段}').join(mx.toLocaleString()).length; }
-  function rnCmBad(){ if(!rnCmOn) return ''; if(!rnCmTxt()) return 'コメントの文を入れてください（書かない時は、コメントのスイッチを切る）'; if(rnCmLen()>140) return 'コメントが長すぎます（ラクマは140文字まで。今 '+rnCmLen()+'文字）'; return ''; }
-  function rnCmPrev(){ var t=$('rnCmText').value, n=rnCmLen(); $('rnCmPrev').hidden=!t.trim(); $('rnCmPrev').textContent=t.split('{値段}').join('26,100');
-    $('rnCmHint').innerHTML='{値段} の所に、値下げ後の値段（例 26,100）が入ります。ラクマのコメントは140文字まで<span style="'+(n>140?'color:var(--red);font-weight:800':'')+'">（今 '+n+'文字）</span>'; }
-  function rnCmDraw(){ var c=$('rnCmT'); c.innerHTML=''; SLOTS.nesage.forEach(function(t,i){ var b=document.createElement('button'); b.className='slot'+(i===rnCmIdx?' on':''); var l=line1(t);
+  function rnCmLen(){ var mx=rnPicked().reduce(function(m,x){ return Math.max(m,rnMode==='comment'?x.price:rnPrice(x)); },0)||99999; return rnCmTxt().split('{値段}').join(mx.toLocaleString()).length; }
+  function rnCmBad(){ if(!rnCmUse()) return ''; if(!rnCmTxt()) return rnMode==='comment'?'コメントの文を入れてください':'コメントの文を入れてください（書かない時は、コメントのスイッチを切る）'; if(rnCmLen()>140) return 'コメントが長すぎます（ラクマは140文字まで。今 '+rnCmLen()+'文字）'; return ''; }
+  function rnCmPrev(){ var t=$('rnCmText').value, n=rnCmLen(); $('rnCmPrev').hidden=!t.trim(); $('rnCmPrev').textContent=t.split('{値段}').join(rnMode==='comment'?'27,500':'26,100');
+    $('rnCmHint').innerHTML=(rnMode==='comment'?'{値段} の所に、その商品の今の値段（例 27,500）が入ります。':'{値段} の所に、値下げ後の値段（例 26,100）が入ります。')+'ラクマのコメントは140文字まで<span style="'+(n>140?'color:var(--red);font-weight:800':'')+'">（今 '+n+'文字）</span>'; }
+  function rnCmDraw(){ var c=$('rnCmT'), k=rnCmK(); c.innerHTML=''; SLOTS[k].forEach(function(t,i){ var b=document.createElement('button'); b.className='slot'+(i===RNIDX[k]?' on':''); var l=line1(t);
     b.innerHTML='<span class="sn">'+(i+1)+'</span><span class="st'+(l?'':' empty')+'">'+(l?esc(l):'空き（押して書く）')+'</span>';
-    b.onclick=function(){ rnCmIdx=i; rnCmRemember(); rnCmDraw(); $('rnCmText').value=SLOTS.nesage[i]; rnCmPrev(); rnSummary(); if(!SLOTS.nesage[i]) $('rnCmText').focus(); }; c.appendChild(b); }); }
-  function rnCmShow(){ $('rnCmSw').checked=rnCmOn; $('rnCmBox').hidden=!rnCmOn; $('rnCmOff').hidden=rnCmOn; if(rnCmOn){ rnCmDraw(); $('rnCmText').value=SLOTS.nesage[rnCmIdx]||''; rnCmPrev(); } }
+    b.onclick=function(){ RNIDX[k]=i; rnCmRemember(); rnCmDraw(); $('rnCmText').value=SLOTS[k][i]; rnCmPrev(); rnSummary(); if(!SLOTS[k][i]) $('rnCmText').focus(); }; c.appendChild(b); }); }
+  function rnCmShow(){ var on=rnCmUse(), c=rnMode==='comment'; $('rnCmSw').checked=rnCmOn; $('rnCmSwWrap').hidden=c; $('rnCmLbl').textContent=c?'書くコメント':'値下げ後にコメントを書く'; $('rnCmBox').hidden=!on; $('rnCmOff').hidden=on;
+    $('rnDiscWrap').hidden=c; $('rnWhenLbl').textContent=c?'いつコメントする？（選んだ物ぜんぶ同じ）':'いつ値下げする？（選んだ物ぜんぶ同じ）';
+    $('rnKindHint').textContent=c?'値段は変えずに、選んだ商品へコメントだけ書きます（前のコメントは消しません）。':'選んだ商品の値段を下げます。値下げの後にコメントも書けます。';
+    if(on){ rnCmDraw(); $('rnCmText').value=SLOTS[rnCmK()][RNIDX[rnCmK()]]||''; rnCmPrev(); } }
+  [].forEach.call($('rnKinds').children,function(b){ b.onclick=function(){ rnMode=b.getAttribute('data-k'); onOnly($('rnKinds'),b); rnCmShow(); rnRender(); }; });
   $('rnCmSw').onchange=function(){ rnCmOn=$('rnCmSw').checked; rnCmRemember(); rnCmShow(); rnSummary(); };
   rnCmShow();
-  $('rnCmText').oninput=function(){ var i=rnCmIdx; SLOTS.nesage[i]=$('rnCmText').value; rnCmPrev();
+  $('rnCmText').oninput=function(){ var k=rnCmK(), i=RNIDX[k]; SLOTS[k][i]=$('rnCmText').value; rnCmPrev();
     var st=$('rnCmT').children[i].querySelector('.st'), l=line1($('rnCmText').value); st.textContent=l||'空き（押して書く）'; st.classList.toggle('empty',!l);
     $('rnCmSaved').textContent='保存しています…'; clearTimeout(rnSaveT); rnSummary();
-    rnSaveT=setTimeout(function(){ api('POST',{action:'templates',set:'nesage',list:SLOTS.nesage}).then(function(){ $('rnCmSaved').textContent='候補'+(i+1)+'に保存しました（メルカリの値下げの候補にも出ます）'; },function(e){ $('rnCmSaved').textContent='保存できませんでした（'+e.message+'）'; }); },1200); };
-  function rnCmNote(){ return rnCmOn?'値下げの後、商品ページにコメント「'+line1(rnCmTxt())+'…」を書きます':'コメントは書きません'; }
+    rnSaveT=setTimeout(function(){ api('POST',{action:'templates',set:k,list:SLOTS[k]}).then(function(){ $('rnCmSaved').textContent='候補'+(i+1)+'に保存しました（メルカリの'+(k==='comment'?'コメントだけ':'値下げ')+'の候補にも出ます）'; },function(e){ $('rnCmSaved').textContent='保存できませんでした（'+e.message+'）'; }); },1200); };
+  function rnCmNote(){ if(rnMode==='comment') return '値段は変えずに、商品ページにコメント「'+line1(rnCmTxt())+'…」を書きます'; return rnCmOn?'値下げの後、商品ページにコメント「'+line1(rnCmTxt())+'…」を書きます':'コメントは書きません'; }
   function rnSummary(){
-    var p=rnPicked(), n=p.length; $('rnClr').hidden=!n; var bad=null; p.some(function(x){ var w=rnBad(x); if(w){ bad=w; return true; } }); if(!bad&&n) bad=rnCmBad()||null; if(rnCmOn) rnCmPrev();
-    $('rnSum').innerHTML=n?(bad?'<span style="color:var(--red)">'+esc(bad)+'</span>':'選んだ '+n+' 点　'+esc(rnWhenTxt())+'<span class="s2">'+(rnCmOn?'コメント：'+esc(line1(rnCmTxt())):'コメントは書きません')+'</span>'):'ラクマで値下げする商品を選んでください（1回に'+RNMAX+'点まで）';
-    $('rnGo').disabled=!n||!!bad||RNBUSY; $('rnGo').textContent='選んだ '+n+' 点をラクマで値下げする';
+    var p=rnPicked(), n=p.length; $('rnClr').hidden=!n; var bad=null; p.some(function(x){ var w=rnBad(x); if(w){ bad=w; return true; } }); if(!bad&&n) bad=rnCmBad()||null; if(rnCmUse()) rnCmPrev();
+    $('rnSum').innerHTML=n?(bad?'<span style="color:var(--red)">'+esc(bad)+'</span>':'選んだ '+n+' 点　'+esc(rnWhenTxt())+'<span class="s2">'+(rnCmUse()?'コメント：'+esc(line1(rnCmTxt())):'コメントは書きません')+'</span>'):(rnMode==='comment'?'コメントする商品を選んでください（1回に':'ラクマで値下げする商品を選んでください（1回に')+RNMAX+'点まで）';
+    $('rnGo').disabled=!n||!!bad||RNBUSY; $('rnGo').textContent=rnMode==='comment'?'選んだ '+n+' 点にラクマでコメントする':'選んだ '+n+' 点をラクマで値下げする';
   }
   function rnToggle(id,el){
     $('rnMsg').textContent='';
@@ -957,7 +970,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     L.innerHTML=a.slice(0,rnShown).map(function(x){ var s=!!RNSEL[x.id], bw=rnBad(x), ag=rnAgo(x);
       return '<div class="rkr'+(s?' sel':'')+'" data-id="'+esc(x.id)+'"><a class="rkth" href="https://item.fril.jp/'+esc(x.id)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""></a>'
         +'<div class="tx"><div class="nm">'+esc(x.title)+'</div>'
-        +'<div class="rkin"><span style="flex:none;color:var(--sub);font-size:12.5px;white-space:nowrap">今 '+yen(x.price)+' →</span>¥<input type="text" class="rnpr" inputmode="numeric" pattern="[0-9]*" value="'+rnPrice(x)+'" aria-label="新しい値段"></div>'
+        +(rnMode==='comment'?'<div class="rkin"><span style="color:var(--sub);font-size:12.5px">今 '+yen(x.price)+'</span></div>':'<div class="rkin"><span style="flex:none;color:var(--sub);font-size:12.5px;white-space:nowrap">今 '+yen(x.price)+' →</span>¥<input type="text" class="rnpr" inputmode="numeric" pattern="[0-9]*" value="'+rnPrice(x)+'" aria-label="新しい値段"></div>')
         +'<div class="rnw" style="font-size:12px;color:var(--red);margin-top:3px"'+(bw?'':' hidden')+'>'+esc(bw)+'</div>'
         +(function(){ var hn=rnHint(x); return '<div class="rnh" style="font-size:12px;color:var(--warn);margin-top:3px"'+(hn?'':' hidden')+'>'+esc(hn)+'</div>'; })()
         +'<div class="mt rnmt"><span>'+esc(ag)+'</span>'+HB+'</div></div><div class="ck">'+(s?'✓':'')+'</div></div>'; }).join('')
@@ -965,7 +978,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     [].forEach.call(L.querySelectorAll('.rkr'),function(el){
       var id=el.getAttribute('data-id'), x=byId[id], inp=el.querySelector('.rnpr'), wn=el.querySelector('.rnw');
       el.onclick=function(e){ if(e.target.closest&&e.target.closest('a,input,textarea,label,button')) return; rnToggle(id,el); };
-      inp.oninput=function(){ var v=parseInt(inp.value.replace(/[^0-9]/g,''),10); RNP[id]=isNaN(v)?0:v; var m=rnBad(x); wn.textContent=m; wn.hidden=!m; var hn=rnHint(x), he=el.querySelector('.rnh'); if(he){ he.textContent=hn; he.hidden=!hn; } rnSummary(); };
+      if(inp) inp.oninput=function(){ var v=parseInt(inp.value.replace(/[^0-9]/g,''),10); RNP[id]=isNaN(v)?0:v; var m=rnBad(x); wn.textContent=m; wn.hidden=!m; var hn=rnHint(x), he=el.querySelector('.rnh'); if(he){ he.textContent=hn; he.hidden=!hn; } rnSummary(); };
     });
     hideBtn('rn',L,ho);
     var m=$('rnMore'); if(m) m.onclick=function(){ rnShown+=30; rnRender(); };
@@ -977,8 +990,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   bulkBar({k:'rn',discs:[{t:'−3%',fn:function(v){ return rnDef(v); }},{t:'−5%',pct:5},{t:'−10%',pct:10},{t:'−500円',yen:500},{t:'−1,000円',yen:1000}],ns:[5,10,20,50],max:RNMAX,sel:RNSEL,vis:rnVisible,pk:rnPicked,min:300,base:function(x){return x.price;},setP:function(x,v){ RNP[x.id]=v; },resetP:function(x){ delete RNP[x.id]; },np:function(){return rnPicked().length;},grow:function(i){ if(i>=rnShown) rnShown=Math.ceil((i+1)/30)*30; },render:function(){ rnRender(); }});
   $('rnGo').onclick=function(){
     var p=rnPicked(); if(!p.length) return;
-    $('rnCT').textContent=p.length+' 点をラクマで値下げします。よいですか？';
-    $('rnCL').innerHTML=p.map(function(x){ var r=rnPrice(x);
+    var cm=rnMode==='comment'; $('rnCT').textContent=p.length+(cm?' 点にラクマでコメントします。よいですか？':' 点をラクマで値下げします。よいですか？');
+    $('rnCL').innerHTML=p.map(function(x){ var r=rnPrice(x); if(cm) return '<li><span class="t" style="white-space:normal">'+esc(x.title)+'</span><div class="p">今 '+yen(x.price)+'（値段は変えません）</div></li>';
       return '<li><span class="t" style="white-space:normal">'+esc(x.title)+'</span><div class="p">今 '+yen(x.price)+' → <b style="color:var(--ink,inherit)">'+yen(r)+'</b>（'+Math.round((1-r/x.price)*100)+'%引き）</div></li>'; }).join('');
     $('rnCN').textContent=rnCmNote()+'。予約：'+rnWhenTxt();
     $('rnConf').hidden=false;
@@ -987,13 +1000,13 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('rnYes').onclick=function(){
     var p=rnPicked(); if(!p.length||RNBUSY) return;
     var at=rnAt(); if(rnWhen!=='now'&&at<new Date()){ $('rnConf').hidden=true; $('rnMsg').textContent='その時間はもう過ぎています。'; return; }
-    var items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,nprice:rnPrice(x)}; });
-    var body={action:'reserve',kind:'rnesage',items:items,comment:rnCmOn?rnCmTxt():''}; if(rnCmBad()){ $('rnConf').hidden=true; $('rnMsg').textContent=rnCmBad(); return; } if(rnWhen!=='now') body.at=at.toISOString();
+    var cm=rnMode==='comment', items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,nprice:cm?x.price:rnPrice(x)}; });
+    var body={action:'reserve',kind:'rnesage',items:items,comment:rnCmUse()?rnCmTxt():''}; if(cm) body.conly=true; if(rnCmBad()){ $('rnConf').hidden=true; $('rnMsg').textContent=rnCmBad(); return; } if(rnWhen!=='now') body.at=at.toISOString();
     RNBUSY=true; $('rnYes').disabled=true; $('rnMsg').textContent='';
     api('POST',body).then(function(){
       items.forEach(function(x){ delete RNSEL[x.id]; delete RNP[x.id]; });
       RNBUSY=false; $('rnYes').disabled=false; $('rnConf').hidden=true;
-      $('doneMsg').textContent=items.length+'点のラクマ値下げを予約しました。'+(rnWhen==='now'?startNote():fmt(at.toISOString())+' から始まります。'); $('doneMsg').hidden=false;
+      $('doneMsg').textContent=items.length+(cm?'点のラクマのコメントを予約しました。':'点のラクマ値下げを予約しました。')+(rnWhen==='now'?startNote():fmt(at.toISOString())+' から始まります。'); $('doneMsg').hidden=false;
       rnLoad(); setTab('list');
     },function(e){ RNBUSY=false; $('rnYes').disabled=false; $('rnConf').hidden=true; $('rnMsg').textContent=e.message; rnSummary(); });
   };
