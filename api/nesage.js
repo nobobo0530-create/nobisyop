@@ -356,7 +356,7 @@ export default async function handler(req, res) {
       }
       if (isRn) {
         if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
-        if (items.length > 30) return res.status(400).json({ ok: false, error: 'ラクマの値下げは1回に30点までです' });
+        if (items.length > 50) return res.status(400).json({ ok: false, error: 'ラクマの値下げは1回に50点までです' });  // 12/8 ユーザー「50点にあげよう」
         if (items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 300 && x.price > 0 && x.nprice < x.price && x.nprice * 2 >= x.price))) return res.status(400).json({ ok: false, error: '新しい値段を確かめてください（300円以上・今より安く・今の半分以上）' });
         const booked = new Set();
         d.reservations.forEach(r => { if (r.kind === 'rnesage' && (r.status === 'waiting' || r.status === 'running')) (r.items || []).forEach(x => booked.add(x.id)); });

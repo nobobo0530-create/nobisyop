@@ -883,7 +883,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   };
 
   // ---- ラクマ値下げ（2026-12-08 ユーザー「ラクマもメルカリと同様に、値下げする機能欲しい」）----
-  var RITEMS=[], RNSEL={}, RNP={}, rnShown=30, RNAT=null, RNMAX=30, RNBUSY=false, rnQs='', rnWhen='now';
+  var RITEMS=[], RNSEL={}, RNP={}, rnShown=30, RNAT=null, RNMAX=50, RNBUSY=false, rnQs='', rnWhen='now';
   // 既定は3%引き（2026-12-08 ユーザー「基本3%にしよう」。ラクマは3%以上下げると新着順に上がる）。100円未満を切り捨てて −10円なので、必ず3%以上になる
   function rnDef(price){ return Math.max(300,Math.floor(Math.floor(price*97/100)/100)*100-10); }
   function rnPrice(x){ return Object.prototype.hasOwnProperty.call(RNP,x.id)?RNP[x.id]:rnDef(x.price); }
@@ -945,7 +945,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rnLoad(){ return api('GET',null,'?ritems=1').then(function(j){ RITEMS=j.items||[]; RNAT=j.at||null; setHide('rn',j.hide); rnRender(); },function(e){ $('rnList').hidden=false; $('rnList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('rnQ').oninput=function(){ rnQs=$('rnQ').value||''; rnShown=30; $('rnQmsg').textContent=''; rnRender(); };
   $('rnSort').onchange=function(){ rnShown=30; rnRender(); };
-  bulkBar({k:'rn',discs:[{t:'−3%',fn:function(v){ return rnDef(v); }},{t:'−5%',pct:5},{t:'−10%',pct:10},{t:'−500円',yen:500},{t:'−1,000円',yen:1000}],ns:[5,10,20],max:RNMAX,sel:RNSEL,vis:rnVisible,pk:rnPicked,min:300,base:function(x){return x.price;},setP:function(x,v){ RNP[x.id]=v; },resetP:function(x){ delete RNP[x.id]; },np:function(){return rnPicked().length;},grow:function(i){ if(i>=rnShown) rnShown=Math.ceil((i+1)/30)*30; },render:function(){ rnRender(); }});
+  bulkBar({k:'rn',discs:[{t:'−3%',fn:function(v){ return rnDef(v); }},{t:'−5%',pct:5},{t:'−10%',pct:10},{t:'−500円',yen:500},{t:'−1,000円',yen:1000}],ns:[5,10,20,50],max:RNMAX,sel:RNSEL,vis:rnVisible,pk:rnPicked,min:300,base:function(x){return x.price;},setP:function(x,v){ RNP[x.id]=v; },resetP:function(x){ delete RNP[x.id]; },np:function(){return rnPicked().length;},grow:function(i){ if(i>=rnShown) rnShown=Math.ceil((i+1)/30)*30; },render:function(){ rnRender(); }});
   $('rnGo').onclick=function(){
     var p=rnPicked(); if(!p.length) return;
     $('rnCT').textContent=p.length+' 点をラクマで値下げします。よいですか？';
