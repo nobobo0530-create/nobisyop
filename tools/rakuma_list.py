@@ -77,10 +77,19 @@ class Matcher:
             except Exception:
                 pass
 
-    def find(self, title, mgmt, mv):
-        """(理由, ラクマの出品, 新しい決まりで見つけたか) を返す。出ていなければ ('', None, False)"""
+    def find(self, title, mgmt, mv, skip=()):
+        """(理由, ラクマの出品, 新しい決まりで見つけたか) を返す。出ていなければ ('', None, False)。skip のラクマの出品は見ない"""
         from PIL import ImageChops, ImageStat
         nt = norm(title)
+        if skip:
+            full = (self.nt, self.tk, self.rv, self.R)
+            self.nt = {h: v for h, v in self.nt.items() if h not in skip}
+            self.rv = {h: v for h, v in self.rv.items() if h not in skip}
+            self.R = {h: v for h, v in self.R.items() if h not in skip}
+            try:
+                return self.find(title, mgmt, mv)
+            finally:
+                self.nt, self.tk, self.rv, self.R = full
         for h, k in self.nt.items():
             if k == nt:
                 return '同じ題名', h, False
@@ -141,6 +150,7 @@ def judge(M, items, MG=None):
     for x in items:
         why, h, new = raw[x['id']]
         out[x['id']] = (1 if why else 0, why, h)
+    taken = set(owners)
     for h, xs in fuzzy.items():
         own = owners.get(h, [])
         nh = M.nt[h]
@@ -152,6 +162,13 @@ def judge(M, items, MG=None):
                     out[x['id']] = ('sim', raw[x['id']][0], h)
             elif i > 0 and tdist(vec[x['id']], vec[xs[0]['id']]) >= 10:
                 out[x['id']] = ('sim', raw[x['id']][0], h)
+    # 別の物と決める前に、ほかのラクマの出品（同じ管理番号で題名か写真が近い物など）にもう出ていないか、取られた出品を除いてもう一度見る
+    # （12/9 グッチ バンブー ¥30,000 は、ラクマの別の題名 ¥28,000 に同じ管理番号 261005 で出ていた）
+    for x in items:
+        if out[x['id']][0] == 'sim':
+            why2, h2, _ = M.find(x['title'], MG.get(x['id'], ''), vec[x['id']], skip=taken | {out[x['id']][2]})
+            if why2:
+                out[x['id']] = (1, why2, h2)
     return out
 
 
@@ -171,9 +188,14 @@ def thumb_vec(mid):
 def mercari_mgmt():
     """メルカリの出品一覧の控えにある管理番号（id → 番号）。新しい出品は入っていないことがある"""
     try:
-        return {k: v.get('mgmt') or '' for k, v in json.load(open(B + 'listings/mercari_items.json'))['items'].items()}
+        out = {k: v.get('mgmt') or '' for k, v in json.load(open(B + 'listings/mercari_items.json'))['items'].items()}
     except Exception:
-        return {}
+        out = {}
+    try:  # 控えに無い新しい出品の番号（商品ページで読んだ物。2026-12-09）
+        out.update({k: v for k, v in json.load(open(D + 'mgmt_extra.json')).items() if v and not out.get(k)})
+    except Exception:
+        pass
+    return out
 
 
 def rakuma_now(refresh=True):
