@@ -13,8 +13,8 @@
 <title>値下げ&amp;出品</title>
 <style>
 /* 色：土台は白・黒・グレー。手順ごとに1色（1赤 2オレンジ 3藍 4青緑）、コメントだけは紫 */
-:root{--c1:#e11d48;--t1:#ffe4ea;--c2:#ea580c;--t2:#fff1e6;--c3:#4f46e5;--t3:#eceafe;--c4:#0d9488;--t4:#dff5f2;--cv:#7c3aed;--on:#fff;--bg:#f3f4f6;--card:#fff;--ink:#111214;--sub:#6b6f76;--faint:#a2a6ad;--line:#e4e6ea;--accent:#111214;--accent-ink:#fff;--soft:#eceef2;--red:#e5484d;--redbg:#fdecec;--ok:#15803d;--okbg:#e8f6ed;--warn:#a85a07;--warnbg:#fff3df;--seg:#e8eaee;--sel-bg:rgba(79,70,229,.12);--sel-bar:#4f46e5;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--c1:#fb4f72;--t1:#3a1620;--c2:#fb8a3c;--t2:#3a2312;--c3:#8b93fa;--t3:#23234a;--c4:#2dd4bf;--t4:#11302c;--cv:#a78bfa;--on:#0d0e10;--bg:#0d0e10;--card:#18191c;--ink:#f3f4f6;--sub:#9a9ea6;--faint:#6b6f76;--line:#2a2c30;--accent:#f3f4f6;--accent-ink:#111214;--soft:#26282d;--red:#ff6369;--redbg:#3b1f21;--ok:#4ade80;--okbg:#13301e;--warn:#fbbf24;--warnbg:#3a2c10;--seg:#222428;--sel-bg:rgba(139,147,250,.22);--sel-bar:#8b93fa;color-scheme:dark}}
+:root{--navh:62px;--tc-new:#E8590C;--tc-sell:#1C7ED6;--tc-st:#2B8A3E;--tc-list:#7048E8;--pill:14%;--c1:#e11d48;--t1:#ffe4ea;--c2:#ea580c;--t2:#fff1e6;--c3:#4f46e5;--t3:#eceafe;--c4:#0d9488;--t4:#dff5f2;--cv:#7c3aed;--on:#fff;--bg:#f3f4f6;--card:#fff;--ink:#111214;--sub:#6b6f76;--faint:#a2a6ad;--line:#e4e6ea;--accent:#111214;--accent-ink:#fff;--soft:#eceef2;--red:#e5484d;--redbg:#fdecec;--ok:#15803d;--okbg:#e8f6ed;--warn:#a85a07;--warnbg:#fff3df;--seg:#e8eaee;--sel-bg:rgba(79,70,229,.12);--sel-bar:#4f46e5;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--tc-new:#FF8A4C;--tc-sell:#5AA9F0;--tc-st:#51CF66;--tc-list:#9C82FF;--pill:24%;--c1:#fb4f72;--t1:#3a1620;--c2:#fb8a3c;--t2:#3a2312;--c3:#8b93fa;--t3:#23234a;--c4:#2dd4bf;--t4:#11302c;--cv:#a78bfa;--on:#0d0e10;--bg:#0d0e10;--card:#18191c;--ink:#f3f4f6;--sub:#9a9ea6;--faint:#6b6f76;--line:#2a2c30;--accent:#f3f4f6;--accent-ink:#111214;--soft:#26282d;--red:#ff6369;--redbg:#3b1f21;--ok:#4ade80;--okbg:#13301e;--warn:#fbbf24;--warnbg:#3a2c10;--seg:#222428;--sel-bg:rgba(139,147,250,.22);--sel-bar:#8b93fa;color-scheme:dark}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
@@ -40,15 +40,30 @@ header{background:var(--bg);padding-top:calc(10px + env(safe-area-inset-top));pa
 .stick{position:sticky;top:env(safe-area-inset-top,0px);z-index:15;background:var(--bg);padding:6px 0 10px}
 h1{font-size:21px;margin:2px 0;letter-spacing:.02em}
 .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--seg);border-radius:12px;padding:3px;gap:2px}
-.tabs button{border:0;background:transparent;color:var(--ink);opacity:.62;font-size:16px;font-weight:900;min-height:46px;border-radius:9px;padding:0 1px;white-space:nowrap}
-.tabs button.on{background:var(--ink);color:var(--card);opacity:1;box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.tabs.sub{margin-top:8px;background:transparent;border:1.5px solid var(--line);padding:2px}
-.tabs.sub button{font-size:13px;font-weight:800;min-height:40px;color:var(--sub);opacity:1}
-.tabs.sub button.on{background:var(--seg);color:var(--ink);box-shadow:none}
+:root,body[data-tab=new]{--tab:var(--tc-new)}
+body[data-tab=sell]{--tab:var(--tc-sell)}
+body[data-tab=st]{--tab:var(--tc-st)}
+body[data-tab=list]{--tab:var(--tc-list)}
+.stick:not(:has(.tabs.sub:not([hidden]))){display:none}
+.tabs.nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);border-radius:0;padding:0 0 env(safe-area-inset-bottom);gap:0;margin:0;height:var(--navh);box-sizing:content-box}
+.tabs.nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:var(--navh);min-height:var(--navh);border:0;background:transparent;color:var(--sub);opacity:1;font-size:11px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;border-radius:0;padding:0 2px;box-shadow:none}
+.tabs.nav button .ic{display:flex;align-items:center;justify-content:center;width:46px;height:28px;border-radius:14px;position:relative}
+.tabs.nav button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tabs.nav button.on{background:transparent;box-shadow:none}
+.tabs.nav button[data-tab=new].on{color:var(--tc-new)}
+.tabs.nav button[data-tab=sell].on{color:var(--tc-sell)}
+.tabs.nav button[data-tab=st].on{color:var(--tc-st)}
+.tabs.nav button[data-tab=list].on{color:var(--tc-list)}
+.tabs.nav button.on .ic{background:color-mix(in srgb,currentColor var(--pill),transparent)}
+.tabs.nav .badge{position:absolute;top:-4px;right:-2px;margin:0;min-width:16px;height:16px;line-height:16px;font-size:10px;padding:0 4px;text-align:center;vertical-align:baseline}
+.tabs.nav .badge[hidden]{display:none}
+.tabs.sub{margin-top:8px;background:var(--seg);border:0;padding:3px}
+.tabs.sub button{border:0;background:transparent;border-radius:9px;padding:0 1px;white-space:nowrap;font-size:13px;font-weight:800;min-height:40px;color:var(--sub);opacity:1}
+.tabs.sub button.on{background:var(--tab);color:var(--on);box-shadow:none}
 .badge{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;margin-left:2px;padding:0 4px;vertical-align:1px}
 
-main{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
-main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+main{padding-bottom:calc(150px + var(--navh) + env(safe-area-inset-bottom))}
+main.list{padding-bottom:calc(30px + var(--navh) + env(safe-area-inset-bottom))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
 .sh{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;margin:0 0 12px}
 .card.c1{--accent:var(--c1);--soft:var(--t1);--accent-ink:var(--on)}
@@ -66,7 +81,7 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--seg);border-radius:12px;padding:3px;gap:3px}
 .seg.three{grid-template-columns:1fr 1fr 1fr}
 .seg button{border:0;background:transparent;color:var(--sub);font-size:15px;font-weight:800;min-height:44px;border-radius:9px}
-.seg button.on{background:var(--accent);color:var(--accent-ink)}
+.seg button.on{background:var(--tab,var(--accent));color:var(--on,var(--accent-ink))}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .num{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:12px;min-height:48px;font-size:17px;font-weight:800}
 .num.on{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
@@ -127,7 +142,7 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .plist{position:relative;margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .pi{display:flex;gap:10px;align-items:center;padding:9px 10px;border-top:1px solid var(--line);cursor:pointer}
 .pi:first-child{border-top:0}
-.pi.sel{background:var(--sel-bg);box-shadow:inset 3px 0 0 var(--sel-bar)}
+.pi.sel{background:color-mix(in srgb,var(--tab) 14%,transparent);box-shadow:inset 3px 0 0 var(--tab)}
 .pi.dim{opacity:.55}
 .pi img{width:54px;height:54px;border-radius:9px;object-fit:cover;flex:none;background:var(--line)}
 .pi .tx{min-width:0;flex:1}
@@ -137,7 +152,7 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .pi .mt b.cur{color:var(--ink)}
 .tag{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;margin-left:4px;background:var(--warnbg);color:var(--warn)}
 .ck{width:30px;height:30px;border-radius:15px;border:2px solid var(--line);flex:none;display:flex;align-items:center;justify-content:center;font-weight:900;color:var(--accent-ink);font-size:14px}
-.pi.sel .ck{background:var(--accent);border-color:var(--accent)}
+.pi.sel .ck{background:var(--tab);border-color:var(--tab);color:var(--on)}
 .more{display:block;width:100%;border:0;border-top:1px solid var(--line);background:transparent;color:var(--accent);font-weight:700;padding:12px;font-size:14px}
 .snaprow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12.5px;color:var(--sub)}
 details.paste{margin-top:6px}
@@ -169,14 +184,14 @@ input[type=time]{font-size:22px;font-weight:800;padding:6px 12px;border:1.5px so
 .warn{font-size:13px;color:var(--warn);background:var(--warnbg);border-radius:12px;padding:10px 12px;margin-top:12px;line-height:1.6}
 
 /* 下の予約バー */
-.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.08);padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.bar{position:fixed;left:0;right:0;bottom:calc(var(--navh) + env(safe-area-inset-bottom));z-index:20;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.08);padding-top:10px;padding-bottom:10px}
 .bar .wrap{display:flex;flex-direction:column;gap:8px}
-.bar.cm button.go{background:linear-gradient(120deg,var(--c3),var(--cv));box-shadow:0 6px 16px -6px var(--c3)}
+.bar.cm button.go{background:linear-gradient(120deg,var(--tab),color-mix(in srgb,var(--tab) 75%,#000));box-shadow:0 6px 16px -6px var(--tab)}
 .sum{font-size:14px;font-weight:800;line-height:1.4}
 .sum .s2{display:block;font-size:12.5px;font-weight:600;color:var(--sub)}
 .msg{font-size:13.5px;font-weight:800;color:var(--red)}
 .msg:empty{display:none}
-button.go{width:100%;min-height:52px;border:0;border-radius:14px;background:linear-gradient(120deg,var(--c1),var(--c2));color:var(--on);box-shadow:0 6px 16px -6px var(--c1);font-size:17px;font-weight:800}
+button.go{width:100%;min-height:52px;border:0;border-radius:14px;background:linear-gradient(120deg,var(--tab),color-mix(in srgb,var(--tab) 75%,#000));color:var(--on);box-shadow:0 6px 16px -6px var(--tab);font-size:17px;font-weight:800}
 button.go:disabled,.bar button.go:disabled{opacity:1;background:var(--line);color:var(--sub);box-shadow:none}
 .bar:has(button.go:disabled) .sum{color:var(--sub)}
 
@@ -216,10 +231,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 .rkhead{font-size:13.5px;line-height:1.6;margin-top:12px;font-weight:700}
 .rkhead .s2{display:block;font-size:12.5px;font-weight:600;color:var(--sub)}
 .rklist{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
-.mrf{display:flex;gap:6px;margin:10px 0 4px}.mrf button{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 2px;font-size:13px;font-weight:700;line-height:1.3}.mrf button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.mrf small{display:block;font-size:11px;font-weight:600;opacity:.75}
+.mrf{display:flex;gap:6px;margin:10px 0 4px}.mrf button{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 2px;font-size:13px;font-weight:700;line-height:1.3}.mrf button.on{background:var(--tab,var(--accent));color:var(--on,var(--accent-ink));border-color:var(--tab,var(--accent))}.mrf small{display:block;font-size:11px;font-weight:600;opacity:.75}
 .rkr{display:flex;gap:10px;align-items:flex-start;padding:10px;border-top:1px solid var(--line);cursor:pointer}
 .rkr:first-child{border-top:0}
-.rkr.sel{background:var(--sel-bg);box-shadow:inset 3px 0 0 var(--sel-bar)}
+.rkr.sel{background:color-mix(in srgb,var(--tab) 14%,transparent);box-shadow:inset 3px 0 0 var(--tab)}
 .rkr .rkth{flex:none;display:block}
 .rkr img{width:60px;height:60px;border-radius:9px;object-fit:cover;display:block;background:var(--line)}
 .rkr .tx{min-width:0;flex:1}
@@ -232,7 +247,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 .mrwarn{font-size:12px;color:var(--warn);margin-top:4px;font-weight:700}
 .rkne{font-size:11.5px;color:var(--sub);margin-top:4px;line-height:1.5}
 .rkr .ck{margin-top:2px}
-.rkr.sel .ck{background:var(--accent);border-color:var(--accent)}
+.rkr.sel .ck{background:var(--tab);border-color:var(--tab);color:var(--on)}
 .res.rkres li{display:block}
 .res.rkres .p{white-space:normal}
 .rv{overflow-wrap:anywhere}
@@ -247,7 +262,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 .yhbox .yr{display:flex;gap:8px;margin-top:8px}
 .yhbox select{flex:1;min-width:0;font-size:16px;font-weight:700;padding:8px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 .yhq{width:100%;margin-top:10px;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
-.ov{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.ov{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
 .ovbox{background:var(--card);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));max-height:85vh;overflow-y:auto}
 .ovt{font-size:16px;font-weight:800;line-height:1.5}
 .ovbox .cancel{display:block;width:100%;margin-top:10px;min-height:46px}
@@ -260,7 +275,6 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <div id="bellMsg" class="bellmsg" hidden></div>
 </div></header>
 <div class="stick"><div class="wrap">
-  <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="sell">出品</button><button data-tab="st">二重売れ防止<span class="badge" id="stBadge" hidden></span></button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button></div>
   <div class="tabs sub" id="nsubtabs"><button data-tab="nm" class="on">メルカリ</button><button data-tab="rn">ラクマ</button></div>
   <div class="tabs sub" id="subtabs" hidden><button data-tab="mr">メルカリ出し直し</button><button data-tab="rk">ラクマにも出す</button><button data-tab="yh">ヤフオク</button></div>
 </div></div>
@@ -273,15 +287,35 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       <p class="hint" id="kindHint"></p>
     </div>
 
+    <div class="card c3">
+      <div class="sh"><span class="no">2</span><span class="grow" id="cmLbl">値下げ後にコメントを書く</span><label class="sw" id="cmSwWrap"><input type="checkbox" id="cmSw" checked aria-label="コメントを書く"><span></span></label></div>
+      <div id="cmBox">
+        <div class="slots" id="cmT"></div>
+        <textarea id="cmText" rows="3" placeholder="ここに書いた文が、選んでいる候補に保存されます"></textarea>
+        <p class="hint" id="cmHint" style="margin-top:6px"></p>
+        <div class="prev" id="cmPrev"></div>
+        <div class="saved" id="cmSaved"></div>
+      </div>
+      <p class="hint" id="cmOff" hidden style="margin-top:0">コメントは書きません。値下げだけします。</p>
+      <p class="hint" id="delNote" hidden style="margin-top:0">新しいコメントは書きません。選んだ商品から、自分の前のコメントのうち、保存してある候補（値下げ用・コメントだけ用）と同じか、日付や「明日まで」「本日ラスト」だけ違う文を消します。お客さんのコメントや、自分の返事は消しません。</p>
+    </div>
+
+    <div class="card c4">
+      <div class="sh"><span class="no">3</span>いつ</div>
+      <div class="seg three" id="whens"><button data-w="now" class="on">今すぐ</button><button data-w="0">今日</button><button data-w="1">明日</button></div>
+      <div class="row" id="timeRow" hidden><input type="time" id="tm" value="20:00" step="300"><span style="color:var(--sub)">から</span></div>
+      <p class="hint">8時〜23時台なら、予約してたいてい1分以内に始まります。1点ごとの間は、値下げは20〜30秒、コメントだけは10〜20秒です（前のコメントを消してから書きます）。</p>
+    </div>
+    <div class="warn" id="manyWarn" hidden>一度に30点以上は、メルカリに機械的な操作と見られるおそれがあります。10〜20点から、様子を見て増やすのがおすすめです。</div>
     <div class="card c2">
-      <div class="sh"><span class="no">2</span>商品</div>
+      <div class="sh"><span class="no">4</span>商品</div>
       <div id="pickBox">
         <div class="quick">
           <div class="qh">まとめて足す（今の並び順の上から）<select id="bulkDays"><option value="0">日数は問わない</option><option value="7">7日以上前だけ</option><option value="14">14日以上前だけ</option><option value="30">30日以上前だけ</option></select></div>
           <div class="adds" id="adds"></div>
           <div class="qmsg" id="qmsg"></div>
         </div>
-        <div class="selrow"><b id="selN">まだ選んでいません</b><button class="link" id="clearSel" hidden>選んだのを全部はずす</button></div>
+        <div class="selrow"><b id="selN">まだ選んでいません</b><button class="link" id="clearSel" hidden>全部はずす</button></div>
         <div class="tools">
           <input type="search" id="q" placeholder="品名でさがす" enterkeyhint="search">
           <select id="sort"><option value="old">古い順</option><option value="hi">高い順</option><option value="lo">安い順</option><option value="new">新しい順</option></select>
@@ -295,32 +329,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       </div>
     </div>
 
-    <div class="card c3">
-      <div class="sh"><span class="no">3</span><span class="grow" id="cmLbl">値下げ後にコメントを書く</span><label class="sw" id="cmSwWrap"><input type="checkbox" id="cmSw" checked aria-label="コメントを書く"><span></span></label></div>
-      <div id="cmBox">
-        <div class="slots" id="cmT"></div>
-        <textarea id="cmText" rows="3" placeholder="ここに書いた文が、選んでいる候補に保存されます"></textarea>
-        <p class="hint" id="cmHint" style="margin-top:6px"></p>
-        <div class="prev" id="cmPrev"></div>
-        <div class="saved" id="cmSaved"></div>
-      </div>
-      <p class="hint" id="cmOff" hidden style="margin-top:0">コメントは書きません。値下げだけします。</p>
-      <p class="hint" id="delNote" hidden style="margin-top:0">新しいコメントは書きません。選んだ商品から、自分の前のコメントのうち、保存してある候補（値下げ用・コメントだけ用）と同じか、日付や「明日まで」「本日ラスト」だけ違う文を消します。お客さんのコメントや、自分の返事は消しません。</p>
-    </div>
-
-    <div class="card c4">
-      <div class="sh"><span class="no">4</span>いつ</div>
-      <div class="seg three" id="whens"><button data-w="now" class="on">今すぐ</button><button data-w="0">今日</button><button data-w="1">明日</button></div>
-      <div class="row" id="timeRow" hidden><input type="time" id="tm" value="20:00" step="300"><span style="color:var(--sub)">から</span></div>
-      <p class="hint">8時〜23時台なら、予約してたいてい1分以内に始まります。1点ごとの間は、値下げは20〜30秒、コメントだけは10〜20秒です（前のコメントを消してから書きます）。</p>
-    </div>
-    <div class="warn" id="manyWarn" hidden>一度に30点以上は、メルカリに機械的な操作と見られるおそれがあります。10〜20点から、様子を見て増やすのがおすすめです。</div>
   </section>
 
   <section id="pRn" hidden>
     <div class="rkhead" id="rnHead"></div>
     <div class="tools"><input type="search" id="rnQ" placeholder="品名でさがす" enterkeyhint="search"><select id="rnSort" aria-label="並び順"><option value="old">更新が古い順</option><option value="hi">高い順</option><option value="lo">安い順</option></select></div>
-    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="rnAdds"></div><button class="link" id="rnClr" hidden>選んだのを全部はずす</button></div>
+    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="rnAdds"></div><button class="link" id="rnClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値下げ（今の値段から）</span></div>
     <div class="adds disc" id="rnDisc"><button class="undo" id="rnUndo">元の値段に戻す</button></div>
     <div class="yhbox"><div class="yl">いつ値下げする？（選んだ物ぜんぶ同じ）</div>
@@ -336,7 +350,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     <div class="mrf" id="mrF"><button data-f="ps">停止中</button><button data-f="lk">いいね多い</button><button data-f="etc">ほか</button></div>
     <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">題名と値段を変えて新しく出品し直します。出品中の物は先に公開停止にします。公開停止中の物は、そのまま新しく出品します。</div>
     <input type="search" class="yhq" id="mrQ" placeholder="題名でしぼる" enterkeyhint="search">
-    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="mrAdds"></div><button class="link" id="mrClr" hidden>選んだのを全部はずす</button></div>
+    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="mrAdds"></div><button class="link" id="mrClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値下げ（今の値段から）</span></div>
     <div class="adds disc" id="mrDisc"><button class="undo" id="mrUndo">元の値段に戻す</button></div>
     <div class="qmsg" id="mrQmsg"></div>
@@ -347,7 +361,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <section id="pRk" hidden>
     <div class="rkhead" id="rkHead"></div>
     <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">メルカリに出したばかりの物が無い時は → <button id="rkRefresh" class="bell" style="font-size:12.5px">🔄 一覧を新しくする</button><span id="rkRefMsg"></span></div>
-    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="rkAdds"></div><button class="link" id="rkClr" hidden>選んだのを全部はずす</button></div>
+    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="rkAdds"></div><button class="link" id="rkClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値下げ（メルカリの値段から）</span></div>
     <div class="adds disc" id="rkDisc"><button class="undo" id="rkUndo">元の値段に戻す</button></div>
     <div class="qmsg" id="rkQmsg"></div>
@@ -361,7 +375,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     <div class="yhbox"><div class="yl">終了日と時刻（選んだ物ぜんぶ同じ）</div>
       <div class="yr"><select id="yhYmd" aria-label="終了日"></select><select id="yhHour" aria-label="終了の時刻"></select></div></div>
     <input type="search" class="yhq" id="yhQ" placeholder="題名でしぼる" enterkeyhint="search">
-    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="yhAdds"></div><button class="link" id="yhClr" hidden>選んだのを全部はずす</button></div>
+    <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="yhAdds"></div><button class="link" id="yhClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値下げ（前回の値段から）</span></div>
     <div class="adds disc" id="yhDisc"><button class="undo" id="yhUndo">元の値段に戻す</button></div>
     <div class="qmsg" id="yhQmsg"></div>
@@ -387,6 +401,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   </section>
 </div></main>
 
+<div class="tabs nav" id="tabs"><button data-tab="new" class="on"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V4h7l9 9-7 7z"/><circle cx="7" cy="8" r="1"/><path d="M19 3v6m0 0l-2.5-2.5M19 9l2.5-2.5" transform="translate(-1 0)"/></svg></span><span class="lb">値下げ&amp;コメント</span></button><button data-tab="sell"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9"/><path d="M3 6h18v4H3z"/><path d="M12 19v-7m0 0l-3 3m3-3l3 3"/></svg></span><span class="lb">出品</span></button><button data-tab="st"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span class="badge" id="stBadge" hidden></span></span><span class="lb">二重売れ防止</span></button><button data-tab="list"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8.5 11l1.5 1.5 2.5-3M14 11.5h2.5M8.5 17l1.5 1.5 2.5-3M14 17.5h2.5"/></svg><span class="badge" id="tabBadge" hidden></span></span><span class="lb">結果</span></button></div>
 <div class="bar" id="bar"><div class="wrap">
   <div class="sum" id="sum"></div>
   <div class="msg" id="msg"></div>
@@ -503,7 +518,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var tab='new', subTab='mr', nSub='new';
   try{ if(localStorage.getItem('nesageNsub')==='rn') nSub='rn'; }catch(e){}
   try{ var st0=localStorage.getItem('nesageSub'); if(st0==='mr'||st0==='rk'||st0==='yh') subTab=st0; }catch(e){}
-  function setTab(t){ if(t==='sell') t=subTab; if(t==='new') t=nSub; else if(t==='nm') t='new'; var isNew=(t==='new'||t==='rn'); if(isNew){ nSub=t; try{ localStorage.setItem('nesageNsub',t); }catch(e){} } $('nsubtabs').hidden=!isNew; [].forEach.call($('nsubtabs').children,function(b){ b.classList.toggle('on',(b.getAttribute('data-tab')==='nm')===(t==='new')); }); var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pRn').hidden=t!=='rn'; $('rnbar').hidden=t!=='rn'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('pSt').hidden=t!=='st'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)||(d==='new'&&isNew)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='st') stLoad(); if(t==='rn') rnLoad(); if(t==='new'||t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
+  function setTab(t){ if(t==='sell') t=subTab; if(t==='new') t=nSub; else if(t==='nm') t='new'; var isNew=(t==='new'||t==='rn'); if(isNew){ nSub=t; try{ localStorage.setItem('nesageNsub',t); }catch(e){} } $('nsubtabs').hidden=!isNew; [].forEach.call($('nsubtabs').children,function(b){ b.classList.toggle('on',(b.getAttribute('data-tab')==='nm')===(t==='new')); }); var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pRn').hidden=t!=='rn'; $('rnbar').hidden=t!=='rn'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('pSt').hidden=t!=='st'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; document.body.setAttribute('data-tab',sell?'sell':(isNew?'new':t)); [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)||(d==='new'&&isNew)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='st') stLoad(); if(t==='rn') rnLoad(); if(t==='new'||t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
   [].forEach.call([].slice.call($('tabs').children).concat([].slice.call($('subtabs').children),[].slice.call($('nsubtabs').children)),function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
 
   // ---- 1 やること ----
@@ -974,7 +989,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var LB={ps:'停止中',lk:'いいね多い',etc:'ほか'};
     [].forEach.call($('mrF').children,function(b){ var f=b.getAttribute('data-f'); b.classList.toggle('on',f===MRF); b.innerHTML=LB[f]+'<small>'+cnt[f]+'点</small>'; });
     var EX={ps:'公開停止中で、どこでも売れていない物（高い順）。そのまま新しく出品します。',lk:'いいね'+MRLK+'以上の出品中の物（多い順）。再出品すると、いいねは0に戻ります。',etc:'ほかの出品中の物（出品が古い順）。'};
-    $('mrHead').innerHTML=ITEMS.length?'メルカリの再出品の候補'+(mrQs?'（しぼり込み '+a.length+'点）':'')+'<div class="s2" style="font-weight:400;font-size:12.5px;color:var(--sub);margin-top:4px">'+EX[MRF]+'</div>':'読み込み中…';
+    $('mrHead').innerHTML=ITEMS.length?'メルカリで出し直す候補'+(mrQs?'（しぼり込み '+a.length+'点）':'')+'<div class="s2" style="font-weight:400;font-size:12.5px;color:var(--sub);margin-top:4px">'+EX[MRF]+'</div>':'読み込み中…';
     if(!a.length){ L.innerHTML=ITEMS.length?'<div class="empty">'+(all.length?'当てはまる物はありません。':'再出品できる物はありません。')+'</div>':'<div class="empty">読み込み中…</div>'; mrSummary(); return; }
     a.forEach(function(x){ byId[x.id]=x; });
     L.innerHTML=a.slice(0,mrShown).map(function(x){ var s=!!MRSEL[x.id];
