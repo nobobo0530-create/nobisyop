@@ -885,6 +885,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var RITEMS=[], RNSEL={}, RNP={}, rnShown=30, RNAT=null, RNMAX=30, RNBUSY=false, rnQs='', rnWhen='now';
   function rnDef(price){ return Math.max(300,Math.floor(Math.floor(price*95/100)/100)*100-10); }
   function rnPrice(x){ return Object.prototype.hasOwnProperty.call(RNP,x.id)?RNP[x.id]:rnDef(x.price); }
+  // 12/8 の30点の結果：3%以上下げた物はラクマの新着順の上に出た。2%台の物は出なかった（例外1点）。目安として知らせる
+  function rnHint(x){ var v=rnPrice(x); if(rnBad(x)||!x.price) return ''; var p=(x.price-v)/x.price*100; return p<3?'下げ幅 '+(Math.round(p*10)/10)+'%：3%より小さいと、ラクマの新着順に上がらないことがあります':''; }
   function rnBad(x){ var v=rnPrice(x); if(!(Math.floor(v)===v&&v>=300)) return '300円以上の数字にしてください'; if(v>=x.price) return '今の値段より安くしてください'; if(v*2<x.price) return '今の半分より安くはできません'; return ''; }
   // 並びと表示は「最後に更新した日」（ラクマの商品ページの「○日前」＝upd と、このアプリで値下げした時刻＝dropped の新しい方）。2026-12-08 ユーザー「出品した日じゃなくて、前回の更新した日が何日前かを記載して欲しい」
   function rnT(x){ return Math.max(x.upd||0,x.dropped||0); }
@@ -926,12 +928,13 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
         +'<div class="tx"><div class="nm">'+esc(x.title)+'</div>'
         +'<div class="rkin"><span style="flex:none;color:var(--sub);font-size:12.5px;white-space:nowrap">今 '+yen(x.price)+' →</span>¥<input type="text" class="rnpr" inputmode="numeric" pattern="[0-9]*" value="'+rnPrice(x)+'" aria-label="新しい値段"></div>'
         +'<div class="rnw" style="font-size:12px;color:var(--red);margin-top:3px"'+(bw?'':' hidden')+'>'+esc(bw)+'</div>'
+        +(function(){ var hn=rnHint(x); return '<div class="rnh" style="font-size:12px;color:var(--warn);margin-top:3px"'+(hn?'':' hidden')+'>'+esc(hn)+'</div>'; })()
         +'<div class="mt rnmt"><span>'+esc(ag)+'</span>'+HB+'</div></div><div class="ck">'+(s?'✓':'')+'</div></div>'; }).join('')
       +(a.length>rnShown?'<button class="more" id="rnMore">もっと見る（あと'+(a.length-rnShown)+'点）</button>':'');
     [].forEach.call(L.querySelectorAll('.rkr'),function(el){
       var id=el.getAttribute('data-id'), x=byId[id], inp=el.querySelector('.rnpr'), wn=el.querySelector('.rnw');
       el.onclick=function(e){ if(e.target.closest&&e.target.closest('a,input,textarea,label,button')) return; rnToggle(id,el); };
-      inp.oninput=function(){ var v=parseInt(inp.value.replace(/[^0-9]/g,''),10); RNP[id]=isNaN(v)?0:v; var m=rnBad(x); wn.textContent=m; wn.hidden=!m; rnSummary(); };
+      inp.oninput=function(){ var v=parseInt(inp.value.replace(/[^0-9]/g,''),10); RNP[id]=isNaN(v)?0:v; var m=rnBad(x); wn.textContent=m; wn.hidden=!m; var hn=rnHint(x), he=el.querySelector('.rnh'); if(he){ he.textContent=hn; he.hidden=!hn; } rnSummary(); };
     });
     hideBtn('rn',L,ho);
     var m=$('rnMore'); if(m) m.onclick=function(){ rnShown+=30; rnRender(); };
