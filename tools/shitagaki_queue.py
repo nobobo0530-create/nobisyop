@@ -261,6 +261,19 @@ elif cmd == 'link':
         sys.exit('在庫が見つかりません')
     if it.get('status') == 'sold':
         sys.exit('売れた在庫なので書き込みません')
+    # text の後にスマホで仕入れ値などを直していると、text で作った管理番号が古くなる（2026-12-08 ミンク ベージュ：
+    # 仕入れ値を ¥4,400 に直した2分後に結びつけ、古い ¥3,533 の番号 …-35-33 が入った）。書く直前の在庫で作り直して比べる
+    import listing_text
+    fresh = listing_text.build(it, data['inventory'], lk['listDate'], (data.get('settings') or {}).get('priceSplitDivisor') or 100, None, keep_existing=False)['mgmtNo']
+    if fresh and fresh != lk['mgmtNo']:
+        tp = os.path.join(d, 'text.txt')
+        if os.path.exists(tp):
+            t = open(tp, encoding='utf-8').read()
+            open(tp, 'w', encoding='utf-8').write(t.replace(lk['mgmtNo'], fresh))
+        print('注意：在庫の中身が text の後に変わっていたので、管理番号を %s → %s に作り直しました。text.txt も直しました。'
+              '下書きの説明文がもう入っていれば、filljs（値段0・題名 -）で入れ直して「上書き保存する」を押すこと' % (lk['mgmtNo'], fresh))
+        lk['mgmtNo'] = fresh
+        json.dump(lk, open(os.path.join(d, 'link.json'), 'w'), ensure_ascii=False)
     bk = os.path.join(d, 'backup_inv.json')
     json.dump(it, open(bk, 'w'), ensure_ascii=False)
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
