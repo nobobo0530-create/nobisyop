@@ -519,7 +519,7 @@ export default async function handler(req, res) {
       const items = (Array.isArray(b.items) ? b.items : []).filter(x => x && RID.test(String(x.id || ''))).slice(0, 1500).map(x => ({
         id: String(x.id), title: String(x.title || '').slice(0, 120), price: Math.floor(Number(x.price)),
         thumb: (typeof x.thumb === 'string' && x.thumb.startsWith('https://')) ? x.thumb.slice(0, 300) : '',
-        first: Number(x.first) || 0, mgmt: String(x.mgmt || '').slice(0, 40),
+        first: Number(x.first) || 0, upd: Number(x.upd) || 0, ut: String(x.ut || '').slice(0, 10), mgmt: String(x.mgmt || '').slice(0, 40),
       })).filter(x => Number.isInteger(x.price) && x.price >= 0);
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: RITEMS_ROW, data: { items, at: nowIso() } }]) });
       return res.status(200).json({ ok: true, n: items.length });

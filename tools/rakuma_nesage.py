@@ -7,11 +7,16 @@
 
 一覧は rakuma_snapshot.py（朝晩チェックの棚卸しで動く）の結果を使う。先にそれを動かしておく。
 first は「初めて一覧で見た日時」。記録は 2026-10-30 15:15 から始まったので、それより前から出ている物も 10/30 になる。
+upd は商品ページの「○日前」（最後に更新した日。値下げ・編集で新しくなる）から出した日時（秒）。ut はその文字のまま。
+（2026-12-08 ユーザー「出品した日じゃなくて、前回の更新した日が何日前かを記載して欲しい」。商品ページを1点ずつ読む。2本並びで3〜5分）
 このスクリプトはラクマにも売上管理アプリにも書き込まない。合言葉はこのスクリプトの中だけで使う。
 """
 import json
 import os
+import re
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -40,6 +45,27 @@ def ep(s):
         return 0
 
 
+UNIT = {'分': 60, '時間': 3600, '日': 86400, 'か月': 30 * 86400, 'ヶ月': 30 * 86400, 'ケ月': 30 * 86400, '年': 365 * 86400}
+UPD_RE = re.compile(r'</svg>\s*(\d+)\s*(分|時間|日|か月|ヶ月|ケ月|年)前\s*</div>')
+
+
+def page_upd(h):
+    """商品ページの「○日前」→ (日時の秒, 文字)。読めなければ (0, '')"""
+    for k in range(2):
+        try:
+            req = urllib.request.Request('https://item.fril.jp/' + h, headers={'User-Agent': 'Mozilla/5.0'})
+            s = urllib.request.urlopen(req, timeout=30).read().decode('utf-8', 'replace')
+            m = UPD_RE.search(s)
+            time.sleep(0.4)
+            if not m:
+                return 0, ''
+            n, u = int(m.group(1)), m.group(2)
+            return int(time.time()) - n * UNIT[u], '%d%s前' % (n, u)
+        except Exception:  # noqa: BLE001
+            time.sleep(2)
+    return 0, ''
+
+
 def cmd_push(dry):
     d = json.load(open(SNAP))
     last = max(v.get('lastSeen', '') for v in d.values())
@@ -58,6 +84,11 @@ def cmd_push(dry):
     if dry:
         print('ラクマ出品中 %d点（一覧 %s）' % (len(out), last))
         return
+    with ThreadPoolExecutor(2) as ex:
+        res = list(ex.map(page_upd, [x['id'] for x in out]))
+    for x, (u, t) in zip(out, res):
+        x['upd'], x['ut'] = u, t
+    print('更新日を読めた物 %d / %d点' % (sum(1 for x in out if x['upd']), len(out)))
     r = api({'action': 'ritems', 'items': out})
     print('送りました：ラクマ出品中 %d点（一覧 %s）' % (r.get('n', 0), last))
 

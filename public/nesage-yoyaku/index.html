@@ -303,7 +303,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   <section id="pRn" hidden>
     <div class="rkhead" id="rnHead"></div>
-    <div class="tools"><input type="search" id="rnQ" placeholder="品名でさがす" enterkeyhint="search"><select id="rnSort" aria-label="並び順"><option value="old">古い順</option><option value="hi">高い順</option><option value="lo">安い順</option></select></div>
+    <div class="tools"><input type="search" id="rnQ" placeholder="品名でさがす" enterkeyhint="search"><select id="rnSort" aria-label="並び順"><option value="old">更新が古い順</option><option value="hi">高い順</option><option value="lo">安い順</option></select></div>
     <div class="bulk"><span>上から選ぶ</span><div class="adds" id="rnAdds"></div><button class="link" id="rnClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値引き（今の値段から）</span><button class="link" id="rnUndo">値段を戻す</button></div>
     <div class="adds disc" id="rnDisc"></div>
@@ -840,12 +840,14 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rnDef(price){ return Math.max(300,Math.floor(Math.floor(price*95/100)/100)*100-10); }
   function rnPrice(x){ return Object.prototype.hasOwnProperty.call(RNP,x.id)?RNP[x.id]:rnDef(x.price); }
   function rnBad(x){ var v=rnPrice(x); if(!(Math.floor(v)===v&&v>=300)) return '300円以上の数字にしてください'; if(v>=x.price) return '今の値段より安くしてください'; if(v*2<x.price) return '今の半分より安くはできません'; return ''; }
-  function rnKey(x){ var t=Math.max(x.first||0,x.dropped||0); return t||9e12; }
+  // 並びと表示は「最後に更新した日」（ラクマの商品ページの「○日前」＝upd と、このアプリで値下げした時刻＝dropped の新しい方）。2026-12-08 ユーザー「出品した日じゃなくて、前回の更新した日が何日前かを記載して欲しい」
+  function rnT(x){ return Math.max(x.upd||0,x.dropped||0); }
+  function rnKey(x){ return rnT(x)||9e12; }
   function rnAll(){ var so=$('rnSort').value, a=RITEMS.filter(function(x){return x.st!==2&&!HIDE.rn[x.id];});
     return a.sort(function(p,q){ return so==='hi'?q.price-p.price:so==='lo'?p.price-q.price:rnKey(p)-rnKey(q); }); }
   function rnVisible(){ var ws=rnQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return rnAll().filter(function(x){ var t=String(x.title).toLowerCase(); return ws.every(function(w){return t.indexOf(w)>=0;}); }); }
   function rnPicked(){ return rnAll().filter(function(x){return RNSEL[x.id];}); }
-  function rnAgo(x){ var d=x.dropped&&x.dropped>=(x.first||0), t=d?x.dropped:x.first; if(!t) return ''; var n=Math.floor((Date.now()/1000-t)/86400); if(!d&&t<=1793340960) return '10/30以前から出品'; return (n<1?'今日':n+'日前')+'に'+(d?'値下げ':'出品'); }
+  function rnAgo(x){ var t=rnT(x); if(!t) return '更新日：不明'; var d=x.dropped&&x.dropped>=(x.upd||0); if(!d&&/(か月|ヶ月|ケ月|年)前/.test(x.ut||'')) return '更新：'+x.ut; var s=Math.max(0,Date.now()/1000-t), a=s<3600?Math.max(1,Math.floor(s/60))+'分前':s<86400?Math.floor(s/3600)+'時間前':Math.floor(s/86400)+'日前'; return '更新：'+a+(d?'（このアプリで値下げ）':''); }
   function rnAt(){ var at=new Date(); if(rnWhen==='now') return at; var p=($('rnTm').value||'20:00').split(':'); at.setDate(at.getDate()+(+rnWhen)); at.setHours(+p[0],+p[1],0,0); return at; }
   function rnWhenTxt(){ return rnWhen==='now'?'今すぐ':fmt(rnAt().toISOString())+' から'; }
   [].forEach.call($('rnWhens').children,function(b){ b.onclick=function(){ rnWhen=b.getAttribute('data-w'); onOnly($('rnWhens'),b); $('rnTimeRow').hidden=rnWhen==='now'; rnSummary(); }; });
