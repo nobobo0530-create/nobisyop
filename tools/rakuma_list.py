@@ -5,6 +5,7 @@
   python3 rakuma_list.py flags
       メルカリの出品一覧（予約アプリが持っている物）を、ラクマの今の出品と照らし、
       「ラクマに出ている=1／出ていない=0」の印を予約アプリへ送る。ラクマの出品は読み直す（約1分）。
+  python3 rakuma_list.py mgmtjs / mgmtread / mgmtsave <ファイル>   flags が NEED_MGMT を出した時、管理番号を商品ページで読んで控え、判定をやり直す
   python3 rakuma_list.py readjs
       メルカリの商品ページで動かす JavaScript を出す。題名・値段・写真の枚数・カテゴリ・状態・ブランド・サイズの短い要約が戻り、
       1秒後に同じタブがラクマの出品画面へ移る（題名と説明文は、移る先のアドレスの # に載せて運ぶ。Claude の手を通さないので写しまちがいが無い）。
@@ -249,6 +250,50 @@ def cmd_flags():
     print('OK' if r.get('ok') else r, 'メルカリ', len(items), '点 / ラクマに無い', len(no), '点（うち似た出品あり', len(sims), '点）/ 似た出品があるので外した', len(held), '点 / ラクマの読み直し', last)
     for x in sorted(no, key=lambda x: -(x.get('created') or 0))[:10]:
         print('  ', x['price'], x['title'][:40])
+    # 管理番号がまだ分からないのに「ラクマにある」「似た出品あり」とした物。番号が無いと仕入れ日の決まりが効かず、
+    # 似た別の物と取り違える（12/9 サファイアミンク）。商品ページで読む（mgmtjs → mgmtread → mgmtsave）
+    MG = mercari_mgmt()
+    try:
+        tried = set(json.load(open(D + 'mgmt_extra.json')))
+    except Exception:
+        tried = set()
+    need = [x['id'] for x in sorted(items, key=lambda x: -(x.get('created') or 0))
+            if not MG.get(x['id']) and x['id'] not in tried and (J[x['id']][0] == 'sim' or (J[x['id']][0] == 1 and J[x['id']][1] != '同じ題名'))]
+    json.dump(need[:60], open(D + 'need_mgmt.json', 'w'))
+    print('NEED_MGMT', len(need[:60]), '点（管理番号を商品ページで読む。0 なら不要）')
+
+
+MGMTJS = r"""(()=>{if(location.host!=='jp.mercari.com')return JSON.stringify({error:'PAGE メルカリのページではありません'});
+if(window.__mgrun&&!window.__mgrun.done)return JSON.stringify({started:true,already:true});
+const ids=__IDS__;const R=window.__mgrun={done:false,mg:{},n:0,err:''};
+(async()=>{try{for(const id of ids){
+  const f=document.createElement('iframe');f.style.cssText='width:1000px;height:800px;position:fixed;left:-3000px;top:0';f.src='/item/'+id;document.body.appendChild(f);
+  let v=null;for(let k=0;k<25&&v===null;k++){await new Promise(r=>setTimeout(r,700));try{const d=f.contentDocument;const e=d.querySelector('[data-testid="description"]');
+   if(e&&e.innerText.trim()){const m=e.innerText.match(/管理番号[：:\s]*([0-9A-Za-z\-]+)/);v=m?m[1]:'';}else if(d.body&&/該当する商品は削除|ページが見つかりません/.test(d.body.innerText||''))v='';}catch(e){}}
+  f.remove();R.n++;if(v!==null)R.mg[id]=v;await new Promise(r=>setTimeout(r,800));}
+}catch(e){R.err=String(e&&e.message||e);}R.done=true;})();
+return JSON.stringify({started:true,count:ids.length});})()"""
+
+MGMTREAD = r"""(()=>{const R=window.__mgrun;if(!R)return JSON.stringify({error:'まだ始まっていません'});return JSON.stringify({done:R.done,n:R.n,err:R.err,mg:R.mg});})()"""
+
+
+def cmd_mgmtsave(path):
+    d = json.load(open(path))
+    if isinstance(d, str):
+        d = json.loads(d)
+    if not d.get('done'):
+        sys.exit('ERROR まだ読み終わっていません')
+    try:
+        ex = json.load(open(D + 'mgmt_extra.json'))
+    except Exception:
+        ex = {}
+    got = {k: str(v).strip() for k, v in (d.get('mg') or {}).items() if re.match(r'^m\d{6,}$', k)}
+    for k, v in got.items():
+        if v or k not in ex:
+            ex[k] = v  # 番号の無い出品は '' で控え、次からは読みに行かない
+    json.dump(ex, open(D + 'mgmt_extra.json', 'w'), ensure_ascii=False, indent=1)
+    print('番号を控えました：%d点（番号あり %d点）。続けて判定をやり直します' % (len(got), sum(1 for v in got.values() if v)))
+    cmd_flags()
 
 
 READJS = r"""(()=>{const q=s=>document.querySelector(s);const tx=s=>((q(s)||{}).innerText||'').trim();const id=location.pathname.split('/item/')[1];const n=new Set([...document.querySelectorAll('img')].map(i=>i.src.split('?')[0]).filter(s=>s.indexOf('/item/detail/orig/photos/'+id+'_')>0)).size;const m={id,title:((q('h1')||{}).innerText||'').trim(),price:Number(tx('[data-testid="price"]').replace(/[^0-9]/g,'')),desc:tx('[data-testid="description"]').replace(/\r\n/g,'\n').replace(/\r/g,'\n'),photos:n,cat:[...document.querySelectorAll('[data-testid="item-detail-category"] a')].map(a=>a.innerText.trim()),cond:tx('[data-testid="商品の状態"]').split('\n')[0],brand:tx('[data-testid="ブランド"]'),size:tx('[data-testid="商品のサイズ"]'),sold:/売り切れ/.test(tx('[data-testid="checkout-button-container"]'))};const ok=!!(m.title&&m.desc&&n&&!m.sold);if(ok)setTimeout(()=>{location.href='https://fril.jp/item/new#nb='+encodeURIComponent(JSON.stringify({id:m.id,t:m.title,d:m.desc}))},1200);return JSON.stringify({id:m.id,title:m.title,price:m.price,descLen:m.desc.length,photos:n,cat:m.cat,cond:m.cond,brand:m.brand,size:m.size,sold:m.sold,mgmt:((m.desc.match(/管理番号[：:\s]*([0-9A-Za-z\- 　]+)/)||[])[1]||'').trim(),next:ok?'ラクマの出品画面へ移ります':'移りません'})})()"""
@@ -348,6 +393,12 @@ if __name__ == '__main__':  # ほかの道具（yahoo_relist.py）から読み�
         cmd_flags()
     elif cmd == 'readjs':
         print(READJS)
+    elif cmd == 'mgmtjs':
+        print(MGMTJS.replace('__IDS__', json.dumps(json.load(open(D + 'need_mgmt.json')))))
+    elif cmd == 'mgmtread':
+        print(MGMTREAD)
+    elif cmd == 'mgmtsave':
+        cmd_mgmtsave(sys.argv[2])
     elif cmd == 'prep':
         cmd_prep(sys.argv[2], sys.argv[3])
     else:
