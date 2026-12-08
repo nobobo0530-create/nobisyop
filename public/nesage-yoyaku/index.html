@@ -870,9 +870,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rnBad(x){ var v=rnPrice(x); if(!(Math.floor(v)===v&&v>=300)) return '300円以上の数字にしてください'; if(v>=x.price) return '今の値段より安くしてください'; if(v*2<x.price) return '今の半分より安くはできません'; return ''; }
   // 並びと表示は「最後に更新した日」（ラクマの商品ページの「○日前」＝upd と、このアプリで値下げした時刻＝dropped の新しい方）。2026-12-08 ユーザー「出品した日じゃなくて、前回の更新した日が何日前かを記載して欲しい」
   function rnT(x){ return Math.max(x.upd||0,x.dropped||0); }
+  // 古い順：ラクマの「○日前」は日単位なので、同じ日の物は出品が古い方を先に（2026-12-08）
   function rnKey(x){ return rnT(x)||9e12; }
   function rnAll(){ var so=$('rnSort').value, a=RITEMS.filter(function(x){return x.st!==2&&!HIDE.rn[x.id];});
-    return a.sort(function(p,q){ return so==='hi'?q.price-p.price:so==='lo'?p.price-q.price:rnKey(p)-rnKey(q); }); }
+    return a.sort(function(p,q){ return so==='hi'?q.price-p.price:so==='lo'?p.price-q.price:(Math.round(rnKey(p)/3600)-Math.round(rnKey(q)/3600))||((p.first||0)-(q.first||0))||(rnKey(p)-rnKey(q)); }); }
   function rnVisible(){ var ws=rnQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return rnAll().filter(function(x){ var t=String(x.title).toLowerCase(); return ws.every(function(w){return t.indexOf(w)>=0;}); }); }
   function rnPicked(){ return rnAll().filter(function(x){return RNSEL[x.id];}); }
   function rnAgo(x){ var t=rnT(x); if(!t) return '更新日：不明'; var d=x.dropped&&x.dropped>=(x.upd||0);
