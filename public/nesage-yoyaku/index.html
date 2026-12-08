@@ -177,6 +177,8 @@ details.paste textarea{width:100%;min-height:70px;margin-top:6px;font-size:16px;
 .slot .st.empty{color:var(--faint)}
 .slot.on{border-color:var(--accent);background:var(--soft)}
 .slot.on .sn{background:var(--accent);color:var(--accent-ink)}
+.delrow{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:14px;font-weight:700;line-height:1.4;cursor:pointer}
+.delrow input{width:22px;height:22px;flex:none;accent-color:var(--tab,var(--accent))}
 #cmText,#rnCmText{width:100%;margin-top:10px;font-size:16px;line-height:1.6;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-family:inherit;resize:vertical}
 .prev{font-size:13.5px;line-height:1.6;white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:10px 12px;margin-top:8px}
 .prev::before{content:"このように書きます";display:block;font-size:11.5px;font-weight:800;color:var(--sub);margin-bottom:2px}
@@ -299,6 +301,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
         <p class="hint" id="cmHint" style="margin-top:6px"></p>
         <div class="prev" id="cmPrev"></div>
         <div class="saved" id="cmSaved"></div>
+        <label class="delrow"><input type="checkbox" id="cmDel">前に書いた自分のコメント（候補と同じ文）を消してから書く</label>
       </div>
       <p class="hint" id="cmOff" hidden style="margin-top:0">コメントは書きません。値下げだけします。</p>
       <p class="hint" id="delNote" hidden style="margin-top:0">新しいコメントは書きません。選んだ商品から、自分の前のコメントのうち、保存してある候補（値下げ用・コメントだけ用）と同じか、日付や「明日まで」「本日ラスト」だけ違う文を消します。お客さんのコメントや、自分の返事は消しません。</p>
@@ -308,7 +311,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       <div class="sh"><span class="no">3</span>いつ</div>
       <div class="seg three" id="whens"><button data-w="now" class="on">今すぐ</button><button data-w="0">今日</button><button data-w="1">明日</button></div>
       <div class="row" id="timeRow" hidden><input type="time" id="tm" value="20:00" step="300"><span style="color:var(--sub)">から</span></div>
-      <p class="hint">8時〜23時台なら、予約してたいてい1分以内に始まります。1点ごとの間は、値下げは20〜30秒、コメントだけは10〜20秒です（前のコメントを消してから書きます）。</p>
+      <p class="hint">8時〜23時台なら、予約してたいてい1分以内に始まります。1点ごとの間は、値下げは20〜30秒、コメントだけは10〜20秒です（「前のコメントを消す」に印がある時は、消してから書きます）。</p>
     </div>
     <div class="warn" id="manyWarn" hidden>一度に30点以上は、メルカリに機械的な操作と見られるおそれがあります。10〜20点から、様子を見て増やすのがおすすめです。</div>
     <div class="card c2">
@@ -353,6 +356,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
         <p class="hint" id="rnCmHint" style="margin-top:6px"></p>
         <div class="prev" id="rnCmPrev"></div>
         <div class="saved" id="rnCmSaved"></div>
+        <label class="delrow"><input type="checkbox" id="rnCmDel">前に書いた自分のコメント（候補と同じ文）を消してから書く</label>
       </div>
       <p class="hint" id="rnCmOff" style="margin:6px 0 0">コメントは書きません。値下げだけします。</p></div>
     <div class="qmsg" id="rnQmsg"></div>
@@ -539,7 +543,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   // ---- 1 やること ----
   [].forEach.call($('kinds').children,function(b){ b.onclick=function(){ kind=b.getAttribute('data-k'); onOnly($('kinds'),b); kindShow(); }; });
   function kindShow(){ var c=kind==='comment', dl=kind==='del';
-    $('kindHint').textContent=dl?'値段もコメントも足さずに、前に書いた自分のコメントだけ消します。':c?'値段は変えずに、選んだ商品へコメントだけ書きます（前のコメントは消してから書きます）。':'選んだ商品を5%値下げします（100円未満は切り捨て）。';
+    $('kindHint').textContent=dl?'値段もコメントも足さずに、前に書いた自分のコメントだけ消します。':c?'値段は変えずに、選んだ商品へコメントだけ書きます。':'選んだ商品を5%値下げします（100円未満は切り捨て）。';
     cmShow(); if(ITEMS.length) renderItems(); summary(); }
 
   // ---- 2 商品 ----
@@ -588,9 +592,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var SLOTS={
     nesage:['{値段}円までグッと大幅値下げしました！\n\n早い者勝ちのため後悔のないようご検討下さい😊','{値段}円にお値下げいたしました。\nこの機会にぜひご検討くださいませ😊','{値段}円にお値下げしました✨','{値段}円まで値下げしました！\n在庫限りのお品ですので、気になる方はお早めにどうぞ😊',''],
     comment:['ご覧いただきありがとうございます😊\nお値段のご相談もお気軽にどうぞ！','まだお買い求めいただけます✨\n気になる方はお早めにどうぞ😊','','','']
-  }, IDX={nesage:0,comment:0}, cmOn=true, saveT=null;
-  try{ var sv=JSON.parse(localStorage.getItem('nesageCm')||'null'); if(sv){ cmOn=sv.on!==false; if(sv.idx) IDX=sv.idx; } }catch(e){}
-  function remember(){ try{localStorage.setItem('nesageCm',JSON.stringify({on:cmOn,idx:IDX}));}catch(e){} }
+  }, IDX={nesage:0,comment:0}, cmOn=true, cmDel=true, saveT=null;
+  // cmDel：前の自分のコメントを消してから書くか（12/8 ユーザー「前のコメント削除するかどうかも選べるようにして。メルカリもらくまもね」。既定は今までどおり消す）
+  try{ var sv=JSON.parse(localStorage.getItem('nesageCm')||'null'); if(sv){ cmOn=sv.on!==false; cmDel=sv.del!==false; if(sv.idx) IDX=sv.idx; } }catch(e){}
+  function remember(){ try{localStorage.setItem('nesageCm',JSON.stringify({on:cmOn,idx:IDX,del:cmDel}));}catch(e){} }
   function line1(t){ return (t||'').split('\n')[0].split('{値段}').join('〇〇').trim(); }
   function drawT(){ var c=$('cmT'); c.innerHTML=''; if(!SLOTS[kind]) return; SLOTS[kind].forEach(function(t,i){ var b=document.createElement('button'); b.className='slot'+(i===IDX[kind]?' on':''); var l=line1(t);
     b.innerHTML='<span class="sn">'+(i+1)+'</span><span class="st'+(l?'':' empty')+'">'+(l?esc(l):'空き（押して書く）')+'</span>';
@@ -602,6 +607,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     $('cmBox').hidden=!on; $('cmOff').hidden=on||dl;
     if(dl) return; drawT(); $('cmText').value=SLOTS[kind][IDX[kind]]||''; prev(); }
   $('cmSw').onchange=function(){ cmOn=$('cmSw').checked; remember(); cmShow(); summary(); };
+  $('cmDel').checked=cmDel; $('cmDel').onchange=function(){ cmDel=$('cmDel').checked; remember(); summary(); };
   $('cmText').oninput=function(){ var k=kind, i=IDX[kind]; SLOTS[k][i]=$('cmText').value; prev();
     var st=$('cmT').children[i].querySelector('.st'), l=line1($('cmText').value); st.textContent=l||'空き（押して書く）'; st.classList.toggle('empty',!l);
     $('cmSaved').textContent='保存しています…'; clearTimeout(saveT); summary();
@@ -620,7 +626,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var w=when==='now'?'今すぐ':fmt(atDate().toISOString())+' から';
     var problem=!n?'商品を選んでください':(useCm&&!txt)?'コメントの文が空です（候補を選ぶか書いてください）':'';
     $('sum').innerHTML=(problem?'<span'+(n?' style="color:var(--red)"':'')+'>'+problem+'</span>':(dl?'前のコメントを消す':c?'コメントだけ':'5%値下げ')+'　'+(mode==='pick'?'選んだ':'古い順に')+n+'点　'+w)
-      +'<span class="s2">'+(dl?'新しいコメントは書きません':c?'値段は変えません':(useCm?'コメント：'+esc(line1(txt)||'—'):'コメントなし'))+'</span>';
+      +'<span class="s2">'+(dl?'新しいコメントは書きません':c?'値段は変えません':(useCm?'コメント：'+esc(line1(txt)||'—'):'コメントなし'))+(useCm?(cmDel?'（前のコメントは消す）':'（前のコメントは残す）'):'')+'</span>';
     $('bar').classList.toggle('cm',c); $('bar').classList.toggle('dl',dl); $('go').disabled=!!problem; $('go').textContent=dl?'消す予約をする':c?'コメントを予約する':'値下げを予約する';
   }
 
@@ -732,6 +738,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var at=atDate(), dl=kind==='del', c=kind==='comment', useCm=!dl&&(c||cmOn);
     if(when!=='now'&&at<new Date()){ $('msg').textContent='その時間はもう過ぎています。'; return; }
     var body={action:'reserve',at:at.toISOString(),comment:useCm?$('cmText').value.trim():''};
+    if(useCm) body.delOld=cmDel;
     if(c||dl) body.kind=kind;
     if(mode==='pick') body.items=Object.keys(picked).map(function(k){return picked[k];}); else body.count=count;
     var n=mode==='pick'?body.items.length:count;
@@ -925,11 +932,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('rnTm').onchange=function(){ rnSummary(); };
   // ---- ラクマ：値下げ後のコメント（2026-12-08 ユーザー「ラクマも、値下げ後、コメント機能欲しい。メルカリと同じ感じで」）。候補はメルカリの値下げ用と同じ5つ。ラクマのコメントは140文字まで ----
   // rnMode：'nesage'＝値下げ（コメントはスイッチで選ぶ）／'comment'＝コメントだけ（値段は変えない。12/8 ユーザー「メルカリと一緒で、コメントのみも作って」）
-  var rnMode='nesage', rnCmOn=false, RNIDX={nesage:0,comment:0}, rnSaveT=null;
-  try{ var rsv=JSON.parse(localStorage.getItem('nesageRnCm')||'null'); if(rsv){ rnCmOn=!!rsv.on; if(rsv.idx&&typeof rsv.idx==='object'){ RNIDX.nesage=Math.min(4,Math.max(0,rsv.idx.nesage|0)); RNIDX.comment=Math.min(4,Math.max(0,rsv.idx.comment|0)); } else RNIDX.nesage=Math.min(4,Math.max(0,rsv.idx|0)); } }catch(e){}
+  var rnMode='nesage', rnCmOn=false, rnCmDel=false, RNIDX={nesage:0,comment:0}, rnSaveT=null;
+  try{ var rsv=JSON.parse(localStorage.getItem('nesageRnCm')||'null'); if(rsv){ rnCmOn=!!rsv.on; rnCmDel=!!rsv.del; if(rsv.idx&&typeof rsv.idx==='object'){ RNIDX.nesage=Math.min(4,Math.max(0,rsv.idx.nesage|0)); RNIDX.comment=Math.min(4,Math.max(0,rsv.idx.comment|0)); } else RNIDX.nesage=Math.min(4,Math.max(0,rsv.idx|0)); } }catch(e){}
   function rnCmK(){ return rnMode==='comment'?'comment':'nesage'; }
   function rnCmUse(){ return rnMode==='comment'||rnCmOn; }
-  function rnCmRemember(){ try{ localStorage.setItem('nesageRnCm',JSON.stringify({on:rnCmOn,idx:RNIDX})); }catch(e){} }
+  function rnCmRemember(){ try{ localStorage.setItem('nesageRnCm',JSON.stringify({on:rnCmOn,idx:RNIDX,del:rnCmDel})); }catch(e){} }
   function rnCmTxt(){ return ($('rnCmText').value||'').trim(); }
   function rnCmLen(){ var mx=rnPicked().reduce(function(m,x){ return Math.max(m,rnMode==='comment'?x.price:rnPrice(x)); },0)||99999; return rnCmTxt().split('{値段}').join(mx.toLocaleString()).length; }
   function rnCmBad(){ if(!rnCmUse()) return ''; if(!rnCmTxt()) return rnMode==='comment'?'コメントの文を入れてください':'コメントの文を入れてください（書かない時は、コメントのスイッチを切る）'; if(rnCmLen()>140) return 'コメントが長すぎます（ラクマは140文字まで。今 '+rnCmLen()+'文字）'; return ''; }
@@ -940,19 +947,20 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     b.onclick=function(){ RNIDX[k]=i; rnCmRemember(); rnCmDraw(); $('rnCmText').value=SLOTS[k][i]; rnCmPrev(); rnSummary(); if(!SLOTS[k][i]) $('rnCmText').focus(); }; c.appendChild(b); }); }
   function rnCmShow(){ var on=rnCmUse(), c=rnMode==='comment'; $('rnCmSw').checked=rnCmOn; $('rnCmSwWrap').hidden=c; $('rnCmLbl').textContent=c?'書くコメント':'値下げ後にコメントを書く'; $('rnCmBox').hidden=!on; $('rnCmOff').hidden=on;
     $('rnDiscWrap').hidden=c; $('rnWhenLbl').textContent=c?'いつコメントする？（選んだ物ぜんぶ同じ）':'いつ値下げする？（選んだ物ぜんぶ同じ）';
-    $('rnKindHint').textContent=c?'値段は変えずに、選んだ商品へコメントだけ書きます（前のコメントは消しません）。':'選んだ商品の値段を下げます。値下げの後にコメントも書けます。';
+    $('rnKindHint').textContent=c?'値段は変えずに、選んだ商品へコメントだけ書きます。':'選んだ商品の値段を下げます。値下げの後にコメントも書けます。';
     if(on){ rnCmDraw(); $('rnCmText').value=SLOTS[rnCmK()][RNIDX[rnCmK()]]||''; rnCmPrev(); } }
   [].forEach.call($('rnKinds').children,function(b){ b.onclick=function(){ rnMode=b.getAttribute('data-k'); onOnly($('rnKinds'),b); rnCmShow(); rnRender(); }; });
   $('rnCmSw').onchange=function(){ rnCmOn=$('rnCmSw').checked; rnCmRemember(); rnCmShow(); rnSummary(); };
+  $('rnCmDel').checked=rnCmDel; $('rnCmDel').onchange=function(){ rnCmDel=$('rnCmDel').checked; rnCmRemember(); rnSummary(); };
   rnCmShow();
   $('rnCmText').oninput=function(){ var k=rnCmK(), i=RNIDX[k]; SLOTS[k][i]=$('rnCmText').value; rnCmPrev();
     var st=$('rnCmT').children[i].querySelector('.st'), l=line1($('rnCmText').value); st.textContent=l||'空き（押して書く）'; st.classList.toggle('empty',!l);
     $('rnCmSaved').textContent='保存しています…'; clearTimeout(rnSaveT); rnSummary();
     rnSaveT=setTimeout(function(){ api('POST',{action:'templates',set:k,list:SLOTS[k]}).then(function(){ $('rnCmSaved').textContent='候補'+(i+1)+'に保存しました（メルカリの'+(k==='comment'?'コメントだけ':'値下げ')+'の候補にも出ます）'; },function(e){ $('rnCmSaved').textContent='保存できませんでした（'+e.message+'）'; }); },1200); };
-  function rnCmNote(){ if(rnMode==='comment') return '値段は変えずに、商品ページにコメント「'+line1(rnCmTxt())+'…」を書きます'; return rnCmOn?'値下げの後、商品ページにコメント「'+line1(rnCmTxt())+'…」を書きます':'コメントは書きません'; }
+  function rnCmNote(){ var dn=rnCmDel?'（前に書いた同じ文のコメントは消してから）':'（前のコメントは残します）'; if(rnMode==='comment') return '値段は変えずに、商品ページにコメント「'+line1(rnCmTxt())+'…」を書きます'+dn; return rnCmOn?'値下げの後、商品ページにコメント「'+line1(rnCmTxt())+'…」を書きます'+dn:'コメントは書きません'; }
   function rnSummary(){
     var p=rnPicked(), n=p.length; $('rnClr').hidden=!n; var bad=null; p.some(function(x){ var w=rnBad(x); if(w){ bad=w; return true; } }); if(!bad&&n) bad=rnCmBad()||null; if(rnCmUse()) rnCmPrev();
-    $('rnSum').innerHTML=n?(bad?'<span style="color:var(--red)">'+esc(bad)+'</span>':'選んだ '+n+' 点　'+esc(rnWhenTxt())+'<span class="s2">'+(rnCmUse()?'コメント：'+esc(line1(rnCmTxt())):'コメントは書きません')+'</span>'):(rnMode==='comment'?'コメントする商品を選んでください（1回に':'ラクマで値下げする商品を選んでください（1回に')+RNMAX+'点まで）';
+    $('rnSum').innerHTML=n?(bad?'<span style="color:var(--red)">'+esc(bad)+'</span>':'選んだ '+n+' 点　'+esc(rnWhenTxt())+'<span class="s2">'+(rnCmUse()?'コメント：'+esc(line1(rnCmTxt()))+(rnCmDel?'（前のコメントは消す）':'（前のコメントは残す）'):'コメントは書きません')+'</span>'):(rnMode==='comment'?'コメントする商品を選んでください（1回に':'ラクマで値下げする商品を選んでください（1回に')+RNMAX+'点まで）';
     $('rnGo').disabled=!n||!!bad||RNBUSY; $('rnGo').textContent=rnMode==='comment'?'選んだ '+n+' 点にラクマでコメントする':'選んだ '+n+' 点をラクマで値下げする';
   }
   function rnToggle(id,el){
@@ -1001,7 +1009,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var p=rnPicked(); if(!p.length||RNBUSY) return;
     var at=rnAt(); if(rnWhen!=='now'&&at<new Date()){ $('rnConf').hidden=true; $('rnMsg').textContent='その時間はもう過ぎています。'; return; }
     var cm=rnMode==='comment', items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,nprice:cm?x.price:rnPrice(x)}; });
-    var body={action:'reserve',kind:'rnesage',items:items,comment:rnCmUse()?rnCmTxt():''}; if(cm) body.conly=true; if(rnCmBad()){ $('rnConf').hidden=true; $('rnMsg').textContent=rnCmBad(); return; } if(rnWhen!=='now') body.at=at.toISOString();
+    var body={action:'reserve',kind:'rnesage',items:items,comment:rnCmUse()?rnCmTxt():''}; if(cm) body.conly=true; if(rnCmUse()) body.delOld=rnCmDel; if(rnCmBad()){ $('rnConf').hidden=true; $('rnMsg').textContent=rnCmBad(); return; } if(rnWhen!=='now') body.at=at.toISOString();
     RNBUSY=true; $('rnYes').disabled=true; $('rnMsg').textContent='';
     api('POST',body).then(function(){
       items.forEach(function(x){ delete RNSEL[x.id]; delete RNP[x.id]; });

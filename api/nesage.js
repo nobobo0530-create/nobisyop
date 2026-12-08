@@ -409,6 +409,8 @@ export default async function handler(req, res) {
       // コメント：b.comment が文字列ならその文（{値段} を新しい値段に置き換える）。空・false ならつけない。未指定は従来の文
       if (b.comment === false || b.comment === '') r.comment = '';
       else if (typeof b.comment === 'string') r.comment = b.comment.slice(0, 400);
+      // 前に書いた自分のコメント（候補と同じ文）を消してから書くか（12/8 追加）。未指定は今までどおり（メルカリは消す・ラクマは消さない）
+      if (typeof b.delOld === 'boolean') r.delOld = b.delOld;
       // kind='comment'：値下げはせず、コメントだけ書く（文は必須）
       if (b.kind === 'comment') {
         if (!r.comment || !r.comment.trim()) return res.status(400).json({ ok: false, error: 'コメントの文を入れてください' });

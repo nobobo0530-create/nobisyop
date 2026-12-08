@@ -103,7 +103,7 @@ if cmd == 'claim':
         if x.get('kind') == 'yahoo':
             out['ymd'] = x.get('ymd'); out['hour'] = x.get('hour')
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
-        if x.get('kind') in ('rakuma', 'mrelist', 'stop', 'rnesage'):  # stop＝停止候補タブで押された出品停止（stop.md）
+        if x.get('kind') in ('rakuma', 'mrelist', 'stop') or (x.get('kind') == 'rnesage' and not (x.get('delOld') and x.get('comment'))):  # stop＝停止候補タブで押された出品停止（stop.md）
             # ラクマへ出す予約は、コメントの見分け用の文は要らない
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
         # 前に書いた自分のコメントを消す時の見分け用：保存してある候補の文（値下げ用・コメントだけ用）と既定の文
@@ -116,7 +116,8 @@ if cmd == 'claim':
         if x.get('comment'):
             m.append(x['comment'])
         out['old'] = list(dict.fromkeys(m))
-        out['replace'] = True
+        # 前のコメントを消すか（12/8 アプリで選べるように）。メルカリは未指定なら今までどおり消す。ラクマ（rnesage）は delOld=true の時だけここに来る
+        out['replace'] = x.get('delOld') is not False
         print(json.dumps(out, ensure_ascii=False))
     elif r.get('running'):
         print('NONE（実行中の予約があります: %s）' % r['running']['id'])
