@@ -91,6 +91,19 @@ def cmd_push(dry):
     for x, (u, t) in zip(out, res):
         x['upd'], x['ut'] = u, t
     print('更新日を読めた物 %d / %d点' % (sum(1 for x in out if x['upd']), len(out)))
+    # 値段の記録（12/8 ラクマの新着順に上がる下げ幅を、前回の値段からの合計で調べるため）。値段が変わった時だけ足す
+    hp = B + 'rakuma_snap/price_hist.json'
+    try:
+        hist = json.load(open(hp))
+    except Exception:  # noqa: BLE001
+        hist = {}
+    stamp = datetime.now().strftime('%Y-%m-%d %H:%M')
+    for x in out:
+        hh = hist.setdefault(x['id'], [])
+        if not hh or hh[-1][1] != x['price']:
+            hh.append([stamp, x['price'], x.get('ut', '')])
+    json.dump(hist, open(hp + '.tmp', 'w'), ensure_ascii=False)
+    os.replace(hp + '.tmp', hp)
     r = api({'action': 'ritems', 'items': out})
     print('送りました：ラクマ出品中 %d点（一覧 %s）' % (r.get('n', 0), last))
 
