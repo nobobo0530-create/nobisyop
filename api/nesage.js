@@ -13,6 +13,8 @@ const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値�
 const YITEMS_ROW = 'nesageYItems'; // Mac が読んだ、ヤフオクで落札者なしで終わった物の一覧（再出品の候補）
 const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
 const MREXTRA_ROW = 'nesageMrExtra'; // メルカリ再出品の候補を足す物：いいねの数（likes）と、公開停止中でどこでも売れていない物（paused）。2026-12-08 ユーザー要望
+const STOP_ROW = 'nesageStop'; // 売れた物が、ほかのサイトにまだ出ている時の「出品停止の候補」（Mac の stop_push.py が送る）。2026-12-08 ユーザー要望
+const STOPID = /^(mercari|rakuma|yahoo):[A-Za-z0-9]{6,40}$/;
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
 const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
@@ -60,8 +62,8 @@ async function loadHide() {
   try {
     const r = await sb(`app_settings?select=data&id=eq.${HIDE_ROW}`);
     const h = (Array.isArray(r) && r[0] && r[0].data) || {};
-    return { mr: Array.isArray(h.mr) ? h.mr : [], rk: Array.isArray(h.rk) ? h.rk : [], yh: Array.isArray(h.yh) ? h.yh : [] };
-  } catch (e) { return { mr: [], rk: [], yh: [] }; }
+    return { mr: Array.isArray(h.mr) ? h.mr : [], rk: Array.isArray(h.rk) ? h.rk : [], yh: Array.isArray(h.yh) ? h.yh : [], st: Array.isArray(h.st) ? h.st : [] };
+  } catch (e) { return { mr: [], rk: [], yh: [], st: [] }; }
 }
 
 export default async function handler(req, res) {
@@ -87,6 +89,11 @@ export default async function handler(req, res) {
         const r = await sb(`app_settings?select=data&id=eq.${PUSH_ROW}`);
         const p = (Array.isArray(r) && r[0] && r[0].data) || {};
         return res.status(200).json({ ok: true, subs: p.subs || [] });
+      }
+      if (req.query && req.query.stop) {
+        const r = await sb(`app_settings?select=data&id=eq.${STOP_ROW}`);
+        const st = (Array.isArray(r) && r[0] && r[0].data) || {};
+        return res.status(200).json({ ok: true, items: st.items || [], at: st.at || null, sentAt: st.sentAt || null, done: (await loadHide()).st });
       }
       if (req.query && req.query.yitems) {
         const r = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
@@ -200,8 +207,8 @@ export default async function handler(req, res) {
     }
     // 出品の一覧から外す・戻す：tab は mr（メルカリ再出品）／rk（ラクマ）／yh（ヤフオク）。外すのは一覧の表示だけ（出品そのものには触らない）
     if (b.action === 'hide') {
-      if (!['mr', 'rk', 'yh'].includes(b.tab) || !Array.isArray(b.ids)) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
-      const ids = b.ids.map(x => String(x || '')).filter(x => (b.tab === 'yh' ? YID : /^m\d{6,}$/).test(x)).slice(0, 200);
+      if (!['mr', 'rk', 'yh', 'st'].includes(b.tab) || !Array.isArray(b.ids)) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
+      const ids = b.ids.map(x => String(x || '')).filter(x => (b.tab === 'yh' ? YID : b.tab === 'st' ? STOPID : /^m\d{6,}$/).test(x)).slice(0, 200);
       if (!ids.length) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
       const h = await loadHide();
       const set = new Set(ids);
@@ -210,6 +217,21 @@ export default async function handler(req, res) {
       h[b.tab] = cur;
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: HIDE_ROW, data: h }]) });
       return res.status(200).json({ ok: true, n: cur.length });
+    }
+    // Mac（stop_push.py）が送る、出品停止の候補。前の候補はまるごと置き換える（「止めた」印は nesageHide の st に別に残る）
+    if (b.action === 'stop') {
+      if (!Array.isArray(b.items)) return res.status(400).json({ ok: false, error: '候補が読めません' });
+      const S = (v, n) => String(v == null ? '' : v).slice(0, n);
+      const U = v => (/^https:\/\/[^\s"'<>]+$/.test(String(v || '')) ? S(v, 400) : '');
+      const SITES = ['mercari', 'rakuma', 'yahoo'];
+      const items = b.items.filter(x => x && STOPID.test(String(x.id || '')) && SITES.includes(x.site)).slice(0, 100).map(x => {
+        const sl = x.sale || {};
+        return { id: S(x.id, 50), site: x.site, lid: S(x.lid, 40), title: S(x.title, 120), price: Math.max(0, Math.floor(Number(x.price) || 0)),
+          url: U(x.url), thumb: U(x.thumb), mgmt: S(x.mgmt, 40), basis: ['mgmt', 'title', 'photo'].includes(x.basis) ? x.basis : 'title',
+          sale: { site: SITES.includes(sl.site) ? sl.site : '', date: S(sl.date, 10), title: S(sl.title, 120), price: Math.max(0, Math.floor(Number(sl.price) || 0)), thumb: U(sl.thumb), open: sl.open ? 1 : 0 } };
+      });
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: STOP_ROW, data: { items, at: S(b.at, 20), sentAt: nowIso() } }]) });
+      return res.status(200).json({ ok: true, n: items.length });
     }
     // Mac が再出品できた物を、その場で一覧から外す（結果が届かずに止まっても、出し終えた物が一覧に残らないように。2026-12-07）
     if (b.action === 'ydone') {

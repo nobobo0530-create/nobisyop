@@ -87,6 +87,17 @@ main.list{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .hideb{display:block;border:0;background:transparent;color:var(--sub);font-size:12px;padding:8px 0 0;text-decoration:underline}
 .hidbox{margin-top:10px;font-size:13px}
 .hidbox:empty{display:none}
+.str{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.str:first-child{border-top:0}
+.str img{width:64px;height:64px;border-radius:9px;object-fit:cover;display:block;background:var(--line)}
+.str .tx{min-width:0;flex:1}
+.str .wh{font-size:13.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.str .wh .tag{margin-left:6px}
+.str .nm{font-size:13.5px;line-height:1.35;margin-top:3px;overflow-wrap:anywhere}
+.str .mt{font-size:12.5px;color:var(--sub);margin-top:4px;line-height:1.5;font-variant-numeric:tabular-nums}
+.str .bt{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sbtn{display:inline-flex;align-items:center;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;min-height:34px;padding:0 12px;font-size:13px;font-weight:800;text-decoration:none}
+.sbtn.ok{border-color:transparent;background:var(--accent);color:var(--accent-ink)}
 .hidbox .hr{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
 .hidbox .hr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub)}
 .tools{display:flex;gap:8px;margin-top:10px}
@@ -219,7 +230,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 <header><div class="wrap">
   <div class="h1row"><h1>値下げ&amp;出品</h1><span style="display:flex;gap:6px"><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></span></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
-  <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="sell">出品</button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button></div>
+  <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="sell">出品</button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button><button data-tab="st">停止候補<span class="badge" id="stBadge" hidden></span></button></div>
   <div class="tabs sub" id="subtabs" hidden><button data-tab="mr">メルカリ再出品</button><button data-tab="rk">ラクマ</button><button data-tab="yh">ヤフオク</button></div>
 </div></header>
 
@@ -316,6 +327,17 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     <div class="qmsg" id="yhQmsg"></div>
     <div class="rklist" id="yhList"><div class="empty">読み込み中…</div></div>
     <div class="hidbox" id="yhHid"></div>
+  </section>
+
+  <!-- 売れた物が、ほかのサイトにまだ出ている時の「出品停止の候補」（2026-12-08 ユーザー要望）。止める・消すのはユーザー。アプリは見せるだけ -->
+  <section id="pSt" hidden>
+    <div class="card c1">
+      <div class="sh"><span class="grow">売れた物が、ほかのサイトにまだ出ています</span></div>
+      <p class="hint" id="stHead" style="margin-top:0">読み込み中…</p>
+      <div id="stList"></div>
+      <p class="hint" id="stMsg" hidden></p>
+      <div class="hidbox" id="stHid"></div>
+    </div>
   </section>
 
   <section id="pList" hidden>
@@ -425,7 +447,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   // 上は「値下げ／出品／結果」。出品の中で「メルカリ再出品・ラクマ・ヤフオク」を選ぶ（2026-12-07 ユーザー「はい」）。出品を押すと、前に開いていた所が開く
   var tab='new', subTab='mr';
   try{ var st0=localStorage.getItem('nesageSub'); if(st0==='mr'||st0==='rk'||st0==='yh') subTab=st0; }catch(e){}
-  function setTab(t){ if(t==='sell') t=subTab; var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
+  function setTab(t){ if(t==='sell') t=subTab; var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('pSt').hidden=t!=='st'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='st') stLoad(); if(t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
   [].forEach.call([].slice.call($('tabs').children).concat([].slice.call($('subtabs').children)),function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
 
   // ---- 1 やること ----
@@ -631,7 +653,38 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var DISCS=[{t:'−500円',yen:500},{t:'−1,000円',yen:1000},{t:'−2,000円',yen:2000},{t:'−5%',pct:5},{t:'−10%',pct:10}];
   // 一覧から外す（2026-12-07 ユーザー「一覧から削除もできるようにしたい。まとめて選択した後に、毎回チェック外すのも面倒」）。
   // 外すのはこのアプリの一覧の表示だけ（出品そのものには触らない）。「上から選ぶ」にも入らない。下の「一覧から外した物」から戻せる。どの端末でも同じになるよう、クラウドに覚える
-  var HIDE={mr:{},rk:{},yh:{}}, HOPEN={};
+  var HIDE={mr:{},rk:{},yh:{},st:{}}, HOPEN={};
+
+  // ---- 停止候補（売れた物が、ほかのサイトにまだ出ている） ----
+  var STITEMS=[], STAT=null, SN={mercari:'メルカリ',rakuma:'ラクマ',yahoo:'ヤフオク'}, SB={photo:'写真が同じ',mgmt:'管理番号が同じ',title:'題名がほぼ同じ'};
+  function stMd(s){ var m=/^\d{4}-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(s||''); return m?(+m[1])+'/'+(+m[2])+(m[3]?' '+(+m[3])+':'+m[4]:''):''; }
+  function stBadge(){ var n=STITEMS.filter(function(x){return !HIDE.st[x.id];}).length; $('stBadge').textContent=n; $('stBadge').hidden=!n; }
+  function stLoad(){ return api('GET',null,'?stop=1').then(function(j){ STITEMS=(j.items||[]).slice().sort(function(a,b){ var x=(a.sale||{}).date||'', y=(b.sale||{}).date||''; return x<y?1:x>y?-1:0; }); STAT=j.at||null; setHide('st',j.done); stRender(); },function(e){ $('stHead').textContent='読み込めませんでした（'+e.message+'）'; }); }
+  function stDo(id,on){
+    if(on) HIDE.st[id]=1; else delete HIDE.st[id];
+    stRender();
+    api('POST',{action:'hide',tab:'st',ids:[id],on:on?1:0}).then(function(){},function(e){ if(on) delete HIDE.st[id]; else HIDE.st[id]=1; stRender(); $('stMsg').hidden=false; $('stMsg').textContent=(on?'記録できませんでした（':'戻せませんでした（')+e.message+'）'; });
+  }
+  function stRender(){
+    var a=STITEMS.filter(function(x){return !HIDE.st[x.id];}), when=STAT?stMd(STAT)+' に調べた結果です。':'';
+    $('stHead').textContent=a.length?when+'出品を止めるか消したら「止めた」を押してください。発送前は、わざと残していてもかまいません。':(when+'今、止める候補はありません。');
+    $('stList').innerHTML=a.map(function(x){ var s=x.sale||{};
+      return '<div class="str" data-id="'+esc(x.id)+'">'+(x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener">':'<span>')+((x.thumb||s.thumb)?'<img loading="lazy" src="'+esc(x.thumb||s.thumb)+'" alt="" onerror="this.style.visibility=\'hidden\'">':'<img alt="">')+(x.url?'</a>':'</span>')
+        +'<div class="tx"><div class="wh">'+esc(SN[x.site]||'')+'に出品中 '+yen(x.price)+'<span class="tag">'+esc(SB[x.basis]||'')+'</span></div>'
+        +'<div class="nm">'+esc(x.title)+'</div>'
+        +'<div class="mt">売れた所：'+esc(SN[s.site]||'記録あり')+(s.date?' '+stMd(s.date):'')+(s.price?' '+yen(s.price):'')+(s.open?'（取引中）':'')+(s.title&&s.title!==x.title?'<br>'+esc(s.title):'')+'</div>'
+        +'<div class="bt">'+(x.url?'<a class="sbtn" href="'+esc(x.url)+'" target="_blank" rel="noopener">出品を開く</a>':'')+'<button class="sbtn cp">題名をコピー</button><button class="sbtn ok">止めた</button></div></div></div>'; }).join('');
+    [].forEach.call($('stList').querySelectorAll('.str'),function(el){ var id=el.getAttribute('data-id'), x=STITEMS.filter(function(y){return y.id===id;})[0];
+      el.querySelector('.ok').onclick=function(){ stDo(id,true); };
+      el.querySelector('.cp').onclick=function(){ var b=this, ok=function(){ b.textContent='コピーしました'; setTimeout(function(){ b.textContent='題名をコピー'; },1500); };
+        try{ navigator.clipboard.writeText(x.title).then(ok,function(){ window.prompt('題名をコピーしてください',x.title); }); }catch(e){ window.prompt('題名をコピーしてください',x.title); } };
+    });
+    var d=STITEMS.filter(function(x){return HIDE.st[x.id];}), B=$('stHid');
+    B.innerHTML=d.length?'<button class="link" id="stHidT">'+(HOPEN.st?'▾':'▸')+' 「止めた」にした物：'+d.length+'点'+(HOPEN.st?'':'（押すと出ます）')+'</button>'
+      +(HOPEN.st?d.map(function(x){ return '<div class="hr" data-id="'+esc(x.id)+'"><span>'+esc(SN[x.site]||'')+'　'+esc(x.title)+'</span><button class="link">戻す</button></div>'; }).join(''):''):'';
+    if(d.length){ $('stHidT').onclick=function(){ HOPEN.st=!HOPEN.st; stRender(); }; [].forEach.call(B.querySelectorAll('.hr'),function(el){ el.querySelector('button').onclick=function(){ stDo(el.getAttribute('data-id'),false); }; }); }
+    stBadge();
+  }
   function setHide(k,ids){ HIDE[k]={}; (ids||[]).forEach(function(id){ HIDE[k][id]=1; }); }
   function hideDo(k,id,on,o){
     if(on){ HIDE[k][id]=1; delete o.sel[id]; } else delete HIDE[k][id];
@@ -936,6 +989,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   kindShow();
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); },function(){});
   load();
+  stLoad();
   document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); if(tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhLoad(); } });
   setInterval(function(){ if(!document.hidden) load(); },60000);
 })();
