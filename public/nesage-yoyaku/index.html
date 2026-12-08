@@ -240,6 +240,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <div class="h1row"><h1>値下げ&amp;出品</h1><span style="display:flex;gap:6px"><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></span></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
   <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="sell">出品</button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button><button data-tab="st">停止候補<span class="badge" id="stBadge" hidden></span></button></div>
+  <div class="tabs sub" id="nsubtabs"><button data-tab="nm" class="on">メルカリ</button><button data-tab="rn">ラクマ</button></div>
   <div class="tabs sub" id="subtabs" hidden><button data-tab="mr">メルカリ再出品</button><button data-tab="rk">ラクマ</button><button data-tab="yh">ヤフオク</button></div>
 </div></header>
 
@@ -298,6 +299,20 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       <p class="hint">8時〜23時台なら、予約してたいてい1分以内に始まります。1点ごとの間は、値下げは20〜30秒、コメントだけは10〜20秒です（前のコメントを消してから書きます）。</p>
     </div>
     <div class="warn" id="manyWarn" hidden>一度に30点以上は、メルカリに機械的な操作と見られるおそれがあります。10〜20点から、様子を見て増やすのがおすすめです。</div>
+  </section>
+
+  <section id="pRn" hidden>
+    <div class="rkhead" id="rnHead"></div>
+    <div class="tools"><input type="search" id="rnQ" placeholder="品名でさがす" enterkeyhint="search"><select id="rnSort" aria-label="並び順"><option value="old">古い順</option><option value="hi">高い順</option><option value="lo">安い順</option></select></div>
+    <div class="bulk"><span>上から選ぶ</span><div class="adds" id="rnAdds"></div><button class="link" id="rnClr" hidden>全部はずす</button></div>
+    <div class="dischead"><span>選んだ物をまとめて値引き（今の値段から）</span><button class="link" id="rnUndo">値段を戻す</button></div>
+    <div class="adds disc" id="rnDisc"></div>
+    <div class="yhbox"><div class="yl">いつ値下げする？（選んだ物ぜんぶ同じ）</div>
+      <div class="seg three" id="rnWhens"><button data-w="now" class="on">今すぐ</button><button data-w="0">今日</button><button data-w="1">明日</button></div>
+      <div class="row" id="rnTimeRow" hidden style="margin-top:8px"><input type="time" id="rnTm" value="20:00" step="300"><span style="color:var(--sub)">から</span></div></div>
+    <div class="qmsg" id="rnQmsg"></div>
+    <div class="rklist" id="rnList"><div class="empty">読み込み中…</div></div>
+    <div class="hidbox" id="rnHid"></div>
   </section>
 
   <section id="pMr" hidden>
@@ -368,6 +383,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <button class="go" id="rkGo" disabled>選んだ 0 点をラクマに出品する</button>
 </div></div>
 
+<div class="bar" id="rnbar" hidden><div class="wrap">
+  <div class="sum" id="rnSum"></div>
+  <div class="msg" id="rnMsg"></div>
+  <button class="go" id="rnGo" disabled>選んだ 0 点をラクマで値下げする</button>
+</div></div>
+
 <div class="bar" id="mrbar" hidden><div class="wrap">
   <div class="sum" id="mrSum"></div>
   <div class="msg" id="mrMsg"></div>
@@ -394,6 +415,14 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <button class="cancel" id="yhNo">やめる</button>
 </div></div>
 
+<div class="ov" id="rnConf" hidden><div class="ovbox">
+  <div class="ovt" id="rnCT"></div>
+  <ul class="res rkres" id="rnCL"></ul>
+  <p class="hint" id="rnCN" style="margin-top:8px"></p>
+  <button class="go" id="rnYes" style="margin-top:14px">値下げする</button>
+  <button class="cancel" id="rnNo">やめる</button>
+</div></div>
+
 <div class="ov" id="rkConf" hidden><div class="ovbox">
   <div class="ovt" id="rkCT"></div>
   <ul class="res" id="rkCL"></ul>
@@ -411,7 +440,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     $('app').innerHTML='<div class="card nokey">合言葉を入れてください。<br>前からある「値下げ&amp;出品」（または「フリマアプリ値下げ」）のアイコンを開き、右上の「🔑 合言葉をコピー」→ ここに貼り付け。'
       +'<input id="keyIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ここに貼り付け" style="width:100%;margin-top:12px;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font-size:16px;background:var(--card);color:var(--ink)">'
       +'<button class="go" id="keyGo" style="margin-top:12px">使う</button><div id="keyMsg" style="margin-top:8px;color:#c0392b" hidden></div></div>';
-    $('bar').hidden=true; $('tabs').hidden=true; $('subtabs').hidden=true; $('toDraft').hidden=true;
+    $('bar').hidden=true; $('tabs').hidden=true; $('subtabs').hidden=true; $('nsubtabs').hidden=true; $('toDraft').hidden=true;
     $('keyGo').onclick=function(){
       var k=($('keyIn').value||'').trim(), m=$('keyMsg'); if(!k){ m.textContent='貼り付けてから押してください'; m.hidden=false; return; }
       $('keyGo').disabled=true; m.hidden=true;
@@ -454,10 +483,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   // ---- タブ ----
   // 上は「値下げ／出品／結果」。出品の中で「メルカリ再出品・ラクマ・ヤフオク」を選ぶ（2026-12-07 ユーザー「はい」）。出品を押すと、前に開いていた所が開く
-  var tab='new', subTab='mr';
+  var tab='new', subTab='mr', nSub='new';
+  try{ if(localStorage.getItem('nesageNsub')==='rn') nSub='rn'; }catch(e){}
   try{ var st0=localStorage.getItem('nesageSub'); if(st0==='mr'||st0==='rk'||st0==='yh') subTab=st0; }catch(e){}
-  function setTab(t){ if(t==='sell') t=subTab; var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('pSt').hidden=t!=='st'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='st') stLoad(); if(t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
-  [].forEach.call([].slice.call($('tabs').children).concat([].slice.call($('subtabs').children)),function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
+  function setTab(t){ if(t==='sell') t=subTab; if(t==='new') t=nSub; else if(t==='nm') t='new'; var isNew=(t==='new'||t==='rn'); if(isNew){ nSub=t; try{ localStorage.setItem('nesageNsub',t); }catch(e){} } $('nsubtabs').hidden=!isNew; [].forEach.call($('nsubtabs').children,function(b){ b.classList.toggle('on',(b.getAttribute('data-tab')==='nm')===(t==='new')); }); var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pRn').hidden=t!=='rn'; $('rnbar').hidden=t!=='rn'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('pSt').hidden=t!=='st'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)||(d==='new'&&isNew)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='st') stLoad(); if(t==='rn') rnLoad(); if(t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
+  [].forEach.call([].slice.call($('tabs').children).concat([].slice.call($('subtabs').children),[].slice.call($('nsubtabs').children)),function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
 
   // ---- 1 やること ----
   [].forEach.call($('kinds').children,function(b){ b.onclick=function(){ kind=b.getAttribute('data-k'); onOnly($('kinds'),b); kindShow(); }; });
@@ -555,8 +585,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var ST={waiting:'待ち',running:'実行中',done:'完了',failed:'うまくいかず',cancelled:'取り消し'};
   function card(r){
     var dl=r.kind==='del', c=r.kind==='comment'||dl, res=r.results||[];
-    var rkm=r.kind==='rakuma', yhm=r.kind==='yahoo', mrm=r.kind==='mrelist', stm=r.kind==='stop';
-    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(stm?'出品停止 '+r.count+'点':mrm?'メルカリ再出品 '+r.count+'点':yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
+    var rkm=r.kind==='rakuma', yhm=r.kind==='yahoo', mrm=r.kind==='mrelist', stm=r.kind==='stop', rnm=r.kind==='rnesage';
+    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(rnm?'ラクマ値下げ '+r.count+'点':stm?'出品停止 '+r.count+'点':mrm?'メルカリ再出品 '+r.count+'点':yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
       +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):''))+'</div></div><span class="pill '+r.status+'">'+ST[r.status]+'</span></div>';
     var ids={}; (r.items||[]).forEach(function(x){ ids[x.title]=x.id; });
     var lk=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="'+(yhm?'https://auctions.yahoo.co.jp/jp/auction/':'https://jp.mercari.com/item/')+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
@@ -582,6 +612,14 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
             var u=(x.url&&/^https:\/\/auctions\.yahoo\.co\.jp\/jp\/auction\//.test(x.url))?' <a href="'+esc(x.url)+'" target="_blank" rel="noopener">ヤフオクで見る</a>':'';
             return '<li>'+lk(x)+'<div class="p">'+yen(x.before)+' → '+yen(x.after)+(x.buy>0?'（即決 '+yen(x.buy)+'）':'')+'　'+(x.ok?'<span class="okt">✓ 再出品しました</span>'+u:'<span class="ngt">✗ '+esc(x.why||'再出品できませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul></details>'; }
       else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details open><summary>再出品する物（'+r.items.length+'点）</summary><ul class="res rkres">'+r.items.map(function(x){ return '<li>'+lk(x)+'<div class="p">'+(x.price?yen(x.price)+' → ':'')+yen(x.nprice||0)+(x.nbuy>0?'（即決 '+yen(x.nbuy)+'）':'')+'</div></li>'; }).join('')+'</ul></details>';
+    }
+    else if(rnm){
+      var rl=function(x){ var id=x.id||ids[x.title]; return id?'<a class="t" href="https://item.fril.jp/'+esc(id)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
+      if(res.length){ var rnok=res.filter(function(x){return x.ok;}).length;
+        h+='<div class="rsum">'+rnok+'点をラクマで値下げしました'+(rnok<res.length?'（できなかった物 '+(res.length-rnok)+'点）':'')+'</div>'
+          +'<details open><summary>くわしく（品名を押すと商品ページ）</summary><ul class="res rkres">'+res.map(function(x){
+            return '<li>'+rl(x)+'<div class="p">今 '+yen(x.before)+' → '+yen(x.after)+'　'+(x.ok?'<span class="okt">✓ 値下げしました</span>':'<span class="ngt">✗ '+esc(x.why||'値下げできませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul></details>'; }
+      else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details open><summary>値下げする物（'+r.items.length+'点）</summary><ul class="res rkres">'+r.items.map(function(x){ return '<li>'+rl(x)+'<div class="p">今 '+yen(x.price||0)+' → '+yen(x.nprice||0)+'</div></li>'; }).join('')+'</ul></details>';
     }
     else if(rkm){
       if(res.length){ var nok=res.filter(function(x){return x.ok;}).length;
@@ -609,7 +647,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function render(d){
     BOOKED={}; RETRIED={}; var rs=d.reservations||[];
     rs.forEach(function(r){ if(r.retryOf) RETRIED[r.retryOf]=1; });
-    rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind!=='rakuma'&&r.kind!=='yahoo'&&r.kind!=='mrelist'&&r.kind!=='stop') r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
+    rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind!=='rakuma'&&r.kind!=='yahoo'&&r.kind!=='mrelist'&&r.kind!=='stop'&&r.kind!=='rnesage') r.items.forEach(function(x){ BOOKED[x.id]=1; }); });
     MRBOOK={}; rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind==='mrelist') r.items.forEach(function(x){ MRBOOK[x.id]=1; }); });
     if(ITEMS.length){ renderItems(); mrRender(); }
     var act=rs.filter(function(r){return r.status==='waiting'||r.status==='running';}).sort(function(x,y){return x.at>y.at?1:-1;});
@@ -669,7 +707,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var DISCS=[{t:'−500円',yen:500},{t:'−1,000円',yen:1000},{t:'−2,000円',yen:2000},{t:'−5%',pct:5},{t:'−10%',pct:10}];
   // 一覧から外す（2026-12-07 ユーザー「一覧から削除もできるようにしたい。まとめて選択した後に、毎回チェック外すのも面倒」）。
   // 外すのはこのアプリの一覧の表示だけ（出品そのものには触らない）。「上から選ぶ」にも入らない。下の「一覧から外した物」から戻せる。どの端末でも同じになるよう、クラウドに覚える
-  var HIDE={mr:{},rk:{},yh:{},st:{}}, HOPEN={};
+  var HIDE={mr:{},rk:{},yh:{},st:{},rn:{}}, HOPEN={};
 
   // ---- 停止候補（売れた物が、ほかのサイトにまだ出ている） ----
   var STITEMS=[], STAT=null, SN={mercari:'メルカリ',rakuma:'ラクマ',yahoo:'ヤフオク'}, SB={photo:'写真が同じ',mgmt:'管理番号が同じ',title:'題名がほぼ同じ',weak:'題名だけ同じ・別の物かも'};
@@ -795,6 +833,81 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       $('doneMsg').textContent=items.length+'点のラクマ出品を予約しました。1分ほどで始まります。'; $('doneMsg').hidden=false;
       loadItems(); setTab('list');
     },function(e){ RKBUSY=false; $('rkYes').disabled=false; $('rkConf').hidden=true; $('rkMsg').textContent=e.message; rkSummary(); });
+  };
+
+  // ---- ラクマ値下げ（2026-12-08 ユーザー「ラクマもメルカリと同様に、値下げする機能欲しい」）----
+  var RITEMS=[], RNSEL={}, RNP={}, rnShown=30, RNAT=null, RNMAX=30, RNBUSY=false, rnQs='', rnWhen='now';
+  function rnDef(price){ return Math.max(300,Math.floor(Math.floor(price*95/100)/100)*100-10); }
+  function rnPrice(x){ return Object.prototype.hasOwnProperty.call(RNP,x.id)?RNP[x.id]:rnDef(x.price); }
+  function rnBad(x){ var v=rnPrice(x); if(!(Math.floor(v)===v&&v>=300)) return '300円以上の数字にしてください'; if(v>=x.price) return '今の値段より安くしてください'; if(v*2<x.price) return '今の半分より安くはできません'; return ''; }
+  function rnKey(x){ var t=Math.max(x.first||0,x.dropped||0); return t||9e12; }
+  function rnAll(){ var so=$('rnSort').value, a=RITEMS.filter(function(x){return x.st!==2&&!HIDE.rn[x.id];});
+    return a.sort(function(p,q){ return so==='hi'?q.price-p.price:so==='lo'?p.price-q.price:rnKey(p)-rnKey(q); }); }
+  function rnVisible(){ var ws=rnQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return rnAll().filter(function(x){ var t=String(x.title).toLowerCase(); return ws.every(function(w){return t.indexOf(w)>=0;}); }); }
+  function rnPicked(){ return rnAll().filter(function(x){return RNSEL[x.id];}); }
+  function rnAgo(x){ var d=x.dropped&&x.dropped>=(x.first||0), t=d?x.dropped:x.first; if(!t) return ''; var n=Math.floor((Date.now()/1000-t)/86400); if(!d&&t<=1793340960) return '10/30以前から出品'; return (n<1?'今日':n+'日前')+'に'+(d?'値下げ':'出品'); }
+  function rnAt(){ var at=new Date(); if(rnWhen==='now') return at; var p=($('rnTm').value||'20:00').split(':'); at.setDate(at.getDate()+(+rnWhen)); at.setHours(+p[0],+p[1],0,0); return at; }
+  function rnWhenTxt(){ return rnWhen==='now'?'今すぐ':fmt(rnAt().toISOString())+' から'; }
+  [].forEach.call($('rnWhens').children,function(b){ b.onclick=function(){ rnWhen=b.getAttribute('data-w'); onOnly($('rnWhens'),b); $('rnTimeRow').hidden=rnWhen==='now'; rnSummary(); }; });
+  $('rnTm').onchange=function(){ rnSummary(); };
+  function rnSummary(){
+    var p=rnPicked(), n=p.length; $('rnClr').hidden=!n; var bad=null; p.some(function(x){ var w=rnBad(x); if(w){ bad=w; return true; } });
+    $('rnSum').innerHTML=n?(bad?'<span style="color:var(--red)">'+esc(bad)+'</span>':'選んだ '+n+' 点　'+esc(rnWhenTxt())+'<span class="s2">コメントは書きません</span>'):'ラクマで値下げする商品を選んでください（1回に'+RNMAX+'点まで）';
+    $('rnGo').disabled=!n||!!bad||RNBUSY; $('rnGo').textContent='選んだ '+n+' 点をラクマで値下げする';
+  }
+  function rnToggle(id,el){
+    $('rnMsg').textContent='';
+    if(RNSEL[id]) delete RNSEL[id]; else { if(rnPicked().length>=RNMAX){ $('rnMsg').textContent='1回に値下げできるのは'+RNMAX+'点までです。'; return; } RNSEL[id]=1; }
+    el.classList.toggle('sel',!!RNSEL[id]); el.querySelector('.ck').textContent=RNSEL[id]?'✓':''; rnSummary();
+  }
+  function rnRender(){
+    var a=rnVisible(), all=rnAll(), w=RITEMS.filter(function(x){return x.st===2;}).length, L=$('rnList'), byId={}, ho={sel:RNSEL,render:rnRender};
+    hideBox('rn',RITEMS,ho);
+    $('rnHead').innerHTML=(RNAT?'ラクマで出品中：'+all.length+'点（'+rkTime(RNAT)+' に調べました）'+(rnQs?'<span class="s2">しぼり込み '+a.length+'点</span>':''):'まだ調べていません。Mac が一覧を新しくすると出ます')+(w?'<span class="s2">値下げ待ち：'+w+'点</span>':'');
+    if(!a.length){ L.innerHTML=RNAT?'<div class="empty">'+(all.length?'当てはまる物はありません。':'値下げできる物はありません。')+'</div>':''; L.hidden=!RNAT; rnSummary(); return; }
+    L.hidden=false;
+    a.forEach(function(x){ byId[x.id]=x; });
+    L.innerHTML=a.slice(0,rnShown).map(function(x){ var s=!!RNSEL[x.id], bw=rnBad(x), ag=rnAgo(x);
+      return '<div class="rkr'+(s?' sel':'')+'" data-id="'+esc(x.id)+'"><a class="rkth" href="https://item.fril.jp/'+esc(x.id)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(x.thumb||'')+'" alt=""></a>'
+        +'<div class="tx"><div class="nm">'+esc(x.title)+'</div>'
+        +'<div class="rkin"><span style="flex:none;color:var(--sub);font-size:12.5px;white-space:nowrap">今 '+yen(x.price)+' →</span>¥<input type="text" class="rnpr" inputmode="numeric" pattern="[0-9]*" value="'+rnPrice(x)+'" aria-label="新しい値段"></div>'
+        +'<div class="rnw" style="font-size:12px;color:var(--red);margin-top:3px"'+(bw?'':' hidden')+'>'+esc(bw)+'</div>'
+        +'<div class="mt">'+esc(ag)+'</div>'+HB+'</div><div class="ck">'+(s?'✓':'')+'</div></div>'; }).join('')
+      +(a.length>rnShown?'<button class="more" id="rnMore">もっと見る（あと'+(a.length-rnShown)+'点）</button>':'');
+    [].forEach.call(L.querySelectorAll('.rkr'),function(el){
+      var id=el.getAttribute('data-id'), x=byId[id], inp=el.querySelector('.rnpr'), wn=el.querySelector('.rnw');
+      el.onclick=function(e){ if(e.target.closest&&e.target.closest('a,input,button')) return; rnToggle(id,el); };
+      inp.oninput=function(){ var v=parseInt(inp.value.replace(/[^0-9]/g,''),10); RNP[id]=isNaN(v)?0:v; var m=rnBad(x); wn.textContent=m; wn.hidden=!m; rnSummary(); };
+    });
+    hideBtn('rn',L,ho);
+    var m=$('rnMore'); if(m) m.onclick=function(){ rnShown+=30; rnRender(); };
+    rnSummary();
+  }
+  function rnLoad(){ return api('GET',null,'?ritems=1').then(function(j){ RITEMS=j.items||[]; RNAT=j.at||null; setHide('rn',j.hide); rnRender(); },function(e){ $('rnList').hidden=false; $('rnList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
+  $('rnQ').oninput=function(){ rnQs=$('rnQ').value||''; rnShown=30; $('rnQmsg').textContent=''; rnRender(); };
+  $('rnSort').onchange=function(){ rnShown=30; rnRender(); };
+  bulkBar({k:'rn',ns:[5,10,20],max:RNMAX,sel:RNSEL,vis:rnVisible,pk:rnPicked,min:300,base:function(x){return x.price;},setP:function(x,v){ RNP[x.id]=v; },resetP:function(x){ delete RNP[x.id]; },np:function(){return rnPicked().length;},grow:function(i){ if(i>=rnShown) rnShown=Math.ceil((i+1)/30)*30; },render:function(){ rnRender(); }});
+  $('rnGo').onclick=function(){
+    var p=rnPicked(); if(!p.length) return;
+    $('rnCT').textContent=p.length+' 点をラクマで値下げします。よいですか？';
+    $('rnCL').innerHTML=p.map(function(x){ var r=rnPrice(x);
+      return '<li><span class="t" style="white-space:normal">'+esc(x.title)+'</span><div class="p">今 '+yen(x.price)+' → <b style="color:var(--ink,inherit)">'+yen(r)+'</b>（'+Math.round((1-r/x.price)*100)+'%引き）</div></li>'; }).join('');
+    $('rnCN').textContent='コメントは書きません。予約：'+rnWhenTxt();
+    $('rnConf').hidden=false;
+  };
+  $('rnNo').onclick=function(){ $('rnConf').hidden=true; };
+  $('rnYes').onclick=function(){
+    var p=rnPicked(); if(!p.length||RNBUSY) return;
+    var at=rnAt(); if(rnWhen!=='now'&&at<new Date()){ $('rnConf').hidden=true; $('rnMsg').textContent='その時間はもう過ぎています。'; return; }
+    var items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,nprice:rnPrice(x)}; });
+    var body={action:'reserve',kind:'rnesage',items:items}; if(rnWhen!=='now') body.at=at.toISOString();
+    RNBUSY=true; $('rnYes').disabled=true; $('rnMsg').textContent='';
+    api('POST',body).then(function(){
+      items.forEach(function(x){ delete RNSEL[x.id]; delete RNP[x.id]; });
+      RNBUSY=false; $('rnYes').disabled=false; $('rnConf').hidden=true;
+      $('doneMsg').textContent=items.length+'点のラクマ値下げを予約しました。'+(rnWhen==='now'?'1分ほどで始まります。':fmt(at.toISOString())+' から始まります。'); $('doneMsg').hidden=false;
+      rnLoad(); setTab('list');
+    },function(e){ RNBUSY=false; $('rnYes').disabled=false; $('rnConf').hidden=true; $('rnMsg').textContent=e.message; rnSummary(); });
   };
 
   // ---- メルカリ再出品（今の出品を公開停止にして、題名と値段を変えて出し直す）----
@@ -1019,10 +1132,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     }).catch(function(e){ bellMsg('うまくいきませんでした：'+(e&&e.message||e)); });
   };
   kindShow();
+  if(nSub==='rn') setTab('rn');
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); },function(){});
   load();
   stLoad();
-  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); stLoad(); if(tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhLoad(); } });
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); stLoad(); if(tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhLoad(); if(tab==='rn') rnLoad(); } });
   setInterval(function(){ if(!document.hidden) load(); },60000);
 })();
 </script>

@@ -11,6 +11,8 @@ const KEY_HASH = 'c6cbfbbaaea6b0ce70c97bd7dcf12c50fecc3c96de54e41650906d8a80876b
 const ROW = 'nesage';
 const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
 const YITEMS_ROW = 'nesageYItems'; // Mac が読んだ、ヤフオクで落札者なしで終わった物の一覧（再出品の候補）
+const RITEMS_ROW = 'nesageRItems'; // Mac が読んだ、ラクマで今出品中の一覧（ラクマの値下げの候補）
+const RID = /^[0-9a-f]{32}$/;
 const TPL_ROW = 'nesageTpl';   // コメントの候補（値下げ用5つ・コメントだけ用5つ）。予約の行とは分けて、書き込みがぶつからないようにする
 const MREXTRA_ROW = 'nesageMrExtra'; // メルカリ再出品の候補を足す物：いいねの数（likes）と、公開停止中でどこでも売れていない物（paused）。2026-12-08 ユーザー要望
 const STOP_ROW = 'nesageStop'; // 売れた物が、ほかのサイトにまだ出ている時の「出品停止の候補」（Mac の stop_push.py が送る）。2026-12-08 ユーザー要望
@@ -30,7 +32,7 @@ async function addStopDone(list) { // list: [{id, how}]
   const keep = {}; keys.forEach(k => { keep[k] = done[k]; });
   await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: STOPDONE_ROW, data: { done: keep } }]) });
 }
-const PICK_KINDS = ['rakuma', 'yahoo', 'mrelist', 'stop']; // 商品を選んで入れる予約（時刻の重なりを見ない・6時間まで待つ）
+const PICK_KINDS = ['rakuma', 'yahoo', 'mrelist', 'stop', 'rnesage']; // 商品を選んで入れる予約（時刻の重なりを見ない・6時間まで待つ）
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
 const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
@@ -78,8 +80,8 @@ async function loadHide() {
   try {
     const r = await sb(`app_settings?select=data&id=eq.${HIDE_ROW}`);
     const h = (Array.isArray(r) && r[0] && r[0].data) || {};
-    return { mr: Array.isArray(h.mr) ? h.mr : [], rk: Array.isArray(h.rk) ? h.rk : [], yh: Array.isArray(h.yh) ? h.yh : [], st: Array.isArray(h.st) ? h.st : [] };
-  } catch (e) { return { mr: [], rk: [], yh: [], st: [] }; }
+    return { mr: Array.isArray(h.mr) ? h.mr : [], rk: Array.isArray(h.rk) ? h.rk : [], yh: Array.isArray(h.yh) ? h.yh : [], st: Array.isArray(h.st) ? h.st : [], rn: Array.isArray(h.rn) ? h.rn : [] };
+  } catch (e) { return { mr: [], rk: [], yh: [], st: [], rn: [] }; }
 }
 
 export default async function handler(req, res) {
@@ -121,6 +123,34 @@ export default async function handler(req, res) {
         });
         const items = (st.items || []).map(x => ({ ...x, ...(sd[x.id] ? { stopped: sd[x.id] } : wait.has(x.id) ? { wait: 1 } : fail[x.id] ? { fail: fail[x.id] } : {}) }));
         return res.status(200).json({ ok: true, items, at: st.at || null, sentAt: st.sentAt || null, done: (await loadHide()).st });
+      }
+      if (req.query && req.query.ritems) {
+        const r = await sb(`app_settings?select=data&id=eq.${RITEMS_ROW}`);
+        const it = (Array.isArray(r) && r[0] && r[0].data) || {};
+        const items = (it.items || []).map(x => ({ ...x }));
+        let rvs = [];
+        try { rvs = (await load()).reservations; } catch (e) { /* 予約が読めなくても一覧は出す */ }
+        // ラクマ値下げの予約を重ねる：待ち・実行中は st=2、済んだ予約で ok の物は値段を after に、dropped を済んだ時刻の秒に
+        try {
+          const byId = {};
+          items.forEach(x => { byId[x.id] = x; });
+          const snapAt = it.at ? new Date(it.at).getTime() / 1000 : 0;
+          rvs.forEach(rv => {
+            if (rv.kind !== 'rnesage' || !(rv.status === 'done' || rv.status === 'failed') || !rv.finishedAt) return;
+            const t = Math.floor(new Date(rv.finishedAt).getTime() / 1000);
+            (rv.results || []).forEach(x => {
+              const y = byId[x.id];
+              if (!y || x.ok !== true || !(x.after > 0 && x.after < x.before)) return;
+              if (!(y.dropped >= t)) y.dropped = t;
+              if (t > snapAt && x.after < y.price) y.price = x.after;
+            });
+          });
+          rvs.forEach(rv => {
+            if (rv.kind !== 'rnesage' || !(rv.status === 'waiting' || rv.status === 'running')) return;
+            (rv.items || []).forEach(x => { if (byId[x.id]) byId[x.id].st = 2; });
+          });
+        } catch (e) { /* 重ねられなくても一覧はそのまま出す */ }
+        return res.status(200).json({ ok: true, items, at: it.at || null, hide: (await loadHide()).rn });
       }
       if (req.query && req.query.yitems) {
         const r = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
@@ -234,8 +264,8 @@ export default async function handler(req, res) {
     }
     // 出品の一覧から外す・戻す：tab は mr（メルカリ再出品）／rk（ラクマ）／yh（ヤフオク）。外すのは一覧の表示だけ（出品そのものには触らない）
     if (b.action === 'hide') {
-      if (!['mr', 'rk', 'yh', 'st'].includes(b.tab) || !Array.isArray(b.ids)) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
-      const ids = b.ids.map(x => String(x || '')).filter(x => (b.tab === 'yh' ? YID : b.tab === 'st' ? STOPID : /^m\d{6,}$/).test(x)).slice(0, 200);
+      if (!['mr', 'rk', 'yh', 'st', 'rn'].includes(b.tab) || !Array.isArray(b.ids)) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
+      const ids = b.ids.map(x => String(x || '')).filter(x => (b.tab === 'yh' ? YID : b.tab === 'st' ? STOPID : b.tab === 'rn' ? RID : /^m\d{6,}$/).test(x)).slice(0, 200);
       if (!ids.length) return res.status(400).json({ ok: false, error: '外す商品が読めません' });
       const h = await loadHide();
       const set = new Set(ids);
@@ -311,8 +341,9 @@ export default async function handler(req, res) {
     }
     if (b.action === 'reserve') {
       const isYh = b.kind === 'yahoo';
-      const items = Array.isArray(b.items) ? b.items.filter(x => (isYh ? YID : /^m\d{6,}$/).test(String(x.id || ''))).slice(0, MAX_COUNT)
-        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(b.kind === 'mrelist' ? { ntitle: String(x.ntitle || '').trim(), nprice: Number(x.nprice) } : {}), ...(isYh ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}) })) : null;
+      const isRn = b.kind === 'rnesage';
+      const items = Array.isArray(b.items) ? b.items.filter(x => (isYh ? YID : isRn ? RID : /^m\d{6,}$/).test(String(x.id || ''))).slice(0, MAX_COUNT)
+        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(isRn ? { nprice: Number(x.nprice) } : {}), ...(b.kind === 'mrelist' ? { ntitle: String(x.ntitle || '').trim(), nprice: Number(x.nprice) } : {}), ...(isYh ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}) })) : null;
       if (Array.isArray(b.items) && !(items && items.length)) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
       const isRk = b.kind === 'rakuma';
       if (isRk) {
@@ -322,6 +353,14 @@ export default async function handler(req, res) {
         const booked = new Set();
         d.reservations.forEach(r => { if (r.kind === 'rakuma' && (r.status === 'waiting' || r.status === 'running')) (r.items || []).forEach(x => booked.add(x.id)); });
         if (items.some(x => booked.has(x.id))) return res.status(409).json({ ok: false, error: 'もう出品待ちに入っています' });
+      }
+      if (isRn) {
+        if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
+        if (items.length > 30) return res.status(400).json({ ok: false, error: 'ラクマの値下げは1回に30点までです' });
+        if (items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 300 && x.price > 0 && x.nprice < x.price && x.nprice * 2 >= x.price))) return res.status(400).json({ ok: false, error: '新しい値段を確かめてください（300円以上・今より安く・今の半分以上）' });
+        const booked = new Set();
+        d.reservations.forEach(r => { if (r.kind === 'rnesage' && (r.status === 'waiting' || r.status === 'running')) (r.items || []).forEach(x => booked.add(x.id)); });
+        if (items.some(x => booked.has(x.id))) return res.status(409).json({ ok: false, error: 'もう値下げ待ちに入っています' });
       }
       const isMr = b.kind === 'mrelist';
       if (isMr) {
@@ -358,10 +397,10 @@ export default async function handler(req, res) {
         } catch (e) { /* 点数が読めない時は、Mac 側の確かめに任せる */ }
       }
       const count = items ? items.length : Math.round(Number(b.count));
-      const at = ((isRk || isYh || isMr) && !b.at) ? new Date() : new Date(b.at);
+      const at = ((isRk || isYh || isMr || isRn) && !b.at) ? new Date() : new Date(b.at);
       if (!(count >= 1 && count <= MAX_COUNT)) return res.status(400).json({ ok: false, error: `点数は1〜${MAX_COUNT}` });
       if (isNaN(at.getTime())) return res.status(400).json({ ok: false, error: '時刻が読めません' });
-      if (!isRk && !isYh && !isMr && d.reservations.some(r => !PICK_KINDS.includes(r.kind) && r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
+      if (!isRk && !isYh && !isMr && !isRn && d.reservations.some(r => !PICK_KINDS.includes(r.kind) && r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
         return res.status(409).json({ ok: false, error: '同じ時間帯にもう予約があります' });
       const r = { id: 'r' + Date.now().toString(36), at: at.toISOString(), count, status: 'waiting', createdAt: nowIso() };
       if (items) { r.mode = 'pick'; r.items = items; }
@@ -377,6 +416,7 @@ export default async function handler(req, res) {
       if (b.kind === 'del') { r.kind = 'del'; r.comment = ''; }
       // kind='rakuma'：メルカリの商品をラクマに出す（実際の出品は Mac が行う）
       if (isRk) { r.kind = 'rakuma'; r.mode = 'pick'; r.items = items; r.comment = ''; }
+      if (isRn) { r.kind = 'rnesage'; r.mode = 'pick'; r.items = items; r.comment = ''; }
       if (isMr) { r.kind = 'mrelist'; r.mode = 'pick'; r.items = items; r.comment = ''; }
       if (isYh) { r.kind = 'yahoo'; r.mode = 'pick'; r.items = items; r.comment = ''; r.ymd = b.ymd; r.hour = b.hour; }
       d.reservations.unshift(r);
@@ -474,6 +514,16 @@ export default async function handler(req, res) {
       await save(d);
       return res.status(200).json({ ok: true, count: items.length });
     }
+    // Mac が調べた、ラクマで今出品中の一覧（ラクマの値下げの候補）
+    if (b.action === 'ritems') {
+      const items = (Array.isArray(b.items) ? b.items : []).filter(x => x && RID.test(String(x.id || ''))).slice(0, 1500).map(x => ({
+        id: String(x.id), title: String(x.title || '').slice(0, 120), price: Math.floor(Number(x.price)),
+        thumb: (typeof x.thumb === 'string' && x.thumb.startsWith('https://')) ? x.thumb.slice(0, 300) : '',
+        first: Number(x.first) || 0, mgmt: String(x.mgmt || '').slice(0, 40),
+      })).filter(x => Number.isInteger(x.price) && x.price >= 0);
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: RITEMS_ROW, data: { items, at: nowIso() } }]) });
+      return res.status(200).json({ ok: true, n: items.length });
+    }
     // Mac が調べた「ラクマに出ているか」を一覧に入れる：flags は { メルカリid: 0|1 }。flags に無い物の印は消す
     if (b.action === 'rk') {
       const flags = (b.flags && typeof b.flags === 'object') ? b.flags : {};
@@ -494,7 +544,7 @@ export default async function handler(req, res) {
       // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時
       d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
       // 予定より30分以上遅れた予約は動かさない（Mac が眠っていた時に、思わぬ時間に始まらないように）
-      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
+      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'rnesage' ? '時間切れ：6時間たっても始められなかったので、値下げしませんでした' : r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
       const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => (x.at > y.at ? 1 : -1))[0];
       const running = d.reservations.find(r => r.status === 'running');
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
@@ -507,7 +557,7 @@ export default async function handler(req, res) {
       r.status = b.status === 'failed' ? 'failed' : 'done';
       r.finishedAt = nowIso();
       r.results = Array.isArray(b.results) ? b.results.slice(0, MAX_COUNT).map(x => ({
-        title: String(x.title || '').slice(0, 80), ...((r.kind === 'stop' ? STOPID : r.kind === 'yahoo' ? YID : /^m\d{6,}$/).test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, ...(r.kind === 'yahoo' ? { buy: Number(x.buy) || 0 } : {}), comment: !!x.comment, top: !!x.top, ok: !!x.ok,
+        title: String(x.title || '').slice(0, 80), ...((r.kind === 'stop' ? STOPID : r.kind === 'yahoo' ? YID : r.kind === 'rnesage' ? RID : /^m\d{6,}$/).test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, ...(r.kind === 'yahoo' ? { buy: Number(x.buy) || 0 } : {}), comment: !!x.comment, top: !!x.top, ok: !!x.ok,
         ...(typeof x.url === 'string' && x.url.startsWith(r.kind === 'yahoo' ? 'https://auctions.yahoo.co.jp/jp/auction/' : r.kind === 'mrelist' ? 'https://jp.mercari.com/item/' : 'https://item.fril.jp/') ? { url: x.url.slice(0, 200) } : {}),
         ...(x.why ? { why: String(x.why).slice(0, 80) } : {}),
       })) : [];
