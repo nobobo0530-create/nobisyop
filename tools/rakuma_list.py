@@ -127,6 +127,17 @@ def tdist(a, b):
     return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
 
 
+def bought_day(mg):
+    """管理番号の頭の6桁（仕入れた日 YYMMDD）→ '2026-12-04'。読めなければ ''"""
+    m = re.match(r'\s*(\d{2})(\d{2})(\d{2})', unicodedata.normalize('NFKC', str(mg or '')).lstrip('】]：: '))
+    if not m or not (1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31):
+        return ''
+    d = '20%s-%s-%s' % m.groups()
+    # 打ちまちがい（12/9 バーバリー トートの「291008」＝2029年）で、ありえない先の日付になる物は使わない
+    import datetime
+    return d if '2024-01-01' <= d <= datetime.date.today().isoformat() else ''
+
+
 def judge(M, items, MG=None):
     """メルカリの出品ぜんぶを見て {id: (印, 理由, ラクマの出品)} を返す。印：1＝ラクマに出ている／0＝出ていない／'sim'＝似た出品はあるが、別の物らしい。
     2026-12-09 ユーザー「ラクマに出すのが、実際の数より少ない。似たようなものは反映されてない」：
@@ -136,6 +147,16 @@ def judge(M, items, MG=None):
     MG = MG if MG is not None else mercari_mgmt()
     vec = {x['id']: thumb_vec(x['id']) for x in items}
     raw = {x['id']: M.find(x['title'], MG.get(x['id'], ''), vec[x['id']]) for x in items}
+    # 仕入れた日（管理番号の頭の6桁）より前からラクマに出ている物は、同じ物ではありえない。除いてもう一度探す
+    # （12/9 サファイアミンク 総丈77 ¥29,800 は 12/4 の仕入れなのに、10/30 以前からラクマにある似た別のコートと同じ扱いになっていた）
+    for x in items:
+        why, h, _ = raw[x['id']]
+        bought = bought_day(MG.get(x['id'], ''))
+        skip = set()
+        while why and why != '同じ題名' and bought and (M.R[h].get('firstSeen') or '9')[:10] < bought:
+            skip.add(h)
+            why, h, _n = M.find(x['title'], MG.get(x['id'], ''), vec[x['id']], skip=skip)
+            raw[x['id']] = (why, h, _n) if why else ('', None, False)
     owners = {}  # ラクマの出品 → 題名がまったく同じメルカリの出品
     for x in items:
         why, h, _ = raw[x['id']]
