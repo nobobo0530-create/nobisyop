@@ -537,11 +537,14 @@ export default async function handler(req, res) {
     // Mac が調べた「ラクマに出ているか」を一覧に入れる：flags は { メルカリid: 0|1 }。flags に無い物の印は消す
     if (b.action === 'rk') {
       const flags = (b.flags && typeof b.flags === 'object') ? b.flags : {};
+      // sims：ラクマに似た出品はあるが、別の物らしい物の注意（{ メルカリid: 文 }。2026-12-09）
+      const sims = (b.sims && typeof b.sims === 'object') ? b.sims : {};
       const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
       const it = (Array.isArray(r) && r[0] && r[0].data) || {};
       let n = 0;
       const items = (it.items || []).map(x => {
         const y = { ...x };
+        if (sims[x.id] && !flags[x.id]) y.rks = String(sims[x.id]).slice(0, 140); else delete y.rks;
         if (Object.prototype.hasOwnProperty.call(flags, x.id)) { y.rk = flags[x.id] ? 1 : 0; n++; } else delete y.rk;
         return y;
       });

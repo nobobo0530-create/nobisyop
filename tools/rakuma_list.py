@@ -111,6 +111,50 @@ class Matcher:
         return '', None, False
 
 
+def tdist(a, b):
+    from PIL import ImageChops, ImageStat
+    if a is None or b is None:
+        return 999
+    return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+
+
+def judge(M, items, MG=None):
+    """メルカリの出品ぜんぶを見て {id: (印, 理由, ラクマの出品)} を返す。印：1＝ラクマに出ている／0＝出ていない／'sim'＝似た出品はあるが、別の物らしい。
+    2026-12-09 ユーザー「ラクマに出すのが、実際の数より少ない。似たようなものは反映されてない」：
+    ラクマの1つの出品に、メルカリの似た物（パステルクロスミンク 総丈77 と 76、ロシアリス グレー系 など）が何点もまとめて「出ている」にされていた。
+    ラクマの出品に同じ題名のメルカリの出品がほかにあり、写真もそれと違う時は、別の物として一覧に出す（似た出品があると注意を付ける）。
+    メルカリに同じ物を2つ出している時（写真がほぼ同じ）は、今までどおり「出ている」のまま。似た物どうしで1つのラクマを取り合う時は、一番近い1点だけ「出ている」。"""
+    MG = MG if MG is not None else mercari_mgmt()
+    vec = {x['id']: thumb_vec(x['id']) for x in items}
+    raw = {x['id']: M.find(x['title'], MG.get(x['id'], ''), vec[x['id']]) for x in items}
+    owners = {}  # ラクマの出品 → 題名がまったく同じメルカリの出品
+    for x in items:
+        why, h, _ = raw[x['id']]
+        if why == '同じ題名':
+            owners.setdefault(h, []).append(x['id'])
+    fuzzy = {}  # ラクマの出品 → 題名が同じではないが近いメルカリの出品（近い順）
+    for x in items:
+        why, h, _ = raw[x['id']]
+        if why and why != '同じ題名':
+            fuzzy.setdefault(h, []).append(x)
+    out = {}
+    for x in items:
+        why, h, new = raw[x['id']]
+        out[x['id']] = (1 if why else 0, why, h)
+    for h, xs in fuzzy.items():
+        own = owners.get(h, [])
+        nh = M.nt[h]
+        xs.sort(key=lambda x: -difflib.SequenceMatcher(None, norm(x['title']), nh).ratio())
+        for i, x in enumerate(xs):
+            if own:
+                same = any(tdist(vec[x['id']], vec[o]) < 10 for o in own)  # メルカリに同じ物を2つ出している
+                if not same:
+                    out[x['id']] = ('sim', raw[x['id']][0], h)
+            elif i > 0 and tdist(vec[x['id']], vec[xs[0]['id']]) >= 10:
+                out[x['id']] = ('sim', raw[x['id']][0], h)
+    return out
+
+
 def thumb_vec(mid):
     from PIL import Image
     p = D + 'thumbs/' + mid + '.jpg'
@@ -147,17 +191,19 @@ def cmd_flags():
         sys.exit('ERROR メルカリの出品一覧が空です（先に一覧を新しくする）')
     R, last = rakuma_now()
     M = Matcher(R)
-    MG = mercari_mgmt()
-    flags, held = {}, []
+    J = judge(M, items)
+    flags, sims, held = {}, {}, []
     for x in items:
-        why, h, new = M.find(x['title'], MG.get(x['id'], ''), thumb_vec(x['id']))
-        flags[x['id']] = 1 if why else 0
-        if new:
+        f, why, h = J[x['id']]
+        flags[x['id']] = 1 if f == 1 else 0
+        if f == 'sim':
+            sims[x['id']] = ('ラクマに似た出品あり：¥%s %s' % (R[h].get('price'), R[h]['title']))[:120]
+        elif f == 1 and why != '同じ題名':
             held.append('%s\n   メルカリ ¥%s %s\n   ラクマ   ¥%s %s\n' % (why, x['price'], x['title'], R[h].get('price'), R[h]['title']))
-    r = api('POST', {'action': 'rk', 'flags': flags})
+    r = api('POST', {'action': 'rk', 'flags': flags, 'sims': sims})
     open(D + 'held.txt', 'w').write('ラクマに似た出品があるので、「ラクマに無い物」から外した物（%s に調べた）\n\n' % last + '\n'.join(held))
     no = [x for x in items if flags.get(x['id']) == 0]
-    print('OK' if r.get('ok') else r, 'メルカリ', len(items), '点 / ラクマに無い', len(no), '点 / 似た出品があるので外した', len(held), '点 / ラクマの読み直し', last)
+    print('OK' if r.get('ok') else r, 'メルカリ', len(items), '点 / ラクマに無い', len(no), '点（うち似た出品あり', len(sims), '点）/ 似た出品があるので外した', len(held), '点 / ラクマの読み直し', last)
     for x in sorted(no, key=lambda x: -(x.get('created') or 0))[:10]:
         print('  ', x['price'], x['title'][:40])
 
@@ -195,7 +241,14 @@ def cmd_prep(mid, rprice):
     if m.get('sold'):
         print('SOLD メルカリでもう売れています'); return
     R, last = rakuma_now(refresh=False)
-    why, h, _ = Matcher(R).find(m['title'], m.get('mgmt') or mercari_mgmt().get(mid, ''), thumb_vec(mid))
+    M = Matcher(R)
+    why, h, _ = M.find(m['title'], m.get('mgmt') or mercari_mgmt().get(mid, ''), thumb_vec(mid))
+    if why and why != '同じ題名':
+        # 一覧で「似た出品あり（別の物らしい）」と注意を付けて見せ、ユーザーが選んだ物は出す（2026-12-09）
+        items = api('GET', None, '?items=1').get('items') or []
+        if any(x['id'] == mid for x in items) and judge(M, items)[mid][0] == 'sim':
+            print('SIM ラクマに似た出品はあるが別の物と判断（%s）：¥%s %s' % (why, R[h].get('price'), R[h]['title'][:40]))
+            why = ''
     if why:
         print('DUP もうラクマに出ている物のようです（%s）：¥%s %s' % (why, R[h].get('price'), R[h]['title'][:40])); return
     rprice = int(rprice)
