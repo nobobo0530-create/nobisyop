@@ -227,7 +227,7 @@ export default async function handler(req, res) {
       const items = b.items.filter(x => x && STOPID.test(String(x.id || '')) && SITES.includes(x.site)).slice(0, 100).map(x => {
         const sl = x.sale || {};
         return { id: S(x.id, 50), site: x.site, lid: S(x.lid, 40), title: S(x.title, 120), price: Math.max(0, Math.floor(Number(x.price) || 0)),
-          url: U(x.url), thumb: U(x.thumb), mgmt: S(x.mgmt, 40), basis: ['mgmt', 'title', 'photo'].includes(x.basis) ? x.basis : 'title',
+          url: U(x.url), thumb: U(x.thumb), mgmt: S(x.mgmt, 40), basis: ['mgmt', 'title', 'photo', 'weak'].includes(x.basis) ? x.basis : 'title',
           sale: { site: SITES.includes(sl.site) ? sl.site : '', date: S(sl.date, 10), title: S(sl.title, 120), price: Math.max(0, Math.floor(Number(sl.price) || 0)), thumb: U(sl.thumb), open: sl.open ? 1 : 0 } };
       });
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: STOP_ROW, data: { items, at: S(b.at, 20), sentAt: nowIso() } }]) });

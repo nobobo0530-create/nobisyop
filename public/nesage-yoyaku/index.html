@@ -656,7 +656,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var HIDE={mr:{},rk:{},yh:{},st:{}}, HOPEN={};
 
   // ---- 停止候補（売れた物が、ほかのサイトにまだ出ている） ----
-  var STITEMS=[], STAT=null, SN={mercari:'メルカリ',rakuma:'ラクマ',yahoo:'ヤフオク'}, SB={photo:'写真が同じ',mgmt:'管理番号が同じ',title:'題名がほぼ同じ'};
+  var STITEMS=[], STAT=null, SN={mercari:'メルカリ',rakuma:'ラクマ',yahoo:'ヤフオク'}, SB={photo:'写真が同じ',mgmt:'管理番号が同じ',title:'題名がほぼ同じ',weak:'題名だけ同じ・別の物かも'};
   function stMd(s){ var m=/^\d{4}-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(s||''); return m?(+m[1])+'/'+(+m[2])+(m[3]?' '+(+m[3])+':'+m[4]:''):''; }
   function stBadge(){ var n=STITEMS.filter(function(x){return !HIDE.st[x.id];}).length; $('stBadge').textContent=n; $('stBadge').hidden=!n; }
   function stLoad(){ return api('GET',null,'?stop=1').then(function(j){ STITEMS=(j.items||[]).slice().sort(function(a,b){ var x=(a.sale||{}).date||'', y=(b.sale||{}).date||''; return x<y?1:x>y?-1:0; }); STAT=j.at||null; setHide('st',j.done); stRender(); },function(e){ $('stHead').textContent='読み込めませんでした（'+e.message+'）'; }); }
