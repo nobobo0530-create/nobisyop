@@ -416,7 +416,13 @@ export default async function handler(req, res) {
       if (b.kind === 'del') { r.kind = 'del'; r.comment = ''; }
       // kind='rakuma'：メルカリの商品をラクマに出す（実際の出品は Mac が行う）
       if (isRk) { r.kind = 'rakuma'; r.mode = 'pick'; r.items = items; r.comment = ''; }
-      if (isRn) { r.kind = 'rnesage'; r.mode = 'pick'; r.items = items; r.comment = ''; }
+      if (isRn) {
+        r.kind = 'rnesage'; r.mode = 'pick'; r.items = items;
+        // 値下げ後のコメント（2026-12-08 追加）。ラクマのコメントは140文字まで（{値段} を入れた後）。未指定・空なら書かない
+        r.comment = typeof b.comment === 'string' ? b.comment.trim() : '';
+        if (r.comment && items.some(x => r.comment.split('{値段}').join(Number(x.nprice).toLocaleString('ja-JP')).length > 140))
+          return res.status(400).json({ ok: false, error: 'コメントが長すぎます（ラクマは140文字まで）' });
+      }
       if (isMr) { r.kind = 'mrelist'; r.mode = 'pick'; r.items = items; r.comment = ''; }
       if (isYh) { r.kind = 'yahoo'; r.mode = 'pick'; r.items = items; r.comment = ''; r.ymd = b.ymd; r.hour = b.hour; }
       d.reservations.unshift(r);
