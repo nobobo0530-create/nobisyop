@@ -60,7 +60,12 @@ def page_upd(h):
             if not m:
                 return 0, ''
             n, u = int(m.group(1)), m.group(2)
-            return int(time.time()) - n * UNIT[u], '%d%s前' % (n, u)
+            # ラクマのウェブの「○日前」は切り上げ（アプリは切り捨て）。12/8 ユーザーの画面で、ウェブ10日前＝アプリ9日前、ウェブ4ヶ月前＝アプリ3ヶ月前。
+            # ユーザーが見るのはアプリなので、アプリに合わせる：間の真ん中（n-0.5）を日時にし、月・年は1つ減らした文字にする
+            t = int(time.time()) - int((n - 0.5) * UNIT[u])
+            if u in ('か月', 'ヶ月', 'ケ月', '年') and n >= 2:
+                n -= 1
+            return t, '%d%s前' % (n, u)
         except Exception:  # noqa: BLE001
             time.sleep(2)
     return 0, ''
