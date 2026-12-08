@@ -44,6 +44,8 @@ h1{font-size:21px;margin:2px 0;letter-spacing:.02em}
 body[data-tab=sell]{--tab:var(--tc-sell)}
 body[data-tab=st]{--tab:var(--tc-st)}
 body[data-tab=list]{--tab:var(--tc-list)}
+.busy{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--warnbg);color:var(--warn);font-size:13px;line-height:1.5;font-weight:700}
+.busy .s2{display:block;font-weight:400;color:var(--ink);opacity:.8;margin-top:2px}
 .stick:not(:has(.tabs.sub:not([hidden]))){display:none}
 .tabs.nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);border-radius:0;padding:0 0 env(safe-area-inset-bottom);gap:0;margin:0;height:var(--navh);box-sizing:content-box}
 .tabs.nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:var(--navh);min-height:var(--navh);border:0;background:transparent;color:var(--sub);opacity:1;font-size:11px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;border-radius:0;padding:0 2px;box-shadow:none}
@@ -273,6 +275,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <div class="h1row"><h1>値下げ&amp;出品</h1><span class="hbtns"><button id="refreshAll" class="rfb">↻ 更新</button><button id="gear" class="gear" aria-label="設定" aria-expanded="false">⚙︎</button></span></div>
   <div id="hpanel" class="hpanel" hidden><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
+  <div id="busy" class="busy" hidden></div>
 </div></header>
 <div class="stick"><div class="wrap">
   <div class="tabs sub" id="nsubtabs"><button data-tab="nm" class="on">メルカリ</button><button data-tab="rn">ラクマ</button></div>
@@ -689,8 +692,23 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     $('list').innerHTML=h;
     [].forEach.call($('list').querySelectorAll('.retry'),function(b){ b.onclick=function(){ b.disabled=true; b.textContent='入れ直しています…'; api('POST',{action:'retry',id:b.getAttribute('data-id')}).then(function(){ $('doneMsg').textContent='やり直しを予約しました。1分ほどで始まります。'; $('doneMsg').hidden=false; window.scrollTo(0,0); load(); },function(e){ b.disabled=false; b.textContent=e.message; }); }; });
     [].forEach.call($('list').querySelectorAll('.cancel'),function(b){ b.onclick=function(){ b.disabled=true; b.textContent='取り消しています…'; api('POST',{action:'cancel',id:b.getAttribute('data-id')}).then(load,function(e){ b.disabled=false; b.textContent=e.message; }); }; });
+    busyRender(rs);
     var live=d.macSeenAt&&(Date.now()-new Date(d.macSeenAt))<40*60000;
     $('mac').innerHTML='<span class="dot'+(live?' live':'')+'"></span><span>'+(d.macSeenAt?'Mac：'+ago(d.macSeenAt)+'に予約を確認'+(live?'':'（Mac が眠っているかも）'):'Mac はまだ一度も予約を見に来ていません')+'</span>';
+  }
+  // ---- 今動いている予約（Mac は1回に1件だけ。同時にはできない。2026-12-08 ユーザー「今はできないよ、っていうのをやっとけば」）----
+  var RUNNING=null, NWAIT=0;
+  var KMIN={rnesage:1,stop:1.5,rakuma:2,mrelist:2.5,yahoo:3,comment:0.7,del:0.7};
+  function kname(r){ return r.kind==='rnesage'?'ラクマの値下げ':r.kind==='stop'?'出品停止':r.kind==='rakuma'?'ラクマへの出品':r.kind==='mrelist'?'メルカリの出し直し':r.kind==='yahoo'?'ヤフオクの再出品':r.kind==='comment'?'メルカリのコメント':r.kind==='del'?'コメント消し':'メルカリの値下げ'; }
+  function etaOf(r){ var st=new Date(r.startedAt||r.at).getTime(), m=(KMIN[r.kind]||1)*(Number(r.count)||1)+2, e=new Date(Math.max(st+m*60000,Date.now()+60000)); return e.getHours()+':'+('0'+e.getMinutes()).slice(-2); }
+  function startNote(){ return RUNNING?'今は「'+kname(RUNNING)+'」の途中なので、それが終わってから始まります（'+etaOf(RUNNING)+'ごろから）。':'1分ほどで始まります。'; }
+  function busyRender(rs){
+    RUNNING=rs.filter(function(r){return r.status==='running';})[0]||null;
+    NWAIT=rs.filter(function(r){return r.status==='waiting'&&new Date(r.at)<=new Date();}).length;
+    var B=$('busy'); if(!RUNNING){ B.hidden=true; return; }
+    B.innerHTML='⏳ Mac が今「'+esc(kname(RUNNING))+' '+(Number(RUNNING.count)||'')+'点」をしています（'+etaOf(RUNNING)+'ごろ終わる見込み）'
+      +'<span class="s2">Mac は1回に1つの予約しかできません。今押した予約は「待ち」になり、終わってから順番に始まります。'+(NWAIT?'今、'+NWAIT+'件が順番待ちです。':'')+'</span>';
+    B.hidden=false;
   }
   function load(){ return api('GET').then(render,function(e){ $('list').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
 
@@ -704,7 +722,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     $('go').disabled=true; $('msg').textContent='';
     api('POST',body).then(function(){
       if(mode==='pick'){ picked={}; $('qmsg').textContent=''; renderItems(); }
-      $('doneMsg').textContent=(when==='now'?'今すぐ':fmt(at.toISOString())+' から')+'、'+n+'点の'+(dl?'前のコメント消し':c?'コメント':'値下げ')+'を予約しました。'; $('doneMsg').hidden=false;
+      $('doneMsg').textContent=(when==='now'?'今すぐ':fmt(at.toISOString())+' から')+'、'+n+'点の'+(dl?'前のコメント消し':c?'コメント':'値下げ')+'を予約しました。'+(when==='now'?startNote():''); $('doneMsg').hidden=false;
       summary(); setTab('list');
     },function(e){ $('msg').textContent=e.message; summary(); });
   };
@@ -858,7 +876,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     api('POST',{action:'reserve',kind:'rakuma',items:items}).then(function(){
       items.forEach(function(x){ delete RKSEL[x.id]; });
       RKBUSY=false; $('rkYes').disabled=false; $('rkConf').hidden=true;
-      $('doneMsg').textContent=items.length+'点のラクマ出品を予約しました。1分ほどで始まります。'; $('doneMsg').hidden=false;
+      $('doneMsg').textContent=items.length+'点のラクマ出品を予約しました。'+startNote(); $('doneMsg').hidden=false;
       loadItems(); setTab('list');
     },function(e){ RKBUSY=false; $('rkYes').disabled=false; $('rkConf').hidden=true; $('rkMsg').textContent=e.message; rkSummary(); });
   };
@@ -941,7 +959,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     api('POST',body).then(function(){
       items.forEach(function(x){ delete RNSEL[x.id]; delete RNP[x.id]; });
       RNBUSY=false; $('rnYes').disabled=false; $('rnConf').hidden=true;
-      $('doneMsg').textContent=items.length+'点のラクマ値下げを予約しました。'+(rnWhen==='now'?'1分ほどで始まります。':fmt(at.toISOString())+' から始まります。'); $('doneMsg').hidden=false;
+      $('doneMsg').textContent=items.length+'点のラクマ値下げを予約しました。'+(rnWhen==='now'?startNote():fmt(at.toISOString())+' から始まります。'); $('doneMsg').hidden=false;
       rnLoad(); setTab('list');
     },function(e){ RNBUSY=false; $('rnYes').disabled=false; $('rnConf').hidden=true; $('rnMsg').textContent=e.message; rnSummary(); });
   };
@@ -1034,7 +1052,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     api('POST',{action:'reserve',kind:'mrelist',items:items}).then(function(){
       items.forEach(function(x){ delete MRSEL[x.id]; delete MRT[x.id]; delete MRP[x.id]; });
       MRBUSY=false; $('mrYes').disabled=false; $('mrConf').hidden=true;
-      $('doneMsg').textContent=items.length+'点のメルカリ再出品を予約しました。1分ほどで始まります。'; $('doneMsg').hidden=false;
+      $('doneMsg').textContent=items.length+'点のメルカリ出し直しを予約しました。'+startNote(); $('doneMsg').hidden=false;
       loadItems(); setTab('list');
     },function(e){ MRBUSY=false; $('mrYes').disabled=false; $('mrConf').hidden=true; $('mrMsg').textContent=e.message; mrSummary(); });
   };
@@ -1130,7 +1148,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       yhDays=days; yhHour=hour;
       items.forEach(function(x){ delete YSEL[x.id]; delete YP[x.id]; delete YB[x.id]; });
       YHBUSY=false; $('yhYes').disabled=false; $('yhConf').hidden=true;
-      $('doneMsg').textContent=items.length+'点のヤフオク再出品を予約しました。1分ほどで始まります。'; $('doneMsg').hidden=false;
+      $('doneMsg').textContent=items.length+'点のヤフオク再出品を予約しました。'+startNote(); $('doneMsg').hidden=false;
       yhLoad(); setTab('list');
     },function(e){ YHBUSY=false; $('yhYes').disabled=false; $('yhConf').hidden=true; $('yhMsg').textContent=e.message; yhSummary(); });
   };
