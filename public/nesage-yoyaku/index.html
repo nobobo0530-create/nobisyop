@@ -33,11 +33,11 @@ button{font-family:inherit;cursor:pointer}
 header{position:sticky;top:0;z-index:15;background:var(--bg);padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:10px}
 h1{font-size:21px;margin:2px 0 10px;letter-spacing:.02em}
 .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--seg);border-radius:12px;padding:3px;gap:2px}
-.tabs button{border:0;background:transparent;color:var(--sub);font-size:14px;font-weight:800;min-height:40px;border-radius:9px;padding:0 1px;white-space:nowrap}
-.tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tabs button{border:0;background:transparent;color:var(--ink);opacity:.62;font-size:16px;font-weight:900;min-height:46px;border-radius:9px;padding:0 1px;white-space:nowrap}
+.tabs button.on{background:var(--ink);color:var(--card);opacity:1;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .tabs.sub{margin-top:8px;background:transparent;border:1.5px solid var(--line);padding:2px}
-.tabs.sub button{font-size:13px;min-height:36px}
-.tabs.sub button.on{background:var(--seg);box-shadow:none}
+.tabs.sub button{font-size:13px;font-weight:800;min-height:36px;color:var(--sub);opacity:1}
+.tabs.sub button.on{background:var(--seg);color:var(--ink);box-shadow:none}
 .badge{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;margin-left:2px;padding:0 4px;vertical-align:1px}
 
 main{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
@@ -239,7 +239,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 <header><div class="wrap">
   <div class="h1row"><h1>値下げ&amp;出品</h1><span style="display:flex;gap:6px"><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></span></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
-  <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="sell">出品</button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button><button data-tab="st">停止候補<span class="badge" id="stBadge" hidden></span></button></div>
+  <div class="tabs" id="tabs"><button data-tab="new" class="on">値下げ</button><button data-tab="sell">出品</button><button data-tab="st">停止候補<span class="badge" id="stBadge" hidden></span></button><button data-tab="list">結果<span class="badge" id="tabBadge" hidden></span></button></div>
   <div class="tabs sub" id="nsubtabs"><button data-tab="nm" class="on">メルカリ</button><button data-tab="rn">ラクマ</button></div>
   <div class="tabs sub" id="subtabs" hidden><button data-tab="mr">メルカリ再出品</button><button data-tab="rk">ラクマ</button><button data-tab="yh">ヤフオク</button></div>
 </div></header>
@@ -254,12 +254,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
     <div class="card c2">
       <div class="sh"><span class="no">2</span>商品</div>
-      <div class="seg" id="modes"><button data-m="auto" class="on">おまかせ</button><button data-m="pick">自分で選ぶ</button></div>
-      <div id="autoBox">
-        <div class="grid3" id="counts"></div>
-        <p class="hint" id="autoHint"></p>
-      </div>
-      <div id="pickBox" hidden>
+      <div id="pickBox">
         <div class="quick">
           <div class="qh">まとめて足す（今の並び順の上から）<select id="bulkDays"><option value="0">日数は問わない</option><option value="7">7日以上前だけ</option><option value="14">14日以上前だけ</option><option value="30">30日以上前だけ</option></select></div>
           <div class="adds" id="adds"></div>
@@ -477,7 +472,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function onOnly(box,el){ [].forEach.call(box.children,function(x){ x.classList.toggle('on',x===el); }); }
 
   // ---- 状態 ----
-  var kind='nesage', mode='auto', count=5, when='now';
+  var kind='nesage', mode='pick', count=5, when='now';
   var ITEMS=[], MRPAUSED=[], picked={}, shown=60, BOOKED={};
   var COUNTS=[5,10,20,30,50,100], ADDS=[5,10,20,30,50,100];
 
@@ -486,19 +481,16 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var tab='new', subTab='mr', nSub='new';
   try{ if(localStorage.getItem('nesageNsub')==='rn') nSub='rn'; }catch(e){}
   try{ var st0=localStorage.getItem('nesageSub'); if(st0==='mr'||st0==='rk'||st0==='yh') subTab=st0; }catch(e){}
-  function setTab(t){ if(t==='sell') t=subTab; if(t==='new') t=nSub; else if(t==='nm') t='new'; var isNew=(t==='new'||t==='rn'); if(isNew){ nSub=t; try{ localStorage.setItem('nesageNsub',t); }catch(e){} } $('nsubtabs').hidden=!isNew; [].forEach.call($('nsubtabs').children,function(b){ b.classList.toggle('on',(b.getAttribute('data-tab')==='nm')===(t==='new')); }); var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pRn').hidden=t!=='rn'; $('rnbar').hidden=t!=='rn'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('pSt').hidden=t!=='st'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)||(d==='new'&&isNew)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='st') stLoad(); if(t==='rn') rnLoad(); if(t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
+  function setTab(t){ if(t==='sell') t=subTab; if(t==='new') t=nSub; else if(t==='nm') t='new'; var isNew=(t==='new'||t==='rn'); if(isNew){ nSub=t; try{ localStorage.setItem('nesageNsub',t); }catch(e){} } $('nsubtabs').hidden=!isNew; [].forEach.call($('nsubtabs').children,function(b){ b.classList.toggle('on',(b.getAttribute('data-tab')==='nm')===(t==='new')); }); var sell=(t==='mr'||t==='rk'||t==='yh'); if(sell){ subTab=t; try{ localStorage.setItem('nesageSub',t); }catch(e){} } tab=t; $('subtabs').hidden=!sell; [].forEach.call($('subtabs').children,function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===t); }); $('pNew').hidden=t!=='new'; $('pRn').hidden=t!=='rn'; $('rnbar').hidden=t!=='rn'; $('pMr').hidden=t!=='mr'; $('mrbar').hidden=t!=='mr'; $('pRk').hidden=t!=='rk'; $('pYh').hidden=t!=='yh'; $('pList').hidden=t!=='list'; $('pSt').hidden=t!=='st'; $('bar').hidden=t!=='new'; $('rkbar').hidden=t!=='rk'; $('yhbar').hidden=t!=='yh'; $('main').className=t==='list'?'list':''; [].forEach.call($('tabs').children,function(b){ var d=b.getAttribute('data-tab'); b.classList.toggle('on',d===t||(d==='sell'&&sell)||(d==='new'&&isNew)); }); window.scrollTo(0,0); if(t==='list') load(); if(t==='st') stLoad(); if(t==='rn') rnLoad(); if(t==='new'||t==='rk'||t==='mr') loadItems(); if(t==='yh'){ yhBuildDates(); yhLoad(); } }
   [].forEach.call([].slice.call($('tabs').children).concat([].slice.call($('subtabs').children),[].slice.call($('nsubtabs').children)),function(b){ b.onclick=function(){ $('doneMsg').hidden=true; setTab(b.getAttribute('data-tab')); }; });
 
   // ---- 1 やること ----
   [].forEach.call($('kinds').children,function(b){ b.onclick=function(){ kind=b.getAttribute('data-k'); onOnly($('kinds'),b); kindShow(); }; });
   function kindShow(){ var c=kind==='comment', dl=kind==='del';
     $('kindHint').textContent=dl?'値段もコメントも足さずに、前に書いた自分のコメントだけ消します。':c?'値段は変えずに、選んだ商品へコメントだけ書きます（前のコメントは消してから書きます）。':'選んだ商品を5%値下げします（100円未満は切り捨て）。';
-    $('autoHint').textContent=(dl?'最後の更新が古い物から順に、この点数だけ前のコメントを消します。':c?'最後の更新が古い物から順に、この点数だけコメントを書きます。':'最後の更新が古い物から順に、この点数だけ下げます。')+'この24時間に更新した物と3,000円未満の物は除きます。';
     cmShow(); if(ITEMS.length) renderItems(); summary(); }
 
   // ---- 2 商品 ----
-  [].forEach.call($('modes').children,function(b){ b.onclick=function(){ mode=b.getAttribute('data-m'); onOnly($('modes'),b); $('autoBox').hidden=mode!=='auto'; $('pickBox').hidden=mode!=='pick'; if(mode==='pick'&&!ITEMS.length) loadItems(); summary(); }; });
-  COUNTS.forEach(function(n){ var b=document.createElement('button'); b.className='num'+(n===count?' on':''); b.innerHTML=n+'<small>点</small>'; b.onclick=function(){ count=n; onOnly($('counts'),b); summary(); }; $('counts').appendChild(b); });
   function nPicked(){ return Object.keys(picked).length; }
   function matches(){ var q=($('q').value||'').replace(/\s+/g,' ').trim().toLowerCase().split(' ').filter(Boolean); return ITEMS.filter(function(x){ var t=x.title.toLowerCase(); return q.every(function(w){return t.indexOf(w)>=0;}); }); }
   function sortList(a){ var so=$('sort').value, U=function(x){return x.updated||9e9;};
@@ -1134,11 +1126,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     }).catch(function(e){ bellMsg('うまくいきませんでした：'+(e&&e.message||e)); });
   };
   kindShow();
-  if(nSub==='rn') setTab('rn');
+  if(nSub==='rn') setTab('rn'); else loadItems();
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); },function(){});
   load();
   stLoad();
-  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); stLoad(); if(tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhLoad(); if(tab==='rn') rnLoad(); } });
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); stLoad(); if(tab==='new'||tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhLoad(); if(tab==='rn') rnLoad(); } });
   setInterval(function(){ if(!document.hidden) load(); },60000);
 })();
 </script>
