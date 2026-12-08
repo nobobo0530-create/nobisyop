@@ -875,7 +875,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     return a.sort(function(p,q){ return so==='hi'?q.price-p.price:so==='lo'?p.price-q.price:rnKey(p)-rnKey(q); }); }
   function rnVisible(){ var ws=rnQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return rnAll().filter(function(x){ var t=String(x.title).toLowerCase(); return ws.every(function(w){return t.indexOf(w)>=0;}); }); }
   function rnPicked(){ return rnAll().filter(function(x){return RNSEL[x.id];}); }
-  function rnAgo(x){ var t=rnT(x); if(!t) return '更新日：不明'; var d=x.dropped&&x.dropped>=(x.upd||0); if(!d&&/(か月|ヶ月|ケ月|年)前/.test(x.ut||'')) return '更新：'+x.ut; var s=Math.max(0,Date.now()/1000-t), a=s<3600?Math.max(1,Math.floor(s/60))+'分前':s<86400?Math.floor(s/3600)+'時間前':Math.floor(s/86400)+'日前'; return '更新：'+a+(d?'（このアプリで値下げ）':''); }
+  function rnAgo(x){ var t=rnT(x); if(!t) return '更新日：不明'; var d=x.dropped&&x.dropped>=(x.upd||0);
+    // ラクマのウェブの「○日前」は四捨五入、ラクマのアプリは切り捨て。正確な日時は分からないので、アプリで見える数の幅で出す（2026-12-08）
+    if(d){ var s0=Math.max(0,Date.now()/1000-t); return '更新：'+(s0<3600?Math.max(1,Math.floor(s0/60))+'分前':s0<86400?Math.floor(s0/3600)+'時間前':Math.floor(s0/86400)+'日前')+'（このアプリで値下げ）'; }
+    var mm=/^(\d+)(か月|ヶ月|ケ月|年)前$/.exec(x.ut||''); if(mm){ var n=+mm[1]; return '更新：'+(n>=2?(n-1)+'〜'+n+mm[2]+'前':x.ut); }
+    var D=(Date.now()/1000-t)/86400; if(D<1){ var h=Math.max(0,D*24); return '更新：'+(h<1?Math.max(1,Math.floor(h*60))+'分前':'約'+Math.round(h)+'時間前'); }
+    var lo=Math.max(0,Math.floor(D-0.5)), hi=Math.floor(D+0.5); return '更新：'+(lo<1?'約1日前':lo===hi?hi+'日前':lo+'〜'+hi+'日前'); }
   function rnAt(){ var at=new Date(); if(rnWhen==='now') return at; var p=($('rnTm').value||'20:00').split(':'); at.setDate(at.getDate()+(+rnWhen)); at.setHours(+p[0],+p[1],0,0); return at; }
   function rnWhenTxt(){ return rnWhen==='now'?'今すぐ':fmt(rnAt().toISOString())+' から'; }
   [].forEach.call($('rnWhens').children,function(b){ b.onclick=function(){ rnWhen=b.getAttribute('data-w'); onOnly($('rnWhens'),b); $('rnTimeRow').hidden=rnWhen==='now'; rnSummary(); }; });
