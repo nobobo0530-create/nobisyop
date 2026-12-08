@@ -3,7 +3,7 @@
 中身の無い知らせ（Web Push・本文なし）を送るだけ。受けたアプリ（public/nesage-yoyaku/sw.js）が最新の結果を読みに行き、通知にして出す。
 メールは使わない（ユーザー「他のメールとか入らないから、このアプリだけ通知知りたい」）。
 
-  python3 nesage_push.py          … 登録されている宛先すべてへ送る（nesage_queue.py finish の後に自動で呼ばれる）
+  python3 nesage_push.py          … 登録されている宛先のうち、最後に開いたアプリ1つへ送る（nesage_queue.py finish の後に自動で呼ばれる）
 
 鍵：~/Documents/nobushop_mail/nesage/vapid.pem（リポジトリには入れない）。署名は macOS の openssl を使う（追加の部品は要らない）。
 """
@@ -61,6 +61,9 @@ def send_all(base=None):
         try:
             urllib.request.urlopen(req, timeout=20)
             sent += 1
+            # 1か所に届いたらおしまい。ホーム画面に新旧2つのアイコンがあり、両方に送ると同じ通知が2回出る
+            # （2026-12-09 ユーザー「通知一回にして」。アイコンはどちらも消さない決まり）。宛先は最後に開いたアプリが先頭
+            break
         except urllib.error.HTTPError as e:
             if e.code in (404, 410):   # もう使われていない宛先（アプリを消した等）は外す
                 api('POST', {'action': 'pushDel', 'endpoint': ep}, base=base); gone += 1
