@@ -10326,7 +10326,13 @@ const InventoryTab = () => {
                           const pill = {display:'inline-flex',alignItems:'center',minHeight:28,padding:'2px 10px',borderRadius:99,border:'1px solid #cbd5e1',background:'white',color:'#334155',fontSize:11,fontWeight:700,textDecoration:'none',cursor:'pointer',WebkitTapHighlightColor:'transparent'};
                           const sid = String((curSale && curSale.platformId) || sl.platformId || '').trim();
                           const plat = String(sl.platform || (curSale && curSale.platform) || '');
-                          const surl = !sid ? '' : /メルカリ/.test(plat) ? `https://jp.mercari.com/item/${sid}` : /ヤフオク|Yahoo/i.test(plat) ? `https://page.auctions.yahoo.co.jp/jp/auction/${sid}` : /ラクマ/.test(plat) ? `https://item.fril.jp/${sid}` : '';
+                          // ラクマの売上の番号はメールの「オーダーID」で、商品ページの番号ではない（2026-12-10 ユーザー「ラクマだけ見れない」）。
+                          // 商品ページの住所が記録にあればそれを、無ければ題名で「売り切れ」を検索する
+                          const rkRec = curSale || sl;
+                          const rkUrl = /ラクマ/.test(plat) ? ((String((rkRec && rkRec.photoUrl) || '') + ' ' + String((rkRec && rkRec.listingNote) || '') + ' ' + String((rkRec && rkRec.itemUrl) || '')).match(/https:\/\/item\.fril\.jp\/[0-9a-f]{32}/) || [''])[0] : '';
+                          const rkTitle = String((sl.mailTitle || pr.title || (curSale && curSale.mailTitle) || '')).replace(/\s+/g, ' ').trim().slice(0, 40);
+                          const surl = /ラクマ/.test(plat) ? (rkUrl || (rkTitle ? `https://fril.jp/s?query=${encodeURIComponent(rkTitle)}&transaction=soldout` : ''))
+                            : !sid ? '' : /メルカリ/.test(plat) ? `https://jp.mercari.com/item/${sid}` : /ヤフオク|Yahoo/i.test(plat) ? `https://page.auctions.yahoo.co.jp/jp/auction/${sid}` : '';
                           return (<>
                             <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}}>
                               <button style={pill} onClick={async () => { const ok = await copyToClipboard(String(sl.mailTitle || pr.title || '')); toast(ok ? 'コピーしました' : 'コピーできませんでした'); }}>📋 タイトル</button>
