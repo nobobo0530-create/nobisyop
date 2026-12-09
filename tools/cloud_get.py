@@ -6,7 +6,7 @@
 - 自分で POST した後は invalidate() を呼ぶ（次の get_cloud は取り直す。ファイルの使い回しも消す）
 - 失敗時は間隔をあけて最大3回まで（すぐ何度も叩くとDBに追い打ちになる）
 """
-import json, os, sys, time, urllib.request
+import gzip, json, os, sys, time, urllib.request
 
 API = 'https://nobisyop.vercel.app/api/data'
 CACHE_FILE = '/tmp/nobushop_cloud_cache.json'
@@ -27,8 +27,13 @@ def get_cloud(retries=3, timeout=120, wait=20, max_age=0):
         pass
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(API, timeout=timeout) as fh:
-                _cache = json.load(fh)
+            # gzip で受け取る（2026-12-09。サーバーの中で縮めて送れるので、Vercel の転送量が約1/4〜1/5になる）
+            req = urllib.request.Request(API, headers={'Accept-Encoding': 'gzip'})
+            with urllib.request.urlopen(req, timeout=timeout) as fh:
+                raw = fh.read()
+                if fh.headers.get('Content-Encoding') == 'gzip':
+                    raw = gzip.decompress(raw)
+                _cache = json.loads(raw)
             try:
                 with open(CACHE_FILE + '.tmp', 'w') as fh:
                     json.dump(_cache, fh, ensure_ascii=False)

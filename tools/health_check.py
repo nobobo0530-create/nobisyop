@@ -24,9 +24,12 @@ LIMIT_SEC = 10
 def measure(url, timeout=60):
     t0 = time.time()
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as fh:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept-Encoding': 'gzip'}), timeout=timeout) as fh:
             body = fh.read()
             code = fh.status
+            if fh.headers.get('Content-Encoding') == 'gzip':  # 2026-12-09 から全件は縮めて届く
+                import gzip
+                body = gzip.decompress(body)
     except urllib.error.HTTPError as e:
         return e.code, time.time() - t0, b''
     except Exception as e:  # タイムアウト・通信エラー

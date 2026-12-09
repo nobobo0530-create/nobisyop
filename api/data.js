@@ -3,6 +3,21 @@
 // iOS Safari の CORS / Load failed 問題を完全に解消する
 
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+
+// 大きい JSON は、受け手が gzip を受け取れる時だけ関数の中で縮めて返す（2026-12-09：全件の読み込みが1回約7MBで、
+// Vercel の転送量〔関数→配信網〕の無料枠を使い切りかけた。縮めると約1/4〜1/5）。受け取れない受け手にはそのまま返す
+function sendJsonZ(req, res, obj) {
+  const body = JSON.stringify(obj);
+  const ae = String((req.headers && req.headers['accept-encoding']) || '');
+  if (body.length > 20000 && /\bgzip\b/.test(ae)) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    return res.status(200).end(gzipSync(body, { level: 6 }));
+  }
+  return res.json(obj);
+}
 
 const SB_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const SB_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -407,7 +422,7 @@ export default async function handler(req, res) {
         settingsOut = { ...settingsOut, bundleCovers: bc };
       }
       const _meta = _cfg.get('coverThumbsMeta');
-      res.json({
+      sendJsonZ(req, res, {
         ok: true,
         light: !full,
         coverThumbsSig: (_meta && typeof _meta.sig === 'string') ? _meta.sig : null,
