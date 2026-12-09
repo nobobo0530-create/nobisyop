@@ -94,6 +94,14 @@ export default async function handler(req, res) {
   if (!key || createHash('sha256').update(key).digest('hex') !== KEY_HASH) return res.status(401).json({ ok: false, error: '合言葉が違います' });
   try {
     if (req.method === 'GET') {
+      // Mac の見張り（15秒おき）用の軽い問い合わせ。予約の中身（items・results）は返さない（2026-12-09：
+      // 丸ごと読む形だと1回約370KB×1日5千回で、Vercel の転送量の無料枠を使い切りかけた）
+      if (req.query && req.query.poll) {
+        const d = await load();
+        const reservations = d.reservations.filter(z => z.status === 'waiting' || z.status === 'running')
+          .map(z => ({ id: z.id, status: z.status, at: z.at, kind: z.kind || null }));
+        return res.status(200).json({ ok: true, reservations, macSeenAt: d.macSeenAt, refreshWanted: d.refreshWanted, yrefreshWanted: d.yrefreshWanted, now: nowIso() });
+      }
       if (req.query && req.query.tpl) {
         const r = await sb(`app_settings?select=data&id=eq.${TPL_ROW}`);
         const t = (Array.isArray(r) && r[0] && r[0].data) || {};

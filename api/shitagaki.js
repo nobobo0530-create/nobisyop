@@ -163,6 +163,12 @@ export default async function handler(req, res) {
       const wbw = wbl.jobs.filter(j => j.status === 'waiting').length;
       // Mac の白抜き見張り用の軽い問い合わせ（下書きの行は読まない）
       if (q.wbq) return res.status(200).json({ ok: true, wbWaiting: wbw, wbHot: wbIsHot(wbl) });
+      // Mac の見張り（15秒おき）用：下書きの待ちがあるかだけ（2026-12-09。丸ごとだと1回約270KB）
+      if (q.poll) {
+        const jobs = ((await load()).jobs || []).filter(j => j.status === 'waiting' || j.pickState === 'waiting')
+          .map(j => ({ id: j.id, status: j.status, pickState: j.pickState || null }));
+        return res.status(200).json({ ok: true, jobs, wbWaiting: wbw, wbHot: wbIsHot(wbl), now: nowIso() });
+      }
       return res.status(200).json({ ok: true, ...(await load()), wbWaiting: wbw, wbHot: wbIsHot(wbl), now: nowIso() });
     }
     if (req.method !== 'POST') return res.status(405).json({ ok: false });

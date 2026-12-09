@@ -65,7 +65,7 @@ if cmd == 'claim':
         # メルカリ下書きアプリ（/shitagaki/）の「待ち」も同じ見回りで見る（2026-12-06）。値下げの予約が先
         # 写真の白抜きの依頼（2026-12-07）は、Claude を通さずにここでそのまま片づけて、待ち受けを続ける
         try:
-            q = urllib.request.Request('https://nobisyop.vercel.app/api/shitagaki', headers={'x-nesage-key': KEY})
+            q = urllib.request.Request('https://nobisyop.vercel.app/api/shitagaki?poll=1', headers={'x-nesage-key': KEY})
             g = json.loads(urllib.request.urlopen(q, timeout=30).read())
             # 2026-12-07：その場ではやらず、裏で早い見張り（wb_watch.py。3秒おき・アプリを使っている間だけ・1つだけ）を起こす。
             # Claude が値下げなどで手がふさがっている間も、白抜きは待たせない
@@ -81,7 +81,7 @@ if cmd == 'claim':
             print('DRAFT'); sys.exit(0)
         time.sleep(15)
         try:
-            g = call('GET')
+            g = call('GET', None, '?poll=1')  # 待っている予約だけの軽い形（2026-12-09。丸ごとは1回約370KBで Vercel の転送量を使い切りかけた）
         except SystemExit:
             continue
         now = time.time()
