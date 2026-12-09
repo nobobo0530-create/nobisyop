@@ -74,6 +74,8 @@ async function wbPurge(wid, count, which) {
 const b64ok = (data) => /^[A-Za-z0-9+/=]+$/.test(data.slice(0, 200)) && data.length >= 1000 && data.length <= MAX_B64;
 const okRid = (s) => /^d[0-9a-z]{6,14}$/.test(String(s || ''));
 // 結びつけた仕入れ（売上管理アプリの在庫）の中身。スマホの画面に「仕入れ」の欄として出す
+// 売る写真の控え（JPEG・小さい物だけ。20KB まで）
+const okThumb = (t) => { const s = String(t || ''); return s.length <= 20000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) ? s : ''; };
 const cleanInv = (v) => {
   if (!v || typeof v !== 'object') return null;
   const t = (x, n) => String(x == null ? '' : x).slice(0, n);
@@ -273,6 +275,8 @@ export default async function handler(req, res) {
       if (find(b.rid)) return res.status(409).json({ ok: false, error: 'もう受け付けています' });
       const j = { id: b.rid, count, status: 'waiting', createdAt: nowIso(),
         memo: String(b.memo || '').slice(0, 200), price: Math.max(0, Math.round(Number(b.price) || 0)) || null };
+      // 売る写真の1枚目（小さい控え）。一覧で仕入れの写真と見比べるため（2026-12-10 ユーザー「販売する方の画像の一枚目も見せて」）
+      const th = okThumb(b.thumb); if (th) j.thumb = th;
       d.jobs.unshift(j);
       await save(d);
       return res.status(200).json({ ok: true, job: j });
@@ -330,6 +334,16 @@ export default async function handler(req, res) {
         if (!chk.ok) return res.status(400).json({ ok: false, error: chk.error });
       }
       j.pick = { itemId, at: nowIso(), prevItemId: prev }; j.pickState = 'waiting'; j.pickNote = '';
+      await save(d);
+      return res.status(200).json({ ok: true });
+    }
+    // Mac から、前の依頼に売る写真の控えを足す（スマホが古くて送らなかった依頼のため）
+    if (b.action === 'jthumb') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      const th = okThumb(b.thumb);
+      if (!th) return res.status(400).json({ ok: false, error: '写真の形が違います' });
+      j.thumb = th;
       await save(d);
       return res.status(200).json({ ok: true });
     }

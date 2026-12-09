@@ -93,6 +93,27 @@ def inv_card(iid):
             'arrived': bool(it.get('arrivedAt')), 'url': url, 'thumb': thumb}
 
 
+def send_thumb(rid):
+    """~/Documents/nobushop_mail/shitagaki/<id>/01.jpg から 200px の控えを作って依頼に足す。失敗しても止めない"""
+    import base64, subprocess, tempfile
+    src = os.path.join(os.path.expanduser('~/Documents/nobushop_mail/shitagaki'), rid, '01.jpg')
+    if not os.path.exists(src):
+        return '01.jpg なし'
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, 't.jpg')
+            for q in ('60', '45', '30'):
+                subprocess.run(['sips', '-Z', '200', '-s', 'format', 'jpeg', '-s', 'formatOptions', q, src, '--out', out],
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                data = 'data:image/jpeg;base64,' + base64.b64encode(open(out, 'rb').read()).decode()
+                if len(data) <= 20000:
+                    r = call('POST', {'action': 'jthumb', 'id': rid, 'thumb': data})
+                    return 'OK' if r.get('ok') else str(r)
+        return '大きすぎ'
+    except BaseException as e:  # noqa: BLE001
+        return 'できず: %s' % e
+
+
 def attach_inv(rid, res):
     """結びつけ済みなら、結果に仕入れの中身を足す"""
     if res.get('linked') and not res.get('inv'):
@@ -371,11 +392,18 @@ elif cmd == 'filljs':
     open(os.path.join(jdir(rid), 'fill.js'), 'w').write(js)
     print(js)
 
+elif cmd == 'thumb':
+    # 売る写真の1枚目の控えを依頼に足す（一覧で仕入れの写真と見比べるため。2026-12-10）。Q thumb <id> [<id> …]
+    for rid in args:
+        print(rid, send_thumb(rid))
+
 elif cmd == 'finish':
     rid, path = args[0], args[1]
     b = json.load(open(path))
     r = call('POST', {'action': 'finish', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': attach_inv(rid, b.get('result', {}))})
     print('OK' if r.get('ok') else r)
+    if r.get('ok'):
+        print('売る写真の控え:', send_thumb(rid))   # スマホが古くて控えを送らなかった依頼のため（あれば上書き）
     if r.get('ok'):
         try:
             import nesage_push
