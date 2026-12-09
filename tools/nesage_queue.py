@@ -60,6 +60,13 @@ if cmd == 'claim':
         except Exception:
             pass
     r = call('POST', {'action': 'claim'})
+    # 白抜きの見張りを、見回りのたびに起こしておく（2026-12-10。--stay で70分は自分で動き続ける。動いていれば鍵ですぐ終わる）
+    try:
+        import subprocess
+        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'whitebg', 'wb_watch.py'), '--stay'],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    except Exception:
+        pass
 
     def draft_waiting():
         # メルカリ下書きアプリ（/shitagaki/）の「待ち」も同じ見回りで見る（2026-12-06）。値下げの予約が先
