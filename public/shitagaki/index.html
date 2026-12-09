@@ -540,7 +540,11 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       else $('jobs').innerHTML=jobs.slice(0,15).map(function(x){
         var r=x.result||{};
         var h='<div class="job"><div class="jh"><span class="st '+x.status+'">'+(ST[x.status]||x.status)+'</span><span class="when">'+when(x.createdAt)+'・写真'+x.count+'枚'+(x.memo?'・'+esc(x.memo):'')+'</span></div>';
-        if(x.status==='waiting') h+='<div class="note">Mac が取りに来るのを待っています（ふつう1分以内）。</div><button class="link" data-c="'+x.id+'">取り消す</button>';
+        if(x.status==='waiting'){
+          // 順番待ち（2026-12-09 ユーザー「待ちの間に次の下書きを作って、今のやつが終わったら次のを」）。前に何件あるかを出す
+          var ahead=jobs.filter(function(y){ return y!==x&&(y.status==='running'||(y.status==='waiting'&&y.createdAt<x.createdAt)); }).length;
+          h+='<div class="note">'+(ahead?('順番待ちです（前に'+ahead+'件）。前のが終わると、続けて作ります。'):'Mac が取りに来るのを待っています（ふつう1分以内）。')+'</div><button class="link" data-c="'+x.id+'">取り消す</button>';
+        }
         if(x.status==='running') h+='<div class="note">在庫を探して、下書きを作っています（1点5〜10分ほど）。</div>';
         if(r.title||r.item){
           h+='<div class="res">'+(r.title?'<div class="ttl">'+esc(r.title)+'</div>':'')+
