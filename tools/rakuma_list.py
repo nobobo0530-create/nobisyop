@@ -139,6 +139,17 @@ def bought_day(mg):
     return d if '2024-01-01' <= d <= datetime.date.today().isoformat() else ''
 
 
+def find_dated(M, title, mg, mv, skip=()):
+    """M.find と同じ。ただし、仕入れた日（管理番号の頭6桁）より前からラクマに出ている出品は同じ物ではありえないので除いて探し直す（題名がまったく同じ時は別）"""
+    skip = set(skip)
+    why, h, n = M.find(title, mg, mv, skip=skip) if skip else M.find(title, mg, mv)
+    bought = bought_day(mg)
+    while why and why != '同じ題名' and bought and (M.R[h].get('firstSeen') or '9')[:10] < bought:
+        skip.add(h)
+        why, h, n = M.find(title, mg, mv, skip=skip)
+    return (why, h, n) if why else ('', None, False)
+
+
 def judge(M, items, MG=None):
     """メルカリの出品ぜんぶを見て {id: (印, 理由, ラクマの出品)} を返す。印：1＝ラクマに出ている／0＝出ていない／'sim'＝似た出品はあるが、別の物らしい。
     2026-12-09 ユーザー「ラクマに出すのが、実際の数より少ない。似たようなものは反映されてない」：
@@ -147,17 +158,9 @@ def judge(M, items, MG=None):
     メルカリに同じ物を2つ出している時（写真がほぼ同じ）は、今までどおり「出ている」のまま。似た物どうしで1つのラクマを取り合う時は、一番近い1点だけ「出ている」。"""
     MG = MG if MG is not None else mercari_mgmt()
     vec = {x['id']: thumb_vec(x['id']) for x in items}
-    raw = {x['id']: M.find(x['title'], MG.get(x['id'], ''), vec[x['id']]) for x in items}
-    # 仕入れた日（管理番号の頭の6桁）より前からラクマに出ている物は、同じ物ではありえない。除いてもう一度探す
+    # 仕入れた日（管理番号の頭の6桁）より前からラクマに出ている物は、同じ物ではありえない。除いて探す（find_dated）
     # （12/9 サファイアミンク 総丈77 ¥29,800 は 12/4 の仕入れなのに、10/30 以前からラクマにある似た別のコートと同じ扱いになっていた）
-    for x in items:
-        why, h, _ = raw[x['id']]
-        bought = bought_day(MG.get(x['id'], ''))
-        skip = set()
-        while why and why != '同じ題名' and bought and (M.R[h].get('firstSeen') or '9')[:10] < bought:
-            skip.add(h)
-            why, h, _n = M.find(x['title'], MG.get(x['id'], ''), vec[x['id']], skip=skip)
-            raw[x['id']] = (why, h, _n) if why else ('', None, False)
+    raw = {x['id']: find_dated(M, x['title'], MG.get(x['id'], ''), vec[x['id']]) for x in items}
     owners = {}  # ラクマの出品 → 題名がまったく同じメルカリの出品
     for x in items:
         why, h, _ = raw[x['id']]
@@ -188,7 +191,8 @@ def judge(M, items, MG=None):
     # （12/9 グッチ バンブー ¥30,000 は、ラクマの別の題名 ¥28,000 に同じ管理番号 261005 で出ていた）
     for x in items:
         if out[x['id']][0] == 'sim':
-            why2, h2, _ = M.find(x['title'], MG.get(x['id'], ''), vec[x['id']], skip=taken | {out[x['id']][2]})
+            # 12/10：ここでも仕入れ日の決まりを使う（使っていなかったので、サファイアミンク 総丈77 が10/30からの別のコートに戻っていた）
+            why2, h2, _ = find_dated(M, x['title'], MG.get(x['id'], ''), vec[x['id']], skip=taken | {out[x['id']][2]})
             if why2:
                 out[x['id']] = (1, why2, h2)
     return out
@@ -330,13 +334,24 @@ def cmd_prep(mid, rprice):
         print('SOLD メルカリでもう売れています'); return
     R, last = rakuma_now(refresh=False)
     M = Matcher(R)
-    why, h, _ = M.find(m['title'], m.get('mgmt') or mercari_mgmt().get(mid, ''), thumb_vec(mid))
-    if why and why != '同じ題名':
-        # 一覧で「似た出品あり（別の物らしい）」と注意を付けて見せ、ユーザーが選んだ物は出す（2026-12-09）
-        items = api('GET', None, '?items=1').get('items') or []
-        if any(x['id'] == mid for x in items) and judge(M, items)[mid][0] == 'sim':
+    # 一覧を作る時と同じ judge で決める（2026-12-10 ユーザー「もう出ているってなってたけど、出てないのかなりある」：
+    # ここだけ M.find をそのまま使っていて、仕入れ日より前からラクマにある似た別の出品（デミバフミンク 総丈74、パステルミンク 13号 など4点）を
+    # 「もう出ている」と止めていた。一覧では「ラクマに無い」と出ていた物）
+    mg = m.get('mgmt') or mercari_mgmt().get(mid, '')
+    items = api('GET', None, '?items=1').get('items') or []
+    if any(x['id'] == mid for x in items):
+        MG = mercari_mgmt()
+        if m.get('mgmt'):
+            MG[mid] = m['mgmt']
+        f, why, h = judge(M, items, MG)[mid]
+        if f == 'sim':
+            # 一覧で「似た出品あり（別の物らしい）」と注意を付けて見せ、ユーザーが選んだ物は出す（2026-12-09）
             print('SIM ラクマに似た出品はあるが別の物と判断（%s）：¥%s %s' % (why, R[h].get('price'), R[h]['title'][:40]))
             why = ''
+        elif f == 0:
+            why = ''
+    else:
+        why, h, _ = find_dated(M, m['title'], mg, thumb_vec(mid))
     if why:
         print('DUP もうラクマに出ている物のようです（%s）：¥%s %s' % (why, R[h].get('price'), R[h]['title'][:40])); return
     rprice = int(rprice)
