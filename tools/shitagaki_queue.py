@@ -10,8 +10,11 @@
       （左＝送られた1枚目、右＝候補の在庫の写真に番号）。--more で次の20件。
   python3 shitagaki_queue.py titles <言葉> [<言葉> …]
       今までのメルカリの題名から、似た物を出す（題名の書き方の見本）。
-  python3 shitagaki_queue.py text <依頼id> <在庫id> [--color 黒系] [--size 13号] [--state a|b|c|d] [--note 気になる点]
+  python3 shitagaki_queue.py text <依頼id> <在庫id> [--color 黒系] [--size 13号] [--state a|b|c|d] [--note 気になる点] [--measure 総丈=80,身幅=50,肩幅=42,袖丈=58]
       売上管理アプリと同じ決まりで出品文と管理番号を作り、<依頼id>/text.txt に保存（読むだけ）。値段の目安も出す。
+      --measure は写真から測った採寸の目安。空欄の項目だけ「約○cm」にして、目安の注意書きを1行足す（在庫には書かない）。
+  python3 shitagaki_queue.py sizeguess --cat 毛皮 --size 11号
+      表記サイズごとの、在庫の採寸のよくある値（写真で測る時の物差し）。
   python3 shitagaki_queue.py link <依頼id> <在庫id>
       text で作った出品日（今日）と管理番号を在庫に書き込み、出品中にする（売れた物には書かない。前の管理番号は mgmtNoPrev に残す）。
   python3 shitagaki_queue.py unlink <依頼id>
@@ -160,6 +163,46 @@ for g in _S:
     g = [norm(x) for x in g]
     for x in g:
         SYN[x] = g
+
+# 採寸の目安（2026-12-10 ユーザー「採寸がないものは、サイズ大体で記載できる？床置きのタイル幅が15cmなのを参考に」）
+EST_LABELS = ['総丈', '着丈', '身幅', '肩幅', '袖丈', 'ゆき丈', 'タテ', 'ヨコ', 'マチ', '持ち手', 'ショルダー']
+EST_NOTE = '※採寸は写真から測った目安です。数cmの誤差があります。'
+
+
+def parse_estimate(s):
+    """'着丈=70,身幅=50' → {'着丈': 70, '身幅': 50}。項目名は出品文と同じ言い方"""
+    if not s:
+        return {}
+    out = {}
+    for part in re.split(r'[,、\s]+', s.strip()):
+        if not part:
+            continue
+        k, _, v = part.partition('=')
+        k = k.strip().replace('裄丈', 'ゆき丈')
+        if k not in EST_LABELS or not re.fullmatch(r'\d{1,3}(?:\.\d)?', v.strip()):
+            sys.exit('--measure の書き方が違います：%s（例：着丈=70,身幅=50。項目は %s）' % (part, '・'.join(EST_LABELS)))
+        out[k] = round(float(v))
+    return out
+
+
+def fill_estimate(text, est):
+    """出品文の空欄「着丈　cm」だけを「着丈　約70cm」にする。入っている数字は変えない。入れた時は目安の注意書きを1行足す"""
+    lines = text.split('\n')
+    last = -1
+    for i, l in enumerate(lines):
+        m = re.fullmatch(r'(%s)　cm' % '|'.join(map(re.escape, EST_LABELS)), l.strip())
+        if m and m.group(1) in est:
+            lines[i] = '%s　約%dcm' % (m.group(1), est[m.group(1)])
+            last = i
+    if last < 0:
+        print('※採寸の空欄が無いので、目安は入れていません')
+        return text
+    j = last
+    while j + 1 < len(lines) and re.match(r'(%s)　' % '|'.join(map(re.escape, EST_LABELS)), lines[j + 1].strip()):
+        j += 1
+    lines.insert(j + 1, EST_NOTE)
+    return '\n'.join(lines)
+
 
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 args = sys.argv[2:]
@@ -419,6 +462,35 @@ elif cmd == 'titles':
         print('¥%s  %s' % (f'{int(p or 0):,}', t))
     print('（%d 件中 %d 件）' % (len(out), min(15, len(out))))
 
+elif cmd == 'sizeguess':
+    # 表記サイズごとの採寸のよくある値（在庫の採寸の真ん中の値）。写真で測る時の物差しにする
+    import statistics, unicodedata
+    cat = opt(args, '--cat', '毛皮'); tag = opt(args, '--size', '')
+    want = re.search(r'\d+', unicodedata.normalize('NFKC', tag))
+    F = {'totalLength': '総丈', 'length': '着丈', 'chest': '身幅', 'shoulder': '肩幅', 'sleeve': '袖丈', 'yuki': 'ゆき丈',
+         'h': 'タテ', 'w': 'ヨコ', 'd': 'マチ', 'handle': '持ち手'}
+    old = {'length': 'sizeM1', 'chest': 'sizeM2', 'shoulder': 'sizeM3', 'sleeve': 'sizeM4'}
+    vals = {}
+    for it in cloud()['inventory']:
+        if it.get('category') != cat:
+            continue
+        t = re.search(r'\d+', unicodedata.normalize('NFKC', str(it.get('sizeTag') or '')))
+        if want and (not t or t.group() != want.group()):
+            continue
+        m = it.get('measure') or {}
+        for k in F:
+            try:
+                x = float(str(m.get(k) or it.get(old.get(k, '-')) or '').replace('cm', ''))
+            except ValueError:
+                continue
+            if 5 < x < 160:
+                vals.setdefault(k, []).append(x)
+    print('%s %s のよくある採寸（在庫の真ん中の値・いちばん小さい〜大きい・点数）' % (cat, tag or '全部'))
+    for k, v in vals.items():
+        print('  %s　約%dcm（%d〜%d・%d点）' % (F[k], statistics.median(v), min(v), max(v), len(v)))
+    if not vals:
+        print('  採寸の入った在庫がありません')
+
 elif cmd == 'text':
     rid, iid = args[0], args[1]; d = jdir(rid); rest = args[2:]
     over = {}
@@ -426,12 +498,15 @@ elif cmd == 'text':
         v = opt(rest, flag)
         if v:
             over[k] = v
+    est = parse_estimate(opt(rest, '--measure'))
     data = cloud()
     it = next((x for x in data['inventory'] if x['id'] == iid), None)
     if not it:
         sys.exit('在庫が見つかりません')
     import listing_text
     r = listing_text.build(it, data['inventory'], date.today().isoformat(), (data.get('settings') or {}).get('priceSplitDivisor') or 100, over, keep_existing=False)
+    if est:
+        r['text'] = fill_estimate(r['text'], est)
     open(os.path.join(d, 'text.txt'), 'w').write(r['text'])
     json.dump({'itemId': iid, 'mgmtNo': r['mgmtNo'], 'listDate': r['listDate'], 'kept': r['keptListDate']}, open(os.path.join(d, 'link.json'), 'w'), ensure_ascii=False)
     print('管理番号:', r['mgmtNo'], '／出品日:', r['listDate'], '（前からの出品日のまま）' if r['keptListDate'] else '')
