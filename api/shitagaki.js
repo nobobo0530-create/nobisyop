@@ -370,6 +370,7 @@ export default async function handler(req, res) {
       });
       if (r.linked) j.linkedId = String(r.itemId || (j.pick && j.pick.itemId) || '').slice(0, 80); else if (b.status !== 'failed') j.linkedId = '';
       j.pickState = b.status === 'failed' ? 'failed' : 'done';
+      j.pickedAt = nowIso();   // 通知を押した時に、どの下書きの知らせか分かるように（2026-12-10）
       j.pickNote = String(b.note || '').slice(0, 300);
       await save(d);
       return res.status(200).json({ ok: true });
