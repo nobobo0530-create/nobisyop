@@ -231,6 +231,16 @@ elif cmd == 'photos':
             p = call('GET', None, '?photo=1&rid=%s&n=%d' % (rid, n))
             open(f, 'wb').write(base64.b64decode(p['data']))
         print(f)
+    if j.get('ref'):
+        # 白抜き前の写真（採寸の物差し用。出品の写真には使わない。2026-12-10）。パスは「採寸用:」を付けて別に出す
+        f = os.path.join(d, 'ref.jpg')
+        try:
+            if not (os.path.exists(f) and os.path.getsize(f) > 1000):
+                p = call('GET', None, '?photo=1&rid=%s&n=0' % rid)
+                open(f, 'wb').write(base64.b64decode(p['data']))
+            print('採寸用（白抜き前・出品には使わない）:', f)
+        except SystemExit as e:
+            print('採寸用の写真を取れませんでした:', e)
 
 elif cmd == 'cands':
     rid = args[0]; d = jdir(rid); args = args[1:]

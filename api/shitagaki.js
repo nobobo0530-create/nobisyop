@@ -53,7 +53,7 @@ const photoId = (rid, n) => `shitagakiP_${rid}_${n}`;
 // 写真の行を空にする（消せない設定でも中身は残さない）
 async function purgePhotos(rid, count) {
   try { await sb(`app_settings?id=like.${encodeURIComponent('shitagakiP_' + rid + '_')}*`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); } catch (e) { /* 消せない時は下で空にする */ }
-  for (let n = 1; n <= (Number(count) || 0); n++) { try { await upsert(photoId(rid, n), {}); } catch (e) {} }
+  for (let n = 0; n <= (Number(count) || 0); n++) { try { await upsert(photoId(rid, n), {}); } catch (e) {} }
 }
 const nowIso = () => new Date().toISOString();
 const WB_ROW = 'whitebg';
@@ -158,7 +158,7 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, data: p.data });
       }
       if (q.photo) {
-        if (!okRid(q.rid) || !(Number(q.n) >= 1 && Number(q.n) <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の指定が違います' });
+        if (!okRid(q.rid) || !(Number(q.n) >= 0 && Number(q.n) <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の指定が違います' });
         const p = await getRow(photoId(q.rid, Number(q.n)));
         if (!p.data) return res.status(404).json({ ok: false, error: '写真がありません' });
         return res.status(200).json({ ok: true, data: p.data });
@@ -195,7 +195,8 @@ export default async function handler(req, res) {
     if (b.action === 'photo') {
       const n = Number(b.n);
       const data = String(b.data || '').replace(/^data:image\/\w+;base64,/, '');
-      if (!okRid(b.rid) || !(n >= 1 && n <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の番号が違います' });
+      // 番号0は採寸の物差し用の白抜き前の写真（出品には使わない。2026-12-10）
+      if (!okRid(b.rid) || !(n >= 0 && n <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の番号が違います' });
       if (!/^[A-Za-z0-9+/=]+$/.test(data.slice(0, 200)) || data.length < 1000 || data.length > MAX_B64) return res.status(400).json({ ok: false, error: '写真が読めないか、大きすぎます' });
       await upsert(photoId(b.rid, n), { data, at: nowIso() });
       return res.status(200).json({ ok: true });
@@ -279,6 +280,7 @@ export default async function handler(req, res) {
         memo: String(b.memo || '').slice(0, 200), price: Math.max(0, Math.round(Number(b.price) || 0)) || null };
       // 売る写真の1枚目（小さい控え）。一覧で仕入れの写真と見比べるため（2026-12-10 ユーザー「販売する方の画像の一枚目も見せて」）
       const th = okThumb(b.thumb); if (th) j.thumb = th;
+      if (b.ref) j.ref = 1;   // 白抜き前の写真（番号0）を添えた
       // 前に作った下書きの写真を入れ替える（2026-12-10 ユーザー「白抜きし忘れて下書き保存したものを、白抜きし直して保存し直してもらいたい。自分でどの下書きか指定して」）
       if (b.replaceOf) {
         const t = find(String(b.replaceOf));
