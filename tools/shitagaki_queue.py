@@ -162,7 +162,10 @@ if cmd == 'claim':
     r = call('POST', {'action': 'claim'})
     j = r.get('job')
     if j:
-        print(json.dumps({k: j.get(k) for k in ('id', 'count', 'memo', 'price')}, ensure_ascii=False))
+        out = {k: j.get(k) for k in ('id', 'count', 'memo', 'price')}
+        if j.get('replaceOf'):   # 写真の入れ替え（手順書 1-2。在庫は探さない）
+            out.update({'replaceOf': j['replaceOf'], 'replaceTitle': j.get('replaceTitle', ''), 'do': '手順書の 1-2（写真の入れ替え）だけ。新しい下書きは作らない'})
+        print(json.dumps(out, ensure_ascii=False))
     elif r.get('running'):
         print('NONE（作成中の依頼があります: %s）' % r['running']['id'])
     else:
