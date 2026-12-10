@@ -30,7 +30,9 @@
       送ったあと、スマホのアプリへ通知し、預かっていた写真を消す。
   python3 shitagaki_queue.py merjs --ref "題名" <言葉…>
       二重出品の確かめ（手順書 4-2）。メルカリ販売中の一覧から、言葉に当たり題名が近い出品を取り出す JavaScript を出す（Chrome で1ページずつ）。
-  python3 shitagaki_queue.py dupcheck <依頼id> <在庫id> [--title 題名]
+  python3 shitagaki_queue.py merall
+      販売中の一覧を全部読む JavaScript を出す（見回り1回につき1度。shitagaki/_mer_all.txt に Write。30分まで使い回す）。
+  python3 shitagaki_queue.py dupcheck <依頼id> <在庫id> [--title 題名] [--words ミンク,EMBA]
       同じ仕入れの別の下書き・同じ管理番号の出品を警告し、似た出品6件の写真ぜんぶと送られた写真を並べた dup.jpg を作る（mer_now.txt を使う）。
   python3 shitagaki_queue.py dupzoom <依頼id> <m番号 か 依頼id>
       1つの相手と送られた写真を大きく並べる（タグ・製造番号を読み比べるため）。
@@ -324,6 +326,22 @@ document.querySelectorAll('[data-testid=item-cell] a[href^="/item/"]').forEach(a
 out.sort((x,y)=>y[0]-x[0]);
 'TOTAL '+total+'\\n'+out.slice(0,8).map(x=>x[1]).join('\\n')""" % (json.dumps(words, ensure_ascii=False), json.dumps(ref, ensure_ascii=False)))
 
+elif cmd == 'merall':
+    # 二重出品の確かめを速くする（2026-12-10 ユーザー「紐付けの精度はかなり良いけど、時間かかり過ぎ」）。
+    # 販売中の一覧を、見回り1回につき1度だけ全部読み、_mer_all.txt に置いて続きの依頼で使い回す（30分まで）。
+    print('開く住所（1ページ目から順に。TOTAL が120未満のページで終わり）:')
+    for n in range(6):
+        print('  https://jp.mercari.com/search?seller_id=349187028&status=on_sale&sort=created_time&order=desc' + ('' if n == 0 else '&page_token=v1%%3A%d' % n))
+    print('各ページで: 開いて computer の scroll を1回（下へ3）→ 下の JavaScript を javascript_tool で1回。')
+    print('全ページの戻り値の行（TOTAL の行は除く）をまとめて %s に Write する。' % os.path.join(BASE, '_mer_all.txt'))
+    print('----- JavaScript -----')
+    print("""document.body.style.zoom='0.12'; await new Promise(r=>setTimeout(r,3000));
+const seen={}, out=[];
+document.querySelectorAll('[data-testid=item-cell] a[href^="/item/"]').forEach(a=>{const m=(a.getAttribute('href')||'').match(/(m\\d{8,})/); if(!m||seen[m[1]])return; seen[m[1]]=1;
+ const t=((a.querySelector('[data-testid=thumbnail-item-name]')||{}).textContent||'').trim().replace(/\\s+/g,' '); const p=((a.innerText||'').match(/[\\d,]{3,}/)||[''])[0].replace(/,/g,'');
+ out.push(m[1]+'\\t'+p+'\\t'+t.slice(0,60));});
+'TOTAL '+out.length+'\\n'+out.join('\\n')""")
+
 elif cmd in ('dupcheck', 'dupzoom'):
     # dupcheck <依頼id> <在庫id> : 二重出品の候補を集め、写真を全部並べた見比べ画像を作る（dup.jpg）
     # dupzoom <依頼id> <m番号 か 依頼id> : 1つの候補と、送られた写真を大きく並べる（タグ・ラベル・金具を読むため。dupz_<相手>.jpg）
@@ -414,7 +432,17 @@ elif cmd in ('dupcheck', 'dupzoom'):
             if len(p) >= 3 and re.fullmatch(r'm\d{8,}', p[0]):
                 now[p[0]] = {'title': p[2], 'price': int(p[1] or 0) if p[1].isdigit() else 0}
     else:
-        print('注意：mer_now.txt がありません（merjs で今の販売中を読んでいない）。前に読んだ一覧だけで見ます')
+        # 見回りで1度だけ読んだ販売中の全部（merall）を使う。--words の言葉のどれかが題名にある物だけ（merjs と同じしぼり方）
+        ap = os.path.join(BASE, '_mer_all.txt')
+        words = [nz(w) for w in re.split(r'[,、]', opt(args, '--words', '') or '') if w.strip()]
+        if os.path.exists(ap) and time.time() - os.path.getmtime(ap) <= 30 * 60:
+            for ln in open(ap, encoding='utf-8'):
+                p = ln.rstrip('\n').split('\t')
+                if len(p) >= 3 and re.fullmatch(r'm\d{8,}', p[0]) and (not words or any(w in nz(p[2]) for w in words)):
+                    now[p[0]] = {'title': p[2], 'price': int(p[1] or 0) if p[1].isdigit() else 0}
+            print('販売中の一覧：%s（%d分前に読んだ物）から %d 件' % (ap, (time.time() - os.path.getmtime(ap)) // 60, len(now)))
+        else:
+            print('注意：今の販売中を読んでいません（_mer_all.txt が無いか30分より古い。merall で読み直す）。前に読んだ一覧だけで見ます')
     old = {}
     try:
         old = json.load(open(os.path.expanduser('~/Documents/nobushop_mail/listings/mercari_items.json')))['items']
