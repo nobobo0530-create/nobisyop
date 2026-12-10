@@ -25,6 +25,12 @@
       結果ファイル: {"status":"done"|"failed","note":"…","result":{"title","item","mgmtNo","price","purchasePrice","sure":true,"linked":true,"cands":[{"id","name","cost","date"}]}}
       決めきれない時は sure=false・linked=false で cands に候補（2〜5点）を入れる。スマホに選ぶボタンが出る。
       送ったあと、スマホのアプリへ通知し、預かっていた写真を消す。
+  python3 shitagaki_queue.py merjs --ref "題名" <言葉…>
+      二重出品の確かめ（手順書 4-2）。メルカリ販売中の一覧から、言葉に当たり題名が近い出品を取り出す JavaScript を出す（Chrome で1ページずつ）。
+  python3 shitagaki_queue.py dupcheck <依頼id> <在庫id> [--title 題名]
+      同じ仕入れの別の下書き・同じ管理番号の出品を警告し、似た出品6件の写真ぜんぶと送られた写真を並べた dup.jpg を作る（mer_now.txt を使う）。
+  python3 shitagaki_queue.py dupzoom <依頼id> <m番号 か 依頼id>
+      1つの相手と送られた写真を大きく並べる（タグ・製造番号を読み比べるため）。
   python3 shitagaki_queue.py show
 合言葉は ~/Documents/nobushop_mail/nesage/key.txt（値下げ予約と同じ。リポジトリには入れない）。
 """
@@ -240,6 +246,170 @@ elif cmd == 'cands':
         out = os.path.join(d, 'cands%s.jpg' % ('2' if more else ''))
         im.save(out, quality=82)
         print('見比べ用の画像:', out)
+
+elif cmd == 'merjs':
+    # 二重出品の確認（2026-12-10 ユーザー「仕入れに紐付けるタイミングで2出品になっていないか確認。似たような物が多いからタグなど細かい部分まで」）
+    # メルカリの「販売中」の一覧（1ページ120件・新しい順）を Chrome で開き、この JavaScript で、言葉に当たり題名が近い出品の上位8件だけを取り出す。
+    ref = opt(args, '--ref', '') or ''
+    words = [w for w in args if w.strip()]
+    if not words:
+        sys.exit('使い方: merjs --ref "題名か在庫の品名" 言葉…（言葉は動物の種類・ブランドなど。どれか1つに当たる出品だけ見る）')
+    print('開く住所（1ページ目から順に。TOTAL が120未満のページで終わり）:')
+    for n in range(6):
+        print('  https://jp.mercari.com/search?seller_id=349187028&status=on_sale&sort=created_time&order=desc' + ('' if n == 0 else '&page_token=v1%%3A%d' % n))
+    print('各ページで: 開いて computer の scroll を1回（下へ3）→ 下の JavaScript を javascript_tool で1回。')
+    print('全ページの戻り値の行（TOTAL の行は除く）をまとめて <依頼id>/mer_now.txt に Write する（当たりが0件なら空のファイル）。')
+    print('----- JavaScript -----')
+    print("""document.body.style.zoom='0.12'; await new Promise(r=>setTimeout(r,3000));
+const W=%s, REF=%s, nz=s=>(s||'').normalize('NFKC').toLowerCase().replace(/[\\s◎✨☆★【】()（）・!！]+/g,'');
+const bg=s=>{const o={};for(let i=0;i<s.length-1;i++)o[s.slice(i,i+2)]=1;return o;}, R=bg(nz(REF));
+const dice=t=>{const b=bg(nz(t));let n=0,a=0;for(const k in b){a++;if(R[k])n++;}const r=Object.keys(R).length;return (a+r)?2*n/(a+r):0;};
+const seen={}, out=[]; let total=0;
+document.querySelectorAll('[data-testid=item-cell] a[href^="/item/"]').forEach(a=>{const m=(a.getAttribute('href')||'').match(/(m\\d{8,})/); if(!m||seen[m[1]])return; seen[m[1]]=1; total++;
+ const t=((a.querySelector('[data-testid=thumbnail-item-name]')||{}).textContent||'').trim(); const p=((a.innerText||'').match(/[\\d,]{3,}/)||[''])[0].replace(/,/g,'');
+ if(W.some(w=>nz(t).includes(nz(w)))) out.push([dice(t),m[1]+'\\t'+p+'\\t'+t.slice(0,50)]);});
+out.sort((x,y)=>y[0]-x[0]);
+'TOTAL '+total+'\\n'+out.slice(0,8).map(x=>x[1]).join('\\n')""" % (json.dumps(words, ensure_ascii=False), json.dumps(ref, ensure_ascii=False)))
+
+elif cmd in ('dupcheck', 'dupzoom'):
+    # dupcheck <依頼id> <在庫id> : 二重出品の候補を集め、写真を全部並べた見比べ画像を作る（dup.jpg）
+    # dupzoom <依頼id> <m番号 か 依頼id> : 1つの候補と、送られた写真を大きく並べる（タグ・ラベル・金具を読むため。dupz_<相手>.jpg）
+    import io, concurrent.futures as CF, difflib, unicodedata
+    from PIL import Image, ImageDraw
+    sys.path.insert(0, os.path.expanduser('~/Documents/nobushop_mail'))
+    import match_photo as MP
+    rid = args[0]; d = jdir(rid)
+    UA = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15'}
+    PH = os.path.join(BASE, '_dup_photos'); os.makedirs(PH, exist_ok=True)
+
+    def mer_photos(mid, upto=10):
+        fs = []
+        for i in range(1, upto + 1):
+            f = os.path.join(PH, '%s_%d.jpg' % (mid, i))
+            if not os.path.exists(f):
+                try:
+                    b = urllib.request.urlopen(urllib.request.Request('https://static.mercdn.net/item/detail/orig/photos/%s_%d.jpg' % (mid, i), headers=UA), timeout=20).read()
+                    if len(b) < 500:
+                        break
+                    open(f, 'wb').write(b)
+                except Exception:
+                    break
+            fs.append(f)
+        return fs
+
+    def job_photos(jid):
+        jd = os.path.join(BASE, jid)
+        return [os.path.join(jd, '%02d.jpg' % i) for i in range(1, 11) if os.path.exists(os.path.join(jd, '%02d.jpg' % i))]
+
+    def sent():
+        return job_photos(rid)
+
+    def nz(t):
+        return re.sub(r'[\s◎✨☆★【】\[\]()（）・!！]+', ' ', unicodedata.normalize('NFKC', str(t or '')).lower()).strip()
+
+    def strip_board(fs, cell, label, color, F):
+        row = Image.new('RGB', (cell * max(1, len(fs)), cell + 26), 'white'); dr = ImageDraw.Draw(row)
+        dr.text((4, 4), label, fill=color, font=F)
+        for i, f in enumerate(fs):
+            try:
+                a = Image.open(f).convert('RGB'); a.thumbnail((cell - 4, cell - 4)); row.paste(a, (i * cell + 2, 26))
+                dr.text((i * cell + 4, 28), str(i + 1), fill='red', font=F)
+            except Exception:
+                pass
+        return row
+
+    def stack(rows, out):
+        W = max(r.width for r in rows); H = sum(r.height + 8 for r in rows)
+        im = Image.new('RGB', (W, H), (235, 235, 235)); y = 0
+        for r in rows:
+            im.paste(r, (0, y)); y += r.height + 8
+        im.save(out, quality=84)
+        print('見比べ用の画像:', out)
+
+    if cmd == 'dupzoom':
+        other = args[1]; F = MP._font(18); cell = 300
+        ofs = mer_photos(other) if other.startswith('m') else job_photos(other)
+        if not ofs:
+            sys.exit('相手の写真が取れません: ' + other)
+        sf = sent(); rows = []
+        for k in range(0, max(len(sf), len(ofs)), 5):
+            if sf[k:k + 5]:
+                rows.append(strip_board(sf[k:k + 5], cell, '送られた写真 %d〜' % (k + 1), 'red', F))
+            if ofs[k:k + 5]:
+                rows.append(strip_board(ofs[k:k + 5], cell, ('メルカリ出品 ' if other.startswith('m') else '別の下書き ') + other + ' の写真 %d〜' % (k + 1), 'blue', F))
+        stack(rows, os.path.join(d, 'dupz_%s.jpg' % other))
+        sys.exit(0)
+
+    iid = args[1]
+    data = cloud()
+    it = next((x for x in data['inventory'] if x['id'] == iid), None)
+    if not it:
+        sys.exit('在庫が見つかりません: ' + iid)
+    warns = []
+    # (1) 同じ仕入れに結びついた、別の下書き
+    jobs = call('GET').get('jobs', [])
+    same_jobs = [x for x in jobs if x['id'] != rid and not x.get('replaceOf') and x.get('status') == 'done'
+                 and (x.get('linkedId') == iid or (x.get('result') or {}).get('itemId') == iid)]
+    for x in same_jobs:
+        warns.append('同じ仕入れの下書きがもう1つあります：%s（%s 作成）' % ((x.get('result') or {}).get('title') or '題名なし', (x.get('createdAt') or '')[:10]))
+    # (2) 今のメルカリ販売中（merjs で取った mer_now.txt）と、前に読んだ一覧（管理番号つき）
+    now = {}
+    mp = os.path.join(d, 'mer_now.txt')
+    if os.path.exists(mp):
+        for ln in open(mp, encoding='utf-8'):
+            p = ln.rstrip('\n').split('\t')
+            if len(p) >= 3 and re.fullmatch(r'm\d{8,}', p[0]):
+                now[p[0]] = {'title': p[2], 'price': int(p[1] or 0) if p[1].isdigit() else 0}
+    else:
+        print('注意：mer_now.txt がありません（merjs で今の販売中を読んでいない）。前に読んだ一覧だけで見ます')
+    old = {}
+    try:
+        old = json.load(open(os.path.expanduser('~/Documents/nobushop_mail/listings/mercari_items.json')))['items']
+    except Exception:
+        pass
+    def ident(m):   # 出品日を除いた「どの現物か」の部分（まとめ買いは 親番号-枝番、ほかは 仕入れ日＋仕入れ値）
+        p = str(m or '').split('-')
+        if len(p) >= 2 and re.search(r'[A-Za-z]', p[0]):
+            return p[0] + '-' + p[1]
+        return p[0] + '|' + '-'.join(p[-2:]) if len(p) >= 4 else str(m or '')
+    mg = {ident(m) for m in (it.get('mgmtNo'), it.get('mgmtNoPrev')) if m}
+    cands = {}
+    for mid, v in old.items():
+        om = v.get('mgmt') or ''
+        if om and ident(om) in mg:
+            cands[mid] = dict(title=v.get('title', ''), price=v.get('price', 0), why='管理番号が同じ（%s）' % om, score=100, live=mid in now)
+    key = nz(' '.join(str(it.get(k) or '') for k in ('productName', 'brand', 'color', 'colorDisplay', 'sizeTag')))
+    res_t = opt(args, '--title', '') or ''
+    for mid, v in now.items():
+        sc = difflib.SequenceMatcher(None, key + ' ' + nz(res_t), nz(v['title'])).ratio() * 100
+        if mid not in cands:
+            cands[mid] = dict(title=v['title'], price=v['price'], why='題名が近い（%d）' % sc, score=sc, live=True)
+        else:
+            cands[mid]['live'] = True
+    top = sorted(cands.items(), key=lambda kv: -kv[1]['score'])[:6]
+    for mid, v in top:
+        if v['score'] >= 100 and v['live']:
+            warns.append('この仕入れの管理番号で、メルカリに出品中です：%s ¥%s' % (v['title'], f"{v['price']:,}"))
+    # (3) 見比べ用の画像（送られた写真ぜんぶ ↔ 候補の出品の写真ぜんぶ ↔ 同じ仕入れの下書き）
+    F = MP._font(15); cell = 150
+    with CF.ThreadPoolExecutor(4) as ex:
+        phs = dict(zip([m for m, _ in top], ex.map(mer_photos, [m for m, _ in top])))
+    rows = [strip_board(sent(), cell, '送られた写真（今回の下書き）', 'red', F)]
+    print('在庫：%s（仕入れ ¥%s・%s・管理番号 %s）' % (it.get('productName'), f"{int(it.get('purchasePrice') or 0):,}", it.get('purchaseDate'), it.get('mgmtNo') or '-'))
+    print('候補（メルカリ販売中・上から近い順）:')
+    for n, (mid, v) in enumerate(top, 1):
+        print('  [%d] %s ¥%s %s | %s%s | 写真%d枚' % (n, mid, f"{v['price']:,}", v['title'], v['why'], '' if v['live'] else '（今の販売中には無い＝売れた・止めた）', len(phs.get(mid) or [])))
+        rows.append(strip_board(phs.get(mid) or [], cell, '[%d] %s ¥%s %s' % (n, mid, f"{v['price']:,}", v['title'][:40]), 'blue', F))
+    for x in same_jobs:
+        fs = job_photos(x['id'])
+        print('  [下書き] %s %s | 写真%d枚' % (x['id'], (x.get('result') or {}).get('title', ''), len(fs)))
+        rows.append(strip_board(fs, cell, '[下書き %s] %s' % (x['id'], ((x.get('result') or {}).get('title') or '')[:40]), 'purple', F))
+    stack(rows, os.path.join(d, 'dup.jpg'))
+    json.dump({'warns': warns, 'cands': [{'id': m, 'title': v['title'], 'price': v['price'], 'why': v['why'], 'live': v['live']} for m, v in top]},
+              open(os.path.join(d, 'dupcheck.json'), 'w'), ensure_ascii=False)
+    print('警告:' if warns else '警告：なし（写真で見比べて決める）')
+    for w in warns:
+        print('  ⚠️ ' + w)
 
 elif cmd == 'titles':
     words = [norm(w) for w in args]

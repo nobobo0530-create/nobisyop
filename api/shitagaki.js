@@ -75,6 +75,8 @@ const b64ok = (data) => /^[A-Za-z0-9+/=]+$/.test(data.slice(0, 200)) && data.len
 const okRid = (s) => /^d[0-9a-z]{6,14}$/.test(String(s || ''));
 // 結びつけた仕入れ（売上管理アプリの在庫）の中身。スマホの画面に「仕入れ」の欄として出す
 // 売る写真の控え（JPEG・小さい物だけ。20KB まで）
+// 二重出品の警告の相手（メルカリの出品か下書きの住所だけ。2026-12-10）
+const okDupUrl = (u) => { const s = String(u || ''); return /^https:\/\/jp\.mercari\.com\/(item\/m\d{8,}|sell\/draft\/\d+)$/.test(s) ? s : ''; };
 const okThumb = (t) => { const s = String(t || ''); return s.length <= 20000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) ? s : ''; };
 const cleanInv = (v) => {
   if (!v || typeof v !== 'object') return null;
@@ -319,6 +321,7 @@ export default async function handler(req, res) {
         title: String(r.title || '').slice(0, 80), item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40),
         price: Number(r.price) || 0, purchasePrice: Number(r.purchasePrice) || 0, sure: !!r.sure, others: String(r.others || '').slice(0, 300),
         linked: !!r.linked, itemId: String(r.itemId || '').slice(0, 80), inv: cleanInv(r.inv),
+        dup: String(r.dup || '').slice(0, 300), dupUrl: okDupUrl(r.dupUrl), dupChecked: String(r.dupChecked || '').slice(0, 200),
         cands: (Array.isArray(r.cands) ? r.cands : []).slice(0, 5).map(c => ({ id: String(c.id || '').slice(0, 80), name: String(c.name || '').slice(0, 80), cost: Number(c.cost) || 0, date: String(c.date || '').slice(0, 10) })).filter(c => c.id),
       };
       j.linkedId = r.linked ? String(r.itemId || '').slice(0, 80) : '';
@@ -361,6 +364,7 @@ export default async function handler(req, res) {
       j.result = Object.assign({}, j.result || {}, {
         item: String(r.item || '').slice(0, 120), mgmtNo: String(r.mgmtNo || '').slice(0, 40), purchasePrice: Number(r.purchasePrice) || 0,
         sure: !!r.sure, linked: !!r.linked, itemId: String(r.itemId || '').slice(0, 80), inv: cleanInv(r.inv),
+        dup: String(r.dup || '').slice(0, 300), dupUrl: okDupUrl(r.dupUrl), dupChecked: String(r.dupChecked || '').slice(0, 200),
       });
       if (r.linked) j.linkedId = String(r.itemId || (j.pick && j.pick.itemId) || '').slice(0, 80); else if (b.status !== 'failed') j.linkedId = '';
       j.pickState = b.status === 'failed' ? 'failed' : 'done';
