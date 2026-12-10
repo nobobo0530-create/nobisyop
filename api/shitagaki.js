@@ -368,6 +368,15 @@ export default async function handler(req, res) {
       await save(d);
       return res.status(200).json({ ok: true });
     }
+    // 失敗・取り消しの依頼を一覧から外す（試しの依頼の片づけ用。できた下書きは外さない）
+    if (b.action === 'drop') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      if (j.status !== 'failed' && j.status !== 'cancelled') return res.status(400).json({ ok: false, error: '失敗・取り消しの依頼だけ外せます' });
+      d.jobs = d.jobs.filter(x => x.id !== j.id);
+      await save(d);
+      return res.status(200).json({ ok: true });
+    }
     if (b.action === 'purge') {
       // 依頼にする前に送るのをやめた写真も消せるように、依頼が無い時は20枚分を消す
       if (!okRid(b.id)) return res.status(400).json({ ok: false, error: '見つかりません' });
