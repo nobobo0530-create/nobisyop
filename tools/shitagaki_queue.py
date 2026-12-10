@@ -93,8 +93,8 @@ def inv_card(iid):
             'arrived': bool(it.get('arrivedAt')), 'url': url, 'thumb': thumb}
 
 
-def send_thumb(rid):
-    """~/Documents/nobushop_mail/shitagaki/<id>/01.jpg から 200px の控えを作って依頼に足す。失敗しても止めない"""
+def send_thumb(rid, to=None):
+    """~/Documents/nobushop_mail/shitagaki/<id>/01.jpg から 200px の控えを作って依頼（to があればその依頼）に足す。失敗しても止めない"""
     import base64, subprocess, tempfile
     src = os.path.join(os.path.expanduser('~/Documents/nobushop_mail/shitagaki'), rid, '01.jpg')
     if not os.path.exists(src):
@@ -107,7 +107,7 @@ def send_thumb(rid):
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 data = 'data:image/jpeg;base64,' + base64.b64encode(open(out, 'rb').read()).decode()
                 if len(data) <= 20000:
-                    r = call('POST', {'action': 'jthumb', 'id': rid, 'thumb': data})
+                    r = call('POST', {'action': 'jthumb', 'id': to or rid, 'thumb': data})
                     return 'OK' if r.get('ok') else str(r)
         return '大きすぎ'
     except BaseException as e:  # noqa: BLE001
@@ -391,6 +391,31 @@ elif cmd == 'filljs':
           ) % (json.dumps(T, ensure_ascii=False), json.dumps(desc, ensure_ascii=False), price or 0)
     open(os.path.join(jdir(rid), 'fill.js'), 'w').write(js)
     print(js)
+
+elif cmd == 'repinfo':
+    # 写真の入れ替えの依頼（replaceOf あり）：入れ替える下書きの住所と結果を出す（2026-12-10）。Q repinfo <入れ替え先の依頼id>
+    td = jdir(args[0])
+    u = os.path.join(td, 'draft_url.txt')
+    print(json.dumps({'draftUrl': open(u).read().strip() if os.path.exists(u) else '',
+                      'result': json.load(open(os.path.join(td, 'result.json'))).get('result', {}) if os.path.exists(os.path.join(td, 'result.json')) else {}}, ensure_ascii=False))
+
+elif cmd == 'repfinish':
+    # 写真の入れ替えが終わった：Q repfinish <id> <入れ替え先の依頼id> [done|failed] [一言]
+    rid, tid = args[0], args[1]
+    st = args[2] if len(args) > 2 else 'done'
+    note = args[3] if len(args) > 3 else ('写真を入れ替えて、下書きを上書き保存しました' if st == 'done' else '写真を入れ替えられませんでした')
+    tr = os.path.join(jdir(tid), 'result.json')
+    res = json.load(open(tr)).get('result', {}) if os.path.exists(tr) else {}
+    res = {k: res.get(k) for k in ('title', 'item', 'mgmtNo', 'price', 'purchasePrice') if res.get(k) is not None}
+    r = call('POST', {'action': 'finish', 'id': rid, 'status': 'failed' if st == 'failed' else 'done', 'note': note, 'result': res})
+    print('OK' if r.get('ok') else r)
+    if r.get('ok') and st != 'failed':
+        print('入れ替え先の一覧の写真:', send_thumb(rid, tid))
+        try:
+            import nesage_push
+            print(nesage_push.send_all(API))
+        except Exception as e:
+            print('通知は送れませんでした:', e)
 
 elif cmd == 'thumb':
     # 売る写真の1枚目の控えを依頼に足す（一覧で仕入れの写真と見比べるため。2026-12-10）。Q thumb <id> [<id> …]

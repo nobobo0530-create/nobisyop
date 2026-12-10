@@ -277,6 +277,13 @@ export default async function handler(req, res) {
         memo: String(b.memo || '').slice(0, 200), price: Math.max(0, Math.round(Number(b.price) || 0)) || null };
       // 売る写真の1枚目（小さい控え）。一覧で仕入れの写真と見比べるため（2026-12-10 ユーザー「販売する方の画像の一枚目も見せて」）
       const th = okThumb(b.thumb); if (th) j.thumb = th;
+      // 前に作った下書きの写真を入れ替える（2026-12-10 ユーザー「白抜きし忘れて下書き保存したものを、白抜きし直して保存し直してもらいたい。自分でどの下書きか指定して」）
+      if (b.replaceOf) {
+        const t = find(String(b.replaceOf));
+        if (!t || t.status !== 'done' || t.replaceOf) return res.status(400).json({ ok: false, error: '入れ替える下書きが見つかりません' });
+        j.replaceOf = t.id;
+        j.replaceTitle = String((t.result && (t.result.title || t.result.item)) || '').slice(0, 80);
+      }
       d.jobs.unshift(j);
       await save(d);
       return res.status(200).json({ ok: true, job: j });
