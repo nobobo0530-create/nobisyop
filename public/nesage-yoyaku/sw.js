@@ -65,19 +65,23 @@ self.addEventListener('push', function (e) {
           .then(function (j) {
             var rs = (j.reservations || []).filter(function (r) { return (r.status === 'done' || r.status === 'failed') && r.finishedAt; })
               .sort(function (a, b) { return a.finishedAt < b.finishedAt ? 1 : -1; });
-            return rs[0] ? describe(rs[0]) : { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' };
+            if (!rs[0]) return { title: '予約が終わりました', body: 'アプリを開いて結果を見てください', tab: 'list' };
+            var n = describe(rs[0]); n.tab = rs[0].kind === 'stop' ? 'st' : 'list'; return n;   // 押した時に開く画面（2026-12-10）
           });
       })
       .catch(function () { return { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' }; });
   }).then(function (n) {
-    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: n.tag || 'nesage-result', renotify: true });
+    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: n.tag || 'nesage-result', renotify: true, data: { tab: n.tab || '' } });
   }));
 });
 
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
+  var tab = (e.notification.data && e.notification.data.tab) || '';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
-    for (var i = 0; i < cs.length; i++) { if (cs[i].url.indexOf('/nesage-yoyaku/') >= 0 && 'focus' in cs[i]) return cs[i].focus(); }
-    return self.clients.openWindow('/nesage-yoyaku/');
+    for (var i = 0; i < cs.length; i++) {
+      if (cs[i].url.indexOf('/nesage-yoyaku/') >= 0 && 'focus' in cs[i]) { if (tab) cs[i].postMessage({ tab: tab }); return cs[i].focus(); }
+    }
+    return self.clients.openWindow('/nesage-yoyaku/' + (tab ? '#tab-' + tab : ''));
   }));
 });

@@ -1256,6 +1256,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   };
   kindShow();
   if(nSub==='rn') setTab('rn'); else loadItems();
+  // 通知を押した時は、その結果の画面を開く（2026-12-10 ユーザー「通知をタッチしたら、その画面に飛ぶように。それぞれのアプリに飛ぶようにすると次の行動が楽になる」）。
+  // 閉じていた時は #tab-list などで開く、開いていた時は Service Worker から {tab} が届く
+  function goTab(t){ if(t==='list'||t==='st') setTab(t); }
+  var hashTab=(String(location.hash).match(/^#tab-(list|st)$/)||[])[1]; if(hashTab) goTab(hashTab);
+  try{ navigator.serviceWorker.addEventListener('message',function(e){ if(e.data&&e.data.tab) goTab(String(e.data.tab)); }); if(navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); }catch(e){}
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); rnCmShow(); },function(){});
   load();
   stLoad();
