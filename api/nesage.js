@@ -222,6 +222,9 @@ export default async function handler(req, res) {
           const ex = await loadMrExtra();
           const lk = ex.likes || {};
           items.forEach(x => { if (lk[x.id] > 0) x.lk = lk[x.id]; });
+          // 相場（この店で売れた似た物の値段。m＝真ん中、lo＝低め、n＝点数）。2026-12-11 ユーザー「相場から見て安くなっているものも、再出品候補に」
+          const mk = ex.market || {};
+          items.forEach(x => { const v = mk[x.id]; if (v && v.m > 0) { x.mk = v.m; x.mlo = v.lo; x.mn = v.n; } });
           likesAt = ex.likesAt || null; pausedAt = ex.pausedAt || null;
           const used = new Set(items.map(x => x.id));
           rvs.forEach(rv => {
@@ -507,6 +510,14 @@ export default async function handler(req, res) {
         Object.keys(b.likes).slice(0, 1500).forEach(k => { const n = Number(b.likes[k]); if (/^m\d{6,}$/.test(k) && Number.isInteger(n) && n > 0 && n < 100000) lk[k] = n; });
         ex.likes = lk; ex.likesAt = nowIso();
       }
+      if (b.market && typeof b.market === 'object') {
+        const mk = {};
+        Object.keys(b.market).slice(0, 1500).forEach(k => {
+          const v = b.market[k] || {}; const m = Number(v.m), lo = Number(v.lo), n = Number(v.n);
+          if (/^m\d{6,}$/.test(k) && m > 0 && m < 10000000 && lo > 0 && lo <= m && Number.isInteger(n) && n > 0 && n < 100) mk[k] = { m: Math.round(m), lo: Math.round(lo), n };
+        });
+        ex.market = mk; ex.marketAt = nowIso();
+      }
       if (Array.isArray(b.paused)) {
         ex.paused = b.paused.slice(0, 300).map(x => ({
           id: String(x.id || ''), title: String(x.title || '').slice(0, 80), price: Number(x.price) || 0,
@@ -515,7 +526,7 @@ export default async function handler(req, res) {
         ex.pausedAt = nowIso();
       }
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: MREXTRA_ROW, data: ex }]) });
-      return res.status(200).json({ ok: true, likes: Object.keys(ex.likes || {}).length, paused: (ex.paused || []).length });
+      return res.status(200).json({ ok: true, likes: Object.keys(ex.likes || {}).length, paused: (ex.paused || []).length, market: Object.keys(ex.market || {}).length });
     }
     // Mac が調べた、ヤフオクで落札者なしで終わった物の一覧
     if (b.action === 'yitems') {
