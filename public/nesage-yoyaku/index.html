@@ -369,7 +369,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <section id="pMr" hidden>
     <div class="rkhead" id="mrHead"></div>
     <div class="mrf" id="mrF"><button data-f="ps">停止中</button><button data-f="lk">いいね多い</button><button data-f="mk">相場以下</button><button data-f="etc">ほか</button></div>
-    <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">題名と値段を変えて新しく出品し直します。出品中の物は先に公開停止にします。公開停止中の物は、そのまま新しく出品します。</div>
+    <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">題名と値段を変えて、メルカリの下書きに入れます。出品中の物は先に公開停止にします。下書きの「出品する」はご自身で押してください。</div>
     <input type="search" class="yhq" id="mrQ" placeholder="題名でしぼる" enterkeyhint="search">
     <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="mrAdds"></div><button class="link" id="mrClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値下げ（今の値段から）</span></div>
@@ -444,7 +444,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 <div class="bar" id="mrbar" hidden><div class="wrap">
   <div class="sum" id="mrSum"></div>
   <div class="msg" id="mrMsg"></div>
-  <button class="go" id="mrGo" disabled>選んだ 0 点をメルカリに出し直す</button>
+  <button class="go" id="mrGo" disabled>選んだ 0 点を止めて下書きに入れる</button>
 </div></div>
 
 <div class="bar" id="yhbar" hidden><div class="wrap">
@@ -650,11 +650,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     }
     else if(mrm){
       if(res.length){ var mok=res.filter(function(x){return x.ok;}).length;
-        h+='<div class="rsum">'+mok+'点をメルカリで再出品しました'+(mok<res.length?'（出せなかった物 '+(res.length-mok)+'点）':'')+'</div>'
+        h+='<div class="rsum">'+mok+'点をメルカリの下書きに入れました'+(mok<res.length?'（入れられなかった物 '+(res.length-mok)+'点）':'')+'</div>'
           +'<details open><summary>くわしく（題名を押すと商品ページ）</summary><ul class="res rkres">'+res.map(function(x){
-            var u=(x.url&&/^https:\/\/jp\.mercari\.com\/item\//.test(x.url))?' <a href="'+esc(x.url)+'" target="_blank" rel="noopener">メルカリで見る</a>':'';
-            return '<li>'+lk(x)+'<div class="p">'+yen(x.before)+' → '+yen(x.after)+'　'+(x.ok?'<span class="okt">✓ 再出品しました</span>'+u:'<span class="ngt">✗ '+esc(x.why||'再出品できませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul></details>'; }
-      else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details open><summary>再出品する物（'+r.items.length+'点）</summary><ul class="res rkres">'+r.items.map(function(x){ return '<li><span class="t">'+esc(x.ntitle||x.title)+'</span><div class="p">'+(x.price?yen(x.price)+' → ':'')+yen(x.nprice||0)+'</div></li>'; }).join('')+'</ul></details>';
+            var dr=x.url&&/^https:\/\/jp\.mercari\.com\/sell\/draft\//.test(x.url), u=(x.url&&(dr||/^https:\/\/jp\.mercari\.com\/item\//.test(x.url)))?' <a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+(dr?'下書きを開く':'メルカリで見る')+'</a>':'';
+            return '<li>'+lk(x)+'<div class="p">'+yen(x.before)+' → '+yen(x.after)+'　'+(x.ok?'<span class="okt">✓ '+(dr?'止めて下書きに入れました':'再出品しました')+'</span>'+u:'<span class="ngt">✗ '+esc(x.why||'下書きに入れられませんでした')+'</span>')+'</div></li>'; }).join('')+'</ul></details>'; }
+      else if(r.items&&r.items.length&&r.status!=='cancelled') h+='<details open><summary>下書きに入れる物（'+r.items.length+'点）</summary><ul class="res rkres">'+r.items.map(function(x){ return '<li><span class="t">'+esc(x.ntitle||x.title)+'</span><div class="p">'+(x.price?yen(x.price)+' → ':'')+yen(x.nprice||0)+'</div></li>'; }).join('')+'</ul></details>';
     }
     else if(yhm){
       if(res.length){ var ynok=res.filter(function(x){return x.ok;}).length;
@@ -1059,7 +1059,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     else if(n&&pb) $('mrSum').innerHTML=red('値段は300〜9,999,999円で入れてください');
     else if(n&&half) $('mrSum').innerHTML=red('今の半分より安い値段があります。打ちまちがいでなければ、メルカリの画面から直してください');
     else { bad=false; $('mrSum').innerHTML=n?'選んだ '+n+' 点'+(same?'<span class="s2" style="color:var(--warn)">題名が前と同じ物があります（'+same+'点）</span>':''):'再出品する物を選んでください（1回に'+MRMAX+'点まで）'; }
-    $('mrGo').disabled=!n||bad||MRBUSY; $('mrGo').textContent='選んだ '+n+' 点をメルカリに出し直す';
+    $('mrGo').disabled=!n||bad||MRBUSY; $('mrGo').textContent='選んだ '+n+' 点を止めて下書きに入れる';
   }
   function mrToggle(id,el){
     $('mrMsg').textContent='';
@@ -1072,7 +1072,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var cnt={ps:0,lk:0,mk:0,etc:0}; all.forEach(function(x){ cnt[mrGrp(x)]++; });
     var LB={ps:'停止中',lk:'いいね多い',mk:'相場以下',etc:'ほか'};
     [].forEach.call($('mrF').children,function(b){ var f=b.getAttribute('data-f'); b.classList.toggle('on',f===MRF); b.innerHTML=LB[f]+'<small>'+cnt[f]+'点</small>'; });
-    var EX={ps:'公開停止中で、どこでも売れていない物（高い順）。そのまま新しく出品します。',lk:'いいね'+MRLK+'以上の出品中の物（多い順）。再出品すると、いいねは0に戻ります。',mk:'今の値段が相場よりかなり安い物（安い順）。相場は、この店で売れた似た物（同じ毛皮・同じブランドと形）の値段の真ん中です。新値段は自分で入れてください。',etc:'ほかの出品中の物（出品が古い順）。'};
+    var EX={ps:'公開停止中で、どこでも売れていない物（高い順）。そのまま下書きに入れます。',lk:'いいね'+MRLK+'以上の出品中の物（多い順）。再出品すると、いいねは0に戻ります。',mk:'今の値段が相場よりかなり安い物（安い順）。相場は、この店で売れた似た物（同じ毛皮・同じブランドと形）の値段の真ん中です。新値段は自分で入れてください。',etc:'ほかの出品中の物（出品が古い順）。'};
     $('mrHead').innerHTML=ITEMS.length?'メルカリで出し直す候補'+(mrQs?'（しぼり込み '+a.length+'点）':'')+'<div class="s2" style="font-weight:400;font-size:12.5px;color:var(--sub);margin-top:4px">'+EX[MRF]+'</div>':'読み込み中…';
     if(!a.length){ L.innerHTML=ITEMS.length?'<div class="empty">'+(all.length?'当てはまる物はありません。':'再出品できる物はありません。')+'</div>':'<div class="empty">読み込み中…</div>'; mrSummary(); return; }
     a.forEach(function(x){ byId[x.id]=x; });
@@ -1099,7 +1099,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('mrGo').onclick=function(){
     var p=mrPicked(); if(!p.length) return;
     var nps=p.filter(function(x){return x.ps;}).length;
-    $('mrCT').textContent=p.length+' 点をメルカリで再出品します。'+(nps<p.length?'出品中の物は公開停止にしてから、':'')+(nps?'公開停止中の物はそのまま、':'')+'新しく出品します。よいですか？';
+    $('mrCT').textContent=p.length+' 点をメルカリで出し直します。'+(nps<p.length?'出品中の物は公開停止にしてから、':'')+(nps?'公開停止中の物はそのまま、':'')+'新しい題名と値段で下書きに入れます（出品はしません）。よいですか？';
     $('mrCL').innerHTML=p.map(function(x){ var same=mrTitle(x).replace(/^[\s　]+|[\s　]+$/g,'')===x.title;
       return '<li><span class="t" style="white-space:normal">'+(x.ps?'<span class="tag" style="margin:0 4px 0 0">停止中</span>':'')+esc(mrTitle(x))+'</span><div class="p">'+yen(x.price)+' → <b style="color:var(--ink,inherit)">'+yen(mrPrice(x))+'</b></div></li>'+(same?'<li style="border-top:0;padding-top:0;color:var(--red)">⚠ 題名が前と同じです</li>':''); }).join('');
     $('mrConf').hidden=false;
