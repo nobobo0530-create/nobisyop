@@ -11975,11 +11975,24 @@ const InventoryTab = () => {
               if (mates.length < 2) return null;
               const bt = bundleTotals(mates);
               const total = bt.grandTotal, shipSum = bt.shipSum, itemSum = bt.itemSum;
+              // 状態の札：在庫一覧と同じ見方（status が sold か、売上が紐付いていれば「売れた」）
+              const mateSaleIds = new Set((data.sales||[]).map(x => x.inventoryId));
+              const mateState = (m) => (m.status === 'sold' || mateSaleIds.has(m.id)) ? 'sold' : m.status === 'listed' ? 'listed' : 'unlisted';
+              const mateStyle = {
+                listed:   { label: '出品中', bg: '#dcfce7', fg: '#166534' },
+                unlisted: { label: '未出品', bg: '#ffedd5', fg: '#c2410c' },
+                sold:     { label: '売れた', bg: '#ede9fe', fg: '#6d28d9' },
+              };
+              const mateCnt = { listed: 0, unlisted: 0, sold: 0 };
+              mates.forEach(m => { mateCnt[mateState(m)]++; });
               return (
                 <div style={{marginTop:14,padding:'12px 14px',background:'#eef2ff',
                   border:'1px solid #c7d2fe',borderRadius:12}}>
                   <div style={{fontSize:12,fontWeight:800,color:'#3730a3',marginBottom:2}}>
                     📦 まとめ仕入れ（{mates.length}点）
+                  </div>
+                  <div style={{fontSize:12,fontWeight:700,margin:'2px 0 4px',color: mateCnt.unlisted === 0 ? '#166534' : '#c2410c'}}>
+                    {mateCnt.unlisted === 0 ? '✅ 全部出品済み　' : ''}出品中 {mateCnt.listed} / {mates.length}点・売れた {mateCnt.sold}・未出品 {mateCnt.unlisted}
                   </div>
                   <div style={{background:'#fff',border:'1px solid #e0e7ff',borderRadius:10,padding:'9px 11px',margin:'6px 0 10px'}}>
                     {shipSum > 0 && (
@@ -12131,10 +12144,16 @@ const InventoryTab = () => {
                         onClick={(e) => { if ((m.photos || [])[0]) { e.stopPropagation(); setMatePhotoZoom(m.photos[0]); } }}>
                         <ItemThumbnail thumbId={(m.photos || [])[0] && m.photos[0].thumbId} thumbDataUrl={(m.photos || [])[0] && m.photos[0].thumbDataUrl} size={72} fit="contain" fallback="📷" />
                       </span>
-                      <span style={{fontSize:12,color:'#1e1b4b',overflow:'hidden',alignSelf:'center',
-                        textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,minWidth:0}}>
-                        {m.id === selected.id ? '▶ ' : ''}{m.productName || '(名称未設定)'}
-                      </span>
+                      <div style={{alignSelf:'center',flex:1,minWidth:0}}>
+                        <div style={{fontSize:12,color:'#1e1b4b',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                          {m.id === selected.id ? '▶ ' : ''}{m.productName || '(名称未設定)'}
+                        </div>
+                        {(() => { const st = mateState(m), sty = mateStyle[st]; return (
+                          <span style={{display:'inline-block',marginTop:3,fontSize:10,fontWeight:700,borderRadius:99,padding:'1px 7px',background:sty.bg,color:sty.fg}}>
+                            {sty.label}{st === 'listed' && m.listDate ? <span style={{fontWeight:500,fontSize:9}}> {String(m.listDate).slice(5).replace('-','/')}</span> : null}
+                          </span>
+                        ); })()}
+                      </div>
                       <div style={{flexShrink:0,textAlign:'right'}}>
                         <div style={{fontSize:12,color:'#4338ca',fontWeight:700}}>
                           ¥{formatMoney(m.purchasePrice||0)}
