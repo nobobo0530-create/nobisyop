@@ -6874,7 +6874,7 @@ const LoadMoreRows = ({ remaining, onMore }) => {
   );
 };
 
-const ItemThumbnail = ({ thumbId, thumbDataUrl, size = 70, fallback = '📦' }) => {
+const ItemThumbnail = ({ thumbId, thumbDataUrl, size = 70, fallback = '📦', fit = 'cover' }) => {
   const [url, setUrl] = React.useState(thumbDataUrl || null);
   // 写真の取り込みが終わった合図で、まだ写真が出ていない物だけ読み直す（2026-12-04）
   const [retry, setRetry] = React.useState(0);
@@ -6909,7 +6909,7 @@ const ItemThumbnail = ({ thumbId, thumbDataUrl, size = 70, fallback = '📦' }) 
   }, [thumbId, thumbDataUrl, retry]);
 
   if (url) {
-    return <img src={url} alt="" style={{width:size,height:size,borderRadius:10,objectFit:'cover',flexShrink:0}}/>;
+    return <img src={url} alt="" style={{width:size,height:size,borderRadius:10,objectFit:fit,flexShrink:0,...(fit === 'contain' ? {background:'#f3f4f6'} : {})}}/>;
   }
   return <div style={{width:size,height:size,borderRadius:10,background:'#f0f0f0',display:'flex',alignItems:'center',justifyContent:'center',fontSize:size*0.4,flexShrink:0}}>{fallback}</div>;
 };
@@ -8743,6 +8743,7 @@ const InventoryTab = () => {
   const [inlineDraft, setInlineDraft] = React.useState({ price:'', ship:'', store:'', sale:'' });
   const [bundleShipOpen, setBundleShipOpen] = React.useState(null);   // 編集中の bundleGroup
   const [splitOriginOpen, setSplitOriginOpen] = React.useState(null); // 「分割前のデータ」を表示中の bundleGroup
+  const [matePhotoZoom, setMatePhotoZoom] = React.useState(null);   // まとめ仕入れの一覧で押した写真を大きく見る（写真の参照そのもの）
   const [bundleReprice, setBundleReprice] = React.useState(null);     // 商品詳細で「合計はそのまま、1点ずつの金額を変える」入力中 { bg, draft:{id:金額の文字}, touched:[触った順のid] }
   const [coverPickerOpen, setCoverPickerOpen] = React.useState(null); // 「表紙の写真を変更」を表示中の bundleGroup
   const [bundleShipTotalIn, setBundleShipTotalIn] = React.useState(''); // 同梱送料の合計入力
@@ -12126,8 +12127,9 @@ const InventoryTab = () => {
                         cursor: m.id === selected.id ? 'default' : 'pointer',
                         fontWeight: m.id === selected.id ? 700 : 500,
                         touchAction:'manipulation',WebkitTapHighlightColor:'transparent'}}>
-                      <span style={{flexShrink:0,alignSelf:'center'}}>
-                        <ItemThumbnail thumbId={(m.photos || [])[0] && m.photos[0].thumbId} thumbDataUrl={(m.photos || [])[0] && m.photos[0].thumbDataUrl} size={32} fallback="📷" />
+                      <span style={{flexShrink:0,alignSelf:'center',cursor: (m.photos || [])[0] ? 'zoom-in' : 'inherit'}}
+                        onClick={(e) => { if ((m.photos || [])[0]) { e.stopPropagation(); setMatePhotoZoom(m.photos[0]); } }}>
+                        <ItemThumbnail thumbId={(m.photos || [])[0] && m.photos[0].thumbId} thumbDataUrl={(m.photos || [])[0] && m.photos[0].thumbDataUrl} size={72} fit="contain" fallback="📷" />
                       </span>
                       <span style={{fontSize:12,color:'#1e1b4b',overflow:'hidden',alignSelf:'center',
                         textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,minWidth:0}}>
@@ -12152,6 +12154,7 @@ const InventoryTab = () => {
                       </button>
                     </React.Fragment>
                   )}
+                  {matePhotoZoom && <LinkPhotoZoom photo={matePhotoZoom} onClose={() => setMatePhotoZoom(null)} />}
                 </div>
               );
             })()}

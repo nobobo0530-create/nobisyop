@@ -125,11 +125,36 @@ def send_thumb(rid, to=None):
         return 'できず: %s' % e
 
 
-def _big_b64(src, limit=140000):
-    """長辺800px・画質80前後の大きい写真（base64。limit 文字以内。超えたら画質を下げる）"""
+def trim_black_bands(im):
+    """スクショの上下の黒い帯（ほぼ黒の行が続く所。画面の「3 / 10」やボタンもここに写る）を切り落とす（2026-12-12）。
+    写真の部分＝白っぽい画素が一定以上ある行。その外側がどの行も4割以上暗い時だけ切る。帯が無い写真・暗い背景の写真は変えない。"""
+    from PIL import Image
+    g = im.convert('L'); w, h = g.size
+    if h < 200:
+        return im
+    bright = g.point(lambda v: 255 if v > 200 else 0).resize((1, h), Image.BOX)
+    dark = g.point(lambda v: 255 if v < 60 else 0).resize((1, h), Image.BOX)
+    content = [y for y in range(h) if bright.getpixel((0, y)) >= 255 * 0.3]
+    if not content:
+        return im
+    top, bot = content[0], content[-1] + 1
+    if min([dark.getpixel((0, y)) for y in range(0, max(0, top - 4))] or [255]) < 255 * 0.4:
+        top = 0
+    if min([dark.getpixel((0, y)) for y in range(min(h, bot + 4), h)] or [255]) < 255 * 0.4:
+        bot = h
+    if (top + (h - bot)) < h * 0.06 or (bot - top) < h * 0.3:
+        return im
+    return im.crop((0, top, w, bot))
+
+
+def _big_b64(src, limit=140000, trim=False):
+    """長辺800px・画質80前後の大きい写真（base64。limit 文字以内。超えたら画質を下げる）。trim=True なら先に上下の黒い帯を切る"""
     import base64, io
     from PIL import Image
-    im = Image.open(src).convert('RGB'); im.thumbnail((800, 800))
+    im = Image.open(src).convert('RGB')
+    if trim:
+        im = trim_black_bands(im)
+    im.thumbnail((800, 800))
     for q in (80, 72, 64, 55):
         b = io.BytesIO(); im.save(b, 'JPEG', quality=q, optimize=True)
         data = base64.b64encode(b.getvalue()).decode()
@@ -156,7 +181,7 @@ def send_big(rid, to=None):
                 import match_photo as MP
                 fs = MP.inv_thumbs([iid]).get(iid) or []
                 if fs:
-                    d = _big_b64(fs[0])
+                    d = _big_b64(fs[0], trim=True)
                     if d:
                         r = call('POST', {'action': 'jbig', 'id': to or rid, 'k': 'i', 'data': d})
                         out.append('仕入れの写真 %s（%dKB）' % ('OK' if r.get('ok') else r, len(d) * 3 // 4 // 1024))
