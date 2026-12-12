@@ -157,6 +157,14 @@ export default async function handler(req, res) {
         if (!p.data) return res.status(404).json({ ok: false, error: '写真がありません' });
         return res.status(200).json({ ok: true, data: p.data });
       }
+      // スマホで大きく見る写真（一覧とは別の行。2026-12-12）
+      if (q.big) {
+        if (!okRid(q.big) || !/^[si]$/.test(String(q.k || ''))) return res.status(400).json({ ok: false, error: '指定が違います' });
+        const p = await getRow(photoId(q.big, 'b' + q.k));
+        if (!p.data) return res.status(404).json({ ok: false, error: '写真がありません' });
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        return res.status(200).json({ ok: true, data: p.data });
+      }
       if (q.photo) {
         if (!okRid(q.rid) || !(Number(q.n) >= 0 && Number(q.n) <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の指定が違います' });
         const p = await getRow(photoId(q.rid, Number(q.n)));
@@ -350,6 +358,16 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
     // Mac から、前の依頼に売る写真の控えを足す（スマホが古くて送らなかった依頼のため）
+    if (b.action === 'jbig') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      const data = String(b.data || '').replace(/^data:image\/\w+;base64,/, '');
+      if (!/^[si]$/.test(String(b.k || '')) || !/^[A-Za-z0-9+/=]+$/.test(data) || data.length < 1000 || data.length > 200000) return res.status(400).json({ ok: false, error: '写真の形が違います' });
+      await upsert(photoId(j.id, 'b' + b.k), { data, at: nowIso() });
+      j.big = { ...(j.big || {}), [b.k]: nowIso() };
+      await save(d);
+      return res.status(200).json({ ok: true });
+    }
     if (b.action === 'jthumb') {
       const j = find(b.id);
       if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });

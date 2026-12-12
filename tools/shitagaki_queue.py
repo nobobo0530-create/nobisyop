@@ -125,6 +125,46 @@ def send_thumb(rid, to=None):
         return 'できず: %s' % e
 
 
+def _big_b64(src, limit=140000):
+    """長辺800px・画質80前後の大きい写真（base64。limit 文字以内。超えたら画質を下げる）"""
+    import base64, io
+    from PIL import Image
+    im = Image.open(src).convert('RGB'); im.thumbnail((800, 800))
+    for q in (80, 72, 64, 55):
+        b = io.BytesIO(); im.save(b, 'JPEG', quality=q, optimize=True)
+        data = base64.b64encode(b.getvalue()).decode()
+        if len(data) <= limit:
+            return data
+    return None
+
+
+def send_big(rid, to=None):
+    """スマホで大きく見る用の写真を、依頼とは別の行に送る（一覧の重さは変わらない）。売る写真＝01.jpg、仕入れの写真＝結びつけた在庫の写真（med）。2026-12-12"""
+    out = []
+    src = os.path.join(os.path.expanduser('~/Documents/nobushop_mail/shitagaki'), rid, '01.jpg')
+    try:
+        if os.path.exists(src):
+            d = _big_b64(src)
+            if d:
+                r = call('POST', {'action': 'jbig', 'id': to or rid, 'k': 's', 'data': d})
+                out.append('売る写真 %s（%dKB）' % ('OK' if r.get('ok') else r, len(d) * 3 // 4 // 1024))
+        lp = os.path.join(os.path.expanduser('~/Documents/nobushop_mail/shitagaki'), rid, 'link.json')
+        if os.path.exists(lp):
+            iid = json.load(open(lp)).get('itemId')
+            if iid and iid != 'none':
+                sys.path.insert(0, os.path.expanduser('~/Documents/nobushop_mail'))
+                import match_photo as MP
+                fs = MP.inv_thumbs([iid]).get(iid) or []
+                if fs:
+                    d = _big_b64(fs[0])
+                    if d:
+                        r = call('POST', {'action': 'jbig', 'id': to or rid, 'k': 'i', 'data': d})
+                        out.append('仕入れの写真 %s（%dKB）' % ('OK' if r.get('ok') else r, len(d) * 3 // 4 // 1024))
+    except BaseException as e:  # noqa: BLE001
+        out.append('できず: %s' % e)
+    return ' / '.join(out) or '写真なし'
+
+
 def attach_inv(rid, res):
     """結びつけ済みなら、結果に仕入れの中身を足す"""
     if res.get('linked') and not res.get('inv'):
@@ -653,6 +693,8 @@ elif cmd == 'picked':
     r = call('POST', {'action': 'picked', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': attach_inv(rid, b.get('result', {}))})
     print('OK' if r.get('ok') else r)
     if r.get('ok'):
+        print('大きい写真:', send_big(rid))
+    if r.get('ok'):
         try:
             import nesage_push
             print(nesage_push.send_all(API))
@@ -696,7 +738,7 @@ elif cmd == 'repfinish':
     r = call('POST', {'action': 'finish', 'id': rid, 'status': 'failed' if st == 'failed' else 'done', 'note': note, 'result': res})
     print('OK' if r.get('ok') else r)
     if r.get('ok') and st != 'failed':
-        print('入れ替え先の一覧の写真:', send_thumb(rid, tid))
+        print('入れ替え先の一覧の写真:', send_thumb(rid, tid)); print('大きい写真:', send_big(rid, tid))
         try:
             import nesage_push
             print(nesage_push.send_all(API))
@@ -706,7 +748,7 @@ elif cmd == 'repfinish':
 elif cmd == 'thumb':
     # 売る写真の1枚目の控えを依頼に足す（一覧で仕入れの写真と見比べるため。2026-12-10）。Q thumb <id> [<id> …]
     for rid in args:
-        print(rid, send_thumb(rid))
+        print(rid, send_thumb(rid)); print(rid, send_big(rid))
 
 elif cmd == 'finish':
     rid, path = args[0], args[1]
@@ -714,7 +756,7 @@ elif cmd == 'finish':
     r = call('POST', {'action': 'finish', 'id': rid, 'status': b.get('status', 'done'), 'note': b.get('note', ''), 'result': attach_inv(rid, b.get('result', {}))})
     print('OK' if r.get('ok') else r)
     if r.get('ok'):
-        print('売る写真の控え:', send_thumb(rid))   # スマホが古くて控えを送らなかった依頼のため（あれば上書き）
+        print('大きい写真:', send_big(rid)); print('売る写真の控え:', send_thumb(rid))   # スマホが古くて控えを送らなかった依頼のため（あれば上書き）
     if r.get('ok'):
         try:
             import nesage_push
