@@ -309,12 +309,26 @@ export default async function handler(req, res) {
       await purgePhotos(j.id, j.count);
       return res.status(200).json({ ok: true });
     }
+    // うまくいかなかった依頼を、写真を残したまま待ちに戻す（2026-12-12 ユーザー「できずになったものを、やり直せるように」）
+    if (b.action === 'retry') {
+      const j = find(b.id);
+      if (!j) return res.status(404).json({ ok: false, error: '見つかりません' });
+      if (j.status !== 'failed') return res.status(409).json({ ok: false, error: 'うまくいかなかった下書きだけ、やり直せます' });
+      if (!j.photosKept || j.photosGone) return res.status(410).json({ ok: false, error: '写真がもう無いので、写真を選び直してください' });
+      j.prevNote = j.note || ''; j.retries = (j.retries || 0) + 1;
+      j.status = 'waiting'; j.note = ''; delete j.result; delete j.finishedAt; delete j.startedAt; j.linkedId = ''; j.photosKept = false;
+      await save(d);
+      return res.status(200).json({ ok: true, job: j });
+    }
     // ここから下は Mac 側
     if (b.action === 'claim') {
       d.macSeenAt = nowIso();
       const now = Date.now();
       // 2時間たっても終わらない「作成中」は止まった扱い
-      d.jobs.forEach(j => { if (j.status === 'running' && now - new Date(j.startedAt) > 120 * 60 * 1000) { j.status = 'failed'; j.finishedAt = nowIso(); j.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
+      d.jobs.forEach(j => { if (j.status === 'running' && now - new Date(j.startedAt) > 120 * 60 * 1000) { j.status = 'failed'; j.finishedAt = nowIso(); j.photosKept = true; j.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
+      // 失敗の写真は、やり直せるように3日だけ残す。過ぎたら消す（1回に1件）
+      const stale = d.jobs.find(j => j.status === 'failed' && j.photosKept && now - new Date(j.finishedAt || 0) > 3 * 86400 * 1000);
+      if (stale) { stale.photosKept = false; stale.photosGone = true; try { await purgePhotos(stale.id, stale.count); } catch (e) { /* 次の回にまた試さない（印は付けた） */ } }
       const running = d.jobs.find(j => j.status === 'running');
       const due = d.jobs.filter(j => j.status === 'waiting').sort((x, y) => (x.createdAt > y.createdAt ? 1 : -1))[0];
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
@@ -337,7 +351,9 @@ export default async function handler(req, res) {
       j.linkedId = r.linked ? String(r.itemId || '').slice(0, 80) : '';
       j.note = String(b.note || '').slice(0, 400);
       await save(d);
-      if (b.purge !== false) await purgePhotos(j.id, j.count);
+      // 失敗の時は写真を残す（スマホの「やり直す」で、写真を選び直さずに再開できる。2026-12-12）。3日たつと claim が消す
+      if (j.status === 'failed' && b.purge !== true && !j.replaceOf) { j.photosKept = true; await save(d); }
+      else if (b.purge !== false) await purgePhotos(j.id, j.count);
       return res.status(200).json({ ok: true });
     }
     if (b.action === 'pick') {
