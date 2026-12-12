@@ -526,6 +526,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
   // ---- 仕入れの選び直し（2026-12-07 ユーザー「違ってた場合に、他の仕入れの選択もできて」） ----
   var JOBS={}, pkJob=null, pkSeq=0, pkItems={}, pkTarget=null, pkBusy=false;
   function curLinked(x){ return x.linkedId||((x.pickState==='done'&&x.pick&&x.pick.itemId&&x.pick.itemId!=='none')?x.pick.itemId:''); }
+  function v0id(v,x,r){ var i=(v&&v.id)||x.itemId||(r&&r.itemId)||x.linkedId||''; return i==='none'?'':i; }
   function thumbOk(t){ return /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(t||'')); }
   function pkRow(c,cur){
     var line=[]; if(c.date) line.push(esc(c.date)); if(c.cost) line.push('仕入れ '+yen(c.cost)); if(c.status) line.push(esc(c.status));
@@ -634,7 +635,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
           else if(!r.item) h+='<div class="warnbox">仕入れが見つかりませんでした。管理番号は入れていません。</div>';
           if(!r.inv&&thumbOk(x.thumb)) h+='<div class="pair"><figure><img src="'+x.thumb+'" alt=""><figcaption>売る写真</figcaption></figure></div>';
           if(r.inv){
-            var v=r.inv, both=thumbOk(x.thumb)&&thumbOk(v.thumb);
+            var v=r.inv, invId=v0id(v,x,r), both=thumbOk(x.thumb)&&thumbOk(v.thumb);
             // 売る写真と仕入れの写真を大きく並べる（2026-12-10 ユーザー「販売する方の画像の一枚目も見せて。じゃないと紐付けができてるか確認できない」）
             if(both) h+='<div class="pair"><figure><img src="'+x.thumb+'" alt=""><figcaption>売る写真</figcaption></figure><figure><img src="'+v.thumb+'" alt=""><figcaption>仕入れの写真</figcaption></figure></div>';
             h+='<div class="inv">'+(v.thumb&&!both?'<img src="'+v.thumb+'" alt="">':'')+'<div class="ib"><div class="ih">仕入れ（売上管理アプリ）</div><div class="in">'+esc(v.name)+'</div>'+
@@ -642,7 +643,8 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
               '<div>仕入れ値 '+yen(v.cost)+(v.itemCost&&v.ship?'（商品 '+yen(v.itemCost)+'＋送料 '+yen(v.ship)+'）':'')+(v.pay?'・'+esc(v.pay):'')+'</div>'+
               '<div>管理番号 <span class="mono">'+esc(v.mgmtNo)+'</span></div>'+
               '<div>出品日 '+esc(v.listDate)+'・'+esc(v.status)+(v.arrived?'・届いた':'')+'</div>'+
-              (v.url?'<div><a href="'+esc(v.url)+'" target="_blank" rel="noopener">仕入れた時の商品ページ</a></div>':'')+'</div></div>';
+              (v.url?'<div><a href="'+esc(v.url)+'" target="_blank" rel="noopener">仕入れた時の商品ページ</a></div>':'')+
+              (invId?'<div><a href="https://nobisyop.vercel.app/?item='+encodeURIComponent(invId)+'" target="_blank" rel="noopener">📱 売上管理アプリで開く</a></div>':'')+'</div></div>';
           }
           if(x.pickNote) h+='<div class="note">'+esc(x.pickNote)+'</div>';
           if(x.pickState!=='waiting') h+='<button class="link" data-r="'+x.id+'">仕入れを選び直す</button>';

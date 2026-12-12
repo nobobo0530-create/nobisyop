@@ -98,7 +98,7 @@ def inv_card(iid):
         url = 'https://page.auctions.yahoo.co.jp/jp/auction/' + it['yahooAuctionId']
     st = {'unlisted': '未出品', 'listed': '出品中', 'sold': '売却済み'}.get(it.get('status'), it.get('status') or '')
     num = lambda v: int(float(v or 0)) if str(v or '').replace('.', '', 1).isdigit() else 0
-    return {'name': it.get('productName') or '', 'store': (it.get('purchaseStore') or '') + ('（ヤフオク）' if it.get('purchaseStoreType') == 'yahoo' else ''),
+    return {'id': it['id'], 'name': it.get('productName') or '', 'store': (it.get('purchaseStore') or '') + ('（ヤフオク）' if it.get('purchaseStoreType') == 'yahoo' else ''),
             'date': it.get('purchaseDate') or '', 'cost': num(it.get('purchasePrice')), 'itemCost': num(it.get('itemPriceTaxIn')), 'ship': num(it.get('shippingTaxIn')),
             'pay': it.get('paymentMethod') or '', 'mgmtNo': it.get('mgmtNo') or '', 'listDate': it.get('listDate') or '', 'status': st,
             'arrived': bool(it.get('arrivedAt')), 'url': url, 'thumb': thumb}

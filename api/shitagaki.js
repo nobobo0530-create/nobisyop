@@ -82,7 +82,7 @@ const cleanInv = (v) => {
   if (!v || typeof v !== 'object') return null;
   const t = (x, n) => String(x == null ? '' : x).slice(0, n);
   const thumb = t(v.thumb, 80000);
-  return { name: t(v.name, 120), store: t(v.store, 60), date: t(v.date, 10), cost: Number(v.cost) || 0, itemCost: Number(v.itemCost) || 0, ship: Number(v.ship) || 0,
+  return { id: t(v.id, 80), name: t(v.name, 120), store: t(v.store, 60), date: t(v.date, 10), cost: Number(v.cost) || 0, itemCost: Number(v.itemCost) || 0, ship: Number(v.ship) || 0,
     pay: t(v.pay, 40), mgmtNo: t(v.mgmtNo, 40), listDate: t(v.listDate, 10), status: t(v.status, 20), arrived: !!v.arrived,
     url: /^https:\/\//.test(String(v.url || '')) ? t(v.url, 200) : '', thumb: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb) ? thumb : '' };
 };

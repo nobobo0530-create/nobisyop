@@ -1,4 +1,4 @@
-/*APP_SRC_SHA256:28e421deb8ca99b7a432c2a88ef2892bf6725fc5ec08775c7ad65bb5683cee14*/
+/*APP_SRC_SHA256:a602f7ede19eca335d8b581ec78b88e6c96643aedffbd2dc0785fe317bfc435a*/
 // ============================================================
 // ★ 日本語の変換が途中で切れないようにする（2026-12-05 ユーザー：「変換できなくなるバグが多すぎる。絶対ならないようにして」）
 //   原因：文字を打つたびに画面全体（在庫の一覧など）を描き直すため、iPhone の変換中の文字が確定・消去されてしまう。
@@ -1116,7 +1116,8 @@ const[search,setSearch]=React.useState('');// ★ 一覧は60行ずつ描画（�
 //   スクロール位置の復元が必要なときは全部描画する
 const ROW_STEP=60;const[rowLimit,setRowLimit]=React.useState(()=>pendingInventoryScrollY!==null&&pendingInventoryScrollY>0?1e9:ROW_STEP);const[storeFilter,setStoreFilter]=React.useState('');// 仕入れ先で絞り込み
 const[catFilter,setCatFilter]=React.useState('');// カテゴリで絞り込み（毛皮・バッグなど。2026-11-25）
-const[selected,setSelected]=React.useState(null);const[draftFor,setDraftFor]=React.useState(null);// 出品文を作る画面を開いている商品
+const[selected,setSelected]=React.useState(null);// 外から ?item= で開かれた時の商品詳細（在庫が読み込まれるまで待つ。見つからなければ20秒で諦めて知らせる）
+React.useEffect(()=>{if(!pendingOpenItemId)return;const it=(data.inventory||[]).find(i=>i.id===pendingOpenItemId);if(it){pendingOpenItemId='';setSelected(it);return;}const t=setTimeout(()=>{if(pendingOpenItemId){pendingOpenItemId='';toast('その商品は在庫に見つかりませんでした');}},20000);return()=>clearTimeout(t);},[data.inventory]);const[draftFor,setDraftFor]=React.useState(null);// 出品文を作る画面を開いている商品
 const[detailEditField,setDetailEditField]=React.useState(null);// 商品詳細のタップ編集中の項目（'purchasePrice'|'listPrice'）
 const[detailEditDraft,setDetailEditDraft]=React.useState('');React.useEffect(()=>{setDetailEditField(null);},[selected?.id]);const[splitMode,setSplitMode]=React.useState(false);// 分割登録UI表示フラグ
 const[splitCount,setSplitCount]=React.useState(2);// 分割数
@@ -1816,8 +1817,9 @@ if(!settings.googleSpreadsheetId||!token)return;// 条件③ 前回同期から2
 const lastSync=settings.googleLastSyncTime?new Date(settings.googleLastSyncTime).getTime():0;if(Date.now()-lastSync<24*60*60*1000)return;autoSyncDoneRef.current=true;(async()=>{try{const currentData=dataRef.current;const user=currentData.currentUser||'self';// 現在のユーザーの在庫・売上のみを対象
 const activeData={inventory:(currentData.inventory||[]).filter(i=>(i.userId||'self')===user),sales:(currentData.sales||[]).filter(s=>(s.userId||'self')===user)};const result=await runSheetsSync(token,activeData,settings,'normal',{});// googleLastSyncTime を更新
 const now=result.now;setFullDataRaw(prev=>{const nf={...prev,settings:{...prev.settings,googleLastSyncTime:now}};dataRef.current=nf;saveData(nf);return nf;});toast('📊 スプレッドシートを自動同期しました');}catch(e){console.warn('[CloudAutoSync] 自動同期失敗:',e.message);// 401 ならトークンを削除
-if(e.message?.includes('401')||e.message?.includes('invalid_token')){clearStoredGToken();}}})();},[dbStatus,setFullDataRaw]);return null;};const App=()=>{const[fullData,setFullDataRaw]=React.useState(loadData);// 全ユーザーの全データ
-const[tab,setTab]=React.useState('home');const[editingItem,setEditingItem]=React.useState(null);const[pendingSaleItemId,setPendingSaleItemId]=React.useState(null);// 売上記録を促すinventoryId
+if(e.message?.includes('401')||e.message?.includes('invalid_token')){clearStoredGToken();}}})();},[dbStatus,setFullDataRaw]);return null;};// 「メルカリ下書き」アプリなど外から ?item=<在庫id> で開かれた時、その在庫の商品詳細を開く（読むだけ。2026-12-12）
+let pendingOpenItemId='';try{const m=(location.search+'&'+location.hash.replace(/^#/,'')).match(/[?&]item=([^&#]+)/);if(m){pendingOpenItemId=decodeURIComponent(m[1]).slice(0,80);const u=new URL(location.href);u.searchParams.delete('item');const hp=new URLSearchParams(u.hash.replace(/^#/,''));hp.delete('item');u.hash=hp.toString();history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(_){}const App=()=>{const[fullData,setFullDataRaw]=React.useState(loadData);// 全ユーザーの全データ
+const[tab,setTab]=React.useState(pendingOpenItemId?'inventory':'home');const[editingItem,setEditingItem]=React.useState(null);const[pendingSaleItemId,setPendingSaleItemId]=React.useState(null);// 売上記録を促すinventoryId
 const[pendingEditSaleId,setPendingEditSaleId]=React.useState(null);// エクスポート画面から売上編集
 const[pendingReturnTab,setPendingReturnTab]=React.useState(null);// 保存後に戻るタブ
 const[pendingReturnSection,setPendingReturnSection]=React.useState(null);// 保存後にOtherTabで表示するセクション

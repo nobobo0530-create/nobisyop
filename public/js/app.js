@@ -8635,6 +8635,14 @@ const InventoryTab = () => {
   const [storeFilter, setStoreFilter] = React.useState(''); // 仕入れ先で絞り込み
   const [catFilter, setCatFilter] = React.useState('');     // カテゴリで絞り込み（毛皮・バッグなど。2026-11-25）
   const [selected, setSelected] = React.useState(null);
+  // 外から ?item= で開かれた時の商品詳細（在庫が読み込まれるまで待つ。見つからなければ20秒で諦めて知らせる）
+  React.useEffect(() => {
+    if (!pendingOpenItemId) return;
+    const it = (data.inventory || []).find(i => i.id === pendingOpenItemId);
+    if (it) { pendingOpenItemId = ''; setSelected(it); return; }
+    const t = setTimeout(() => { if (pendingOpenItemId) { pendingOpenItemId = ''; toast('その商品は在庫に見つかりませんでした'); } }, 20000);
+    return () => clearTimeout(t);
+  }, [data.inventory]);
   const [draftFor, setDraftFor] = React.useState(null); // 出品文を作る画面を開いている商品
   const [detailEditField, setDetailEditField] = React.useState(null);  // 商品詳細のタップ編集中の項目（'purchasePrice'|'listPrice'）
   const [detailEditDraft, setDetailEditDraft] = React.useState('');
@@ -22847,9 +22855,22 @@ const CloudAutoSync = () => {
   return null;
 };
 
+// 「メルカリ下書き」アプリなど外から ?item=<在庫id> で開かれた時、その在庫の商品詳細を開く（読むだけ。2026-12-12）
+let pendingOpenItemId = '';
+try {
+  const m = (location.search + '&' + location.hash.replace(/^#/, '')).match(/[?&]item=([^&#]+)/);
+  if (m) {
+    pendingOpenItemId = decodeURIComponent(m[1]).slice(0, 80);
+    const u = new URL(location.href); u.searchParams.delete('item');
+    const hp = new URLSearchParams(u.hash.replace(/^#/, '')); hp.delete('item');
+    u.hash = hp.toString();
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }
+} catch (_) {}
+
 const App = () => {
   const [fullData, setFullDataRaw] = React.useState(loadData);   // 全ユーザーの全データ
-  const [tab, setTab]            = React.useState('home');
+  const [tab, setTab]            = React.useState(pendingOpenItemId ? 'inventory' : 'home');
   const [editingItem, setEditingItem] = React.useState(null);
   const [pendingSaleItemId, setPendingSaleItemId] = React.useState(null); // 売上記録を促すinventoryId
   const [pendingEditSaleId, setPendingEditSaleId] = React.useState(null); // エクスポート画面から売上編集
