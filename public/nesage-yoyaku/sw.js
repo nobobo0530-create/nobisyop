@@ -13,36 +13,45 @@ function readKey() {
 
 function yen(n) { return '¥' + Number(n || 0).toLocaleString('ja-JP'); }
 
+// 結果の数え方は、この関数1つ（2026-12-13）。アプリの画面（index.html の tally）と一字一句同じ物を置く。ok＝できた点数、ng＝できなかった点数
+function tally(r){ var res=r.results||[], k=r.kind, n=res.length, ok=res.filter(function(x){ return (k==='comment'||k==='del')?!!x.comment:k==='rnesage'?(r.conly?!!(x.ok&&x.comment):!!x.ok):(k==='rakuma'||k==='yahoo'||k==='mrelist'||k==='stop')?!!x.ok:(x.after>0&&x.after<x.before); }).length; return {n:n,ok:ok,ng:k==='del'?0:n-ok}; }
+
 function describe(r) {
-  var res = r.results || [];
-  var dl = r.kind === 'del', c = r.kind === 'comment' || dl || !!r.conly; // conly＝ラクマのコメントだけ
+  var res = r.results || [], T = tally(r);
+  var dl = r.kind === 'del', c = r.kind === 'comment' || dl;
   if (r.kind === 'rakuma') { // ラクマへ出す予約（2026-12-07）
-    var ok = res.filter(function (x) { return x.ok; }), ng = res.length - ok.length;
+    var ok = res.filter(function (x) { return x.ok; }), ng = T.ng;
     if (!ok.length) return { title: 'ラクマ出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: 'ラクマに ' + ok.length + '点 出品しました', body: ok[0].title.slice(0, 24) + ' ' + yen(ok[0].after) + (ok.length > 1 ? ' ほか' : '') + (ng ? '（出せず ' + ng + '点）' : '') };
   }
-  if (r.kind === 'mrelist') { // メルカリ再出品の予約
-    var mok = res.filter(function (x) { return x.ok; }), mng = res.length - mok.length;
+  if (r.kind === 'mrelist') { // メルカリ出し直しの予約
+    var mok = res.filter(function (x) { return x.ok; }), mng = T.ng;
     if (!mok.length) return { title: 'メルカリ出し直し：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: 'メルカリ：' + mok.length + '点 止めて下書きに入れました', body: mok[0].title.slice(0, 24) + ' ' + yen(mok[0].after) + (mok.length > 1 ? ' ほか' : '') + (mng ? '（入れられず ' + mng + '点）' : '') };
   }
   if (r.kind === 'yahoo') { // ヤフオク再出品の予約
-    var yok = res.filter(function (x) { return x.ok; }), yng = res.length - yok.length;
+    var yok = res.filter(function (x) { return x.ok; }), yng = T.ng;
     if (!yok.length) return { title: 'ヤフオク再出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: 'ヤフオクに ' + yok.length + '点 再出品しました', body: yok[0].title.slice(0, 24) + ' ' + yen(yok[0].after) + (yok.length > 1 ? ' ほか' : '') + (yng ? '（出せず ' + yng + '点）' : '') };
   }
   if (r.kind === 'stop') { // 二重売れ防止（出品を止める）の予約。2026-12-08 これが無くて「値下げ完了 0点」と出ていた
-    var sok = res.filter(function (x) { return x.ok; }), sng = res.length - sok.length;
+    var sok = res.filter(function (x) { return x.ok; }), sng = T.ng;
     if (!sok.length) return { title: '出品停止：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: '出品を ' + sok.length + '点 止めました', body: (r.note ? r.note.slice(0, 40) + '。' : '') + sok[0].title.slice(0, 24) + (sok.length > 1 ? ' ほか' : '') + (sng ? '（止められず ' + sng + '点）' : '') };
+  }
+  if (r.kind === 'rnesage') { // ラクマ値下げ・ラクマのコメント（2026-12-13。これが無くて、メルカリ用の「上位表示 0点・反映待ち N点」が出ていた）
+    var rok = res.filter(function (x) { return r.conly ? (x.ok && x.comment) : x.ok; });
+    if (!T.ok) return { title: (r.conly ? 'ラクマのコメント' : 'ラクマ値下げ') + '：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
+    var stopped = r.status === 'failed'; // 途中で止まった回は「完了」と言わない
+    if (r.conly) return { title: stopped ? 'ラクマのコメント：途中で止まりました' : 'ラクマ コメント 完了 ' + T.ok + '点', body: T.ok + '点にコメントを書きました' + (T.ng ? '（書けず ' + T.ng + '点）' : '') };
+    return { title: stopped ? 'ラクマ値下げ：途中で止まりました（' + T.ok + '点は値下げ済み）' : 'ラクマ値下げ完了 ' + T.ok + '点', body: String(rok[0].title).slice(0, 24) + ' ' + yen(rok[0].before) + '→' + yen(rok[0].after) + (T.ok > 1 ? ' ほか' : '') + (T.ng ? '（できず ' + T.ng + '点）' : '') };
   }
   if (r.status === 'failed') {
     return { title: '値下げ予約：うまくいきませんでした', body: (r.note || '').slice(0, 120) || '予約と結果を見てください' };
   }
-  var nc = res.filter(function (x) { return x.comment; }).length;
-  if (dl) return { title: '前のコメント消し 完了', body: nc + '点で消しました' };
-  if (c) return { title: 'コメント 完了 ' + nc + '点', body: nc + '点にコメントを書きました' + (nc < res.length ? '（書けず ' + (res.length - nc) + '点）' : '') };
-  var nd = res.filter(function (x) { return x.after > 0 && x.after < x.before; }).length;
+  if (dl) return { title: '前のコメント消し 完了', body: T.ok + '点で消しました' };
+  if (c) return { title: 'コメント 完了 ' + T.ok + '点', body: T.ok + '点にコメントを書きました' + (T.ng ? '（書けず ' + T.ng + '点）' : '') };
+  var nd = T.ok; // 実際に下がった物だけ
   var nt = res.filter(function (x) { return x.top; }).length;
   var first = res.find(function (x) { return x.after > 0 && x.after < x.before; });
   return {
