@@ -14,6 +14,7 @@
   2. 分割したまとめの番号（親番号-枝番-出品日-金額）が今の値と合っているか
   3. 仕入れ値と、内訳の合計（purchaseCost.totalTaxIn）が合っているか
   4. 紐付いた売上の仕入れ値・利益が、在庫の仕入れ値と合っているか
+  5. 送料が入っている売上の利益が、送料を引いてあるか
 """
 import sys, os, re, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -40,7 +41,8 @@ def main():
     inv = d['inventory']
     by = {i['id']: i for i in inv}
     out = {'番号の金額か出品日が古い（直せる）': [], '番号が古い（出品中。ページに番号があるかもしれない）': [],
-           '分割まとめの番号ずれ': [], '仕入れ値と内訳の合計が違う': [], '売上の仕入れ値が在庫と違う': [], '売上の利益が仕入れ値を引いていない': []}
+           '分割まとめの番号ずれ': [], '仕入れ値と内訳の合計が違う': [], '売上の仕入れ値が在庫と違う': [], '売上の利益が仕入れ値を引いていない': [],
+           '売上の利益が送料を引いていない': []}
     for i in inv:
         p = n(i.get('purchasePrice'))
         if p is None:
@@ -90,6 +92,15 @@ def main():
             plain = round((n(s.get('salePrice')) or 0) * (1 - float(s.get('feeRate') or 0)) - (n(s.get('shipping')) or 0))
             if pr == plain or (net and pr == net):
                 out['売上の利益が仕入れ値を引いていない'].append(f'{nm}（利益 {pr}／仕入れ値 {ip}）')
+        # 送料が入っているのに利益から引かれていない（2026-12-13 追加。11/18〜22 に送料を後から入れた17件が ¥12,690 多く出ていた）
+        sh = n(s.get('shipping')) or 0
+        if pr is not None and sh > 0 and net is None and s.get('purchasePrice') is not None:
+            price, rate, sp = n(s.get('salePrice')) or 0, float(s.get('feeRate') or 0), n(s.get('purchasePrice')) or 0
+            fees = {round(price * rate), int(price * rate)}
+            if s.get('fee') is not None:
+                fees.add(n(s.get('fee')))
+            if pr in {price - f - sp for f in fees} and pr not in {price - f - sh - sp for f in fees}:
+                out['売上の利益が送料を引いていない'].append(f'{nm}（利益 {pr}／送料 {sh}）')
     bad = 0
     for k, v in out.items():
         print(f'{k}：{len(v)}件')

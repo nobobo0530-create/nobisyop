@@ -1509,10 +1509,13 @@ const isRevenueOnlySale = (s) => isMailSale(s) && (s.salePrice || 0) > 0 && !((s
 const revenueOnlyOfMonth = (sales, prefix) => {
   let revenue = 0, count = 0;
   (sales || []).forEach(s => {
-    if (isRevenueOnlySale(s) && (!prefix || (s.saleDate || '').startsWith(prefix))) { revenue += s.salePrice || 0; count++; }
+    if (isRevenueOnlySale(s) && (!prefix || (s.saleDate || '').startsWith(prefix))) { revenue += saleRev(s); count++; }   // 2026-12-13 落札者負担の送料も足す（月カードと同じ額に）
   });
   return { revenue, count };
 };
+// 2026-12-13 月の集計（売上・利益・件数）に入れる売上：売れた金額があり、「在庫に紐付いていてその在庫がある」か「仕入れ値がある」物。
+// 仕入れ0円（おまけ等）の在庫に紐付いた売上が集計から落ちていたのを直した。未紐付け（isRevenueOnlySale）は inventoryId が無い物だけなので二重には数えない
+const isSummarySale = (s, invIdSet, effPP) => (s.salePrice || 0) > 0 && ((!!s.inventoryId && invIdSet.has(s.inventoryId)) || effPP > 0);
 // 同じ商品ID/注文IDの売上があるか（重複登録防止）
 const findSaleByPlatformId = (sales, platformId, exceptId) => {
   const pid = (platformId || '').trim();
@@ -2374,6 +2377,10 @@ const mgmtNoAfterChange = (before, after, divisor = 100, inventory = null, extra
 
 // 受取金額(netAmount)が分かる売上は「受取 − 仕入れ値」が正確な利益（ヤフオクの送料差額も含まれる）。無ければ null
 const saleRev = (s) => (Number(s && s.salePrice) || 0) + Math.max(0, Number(s && s.buyerShipReceived) || 0);
+// 2026-12-13 手数料率：0 は 0 として扱う（空・数字でない時だけ既定値）。以前は 0 を入れると 10% で計算していた
+const feeRateOr = (v, d) => { const n = Number(v); return (v == null || v === '' || !isFinite(n)) ? d : n; };
+// 2026-12-13 送料未入力の売上か（「送料未入力」の印つき、または送料が空）。売上の編集では送料欄を空で出す（800円を勝手に入れない）
+const isShipBlankSale = (sale) => !!sale && (!!sale.shippingUnknown || sale.shipping == null || sale.shipping === '');
 const netProfitOf = (sale, pp) => {
   const n = Number(sale && sale.netAmount);
   return (isFinite(n) && n > 0) ? Math.round(n - (Number(pp) || 0)) : null;
@@ -3049,7 +3056,7 @@ const SummaryPanel = ({ setActiveSection }) => {
     if ((s.purchasePrice||0) > 0) return s.purchasePrice;
     return (data.inventory||[]).find(i => i.id === s.inventoryId)?.purchasePrice || 0;
   };
-  const summarySales = validSales.filter(s => (s.salePrice||0) > 0 && getEffectivePP(s) > 0);
+  const summarySales = validSales.filter(s => isSummarySale(s, _invIdSet, getEffectivePP(s)));
   const monthlySales = summarySales.filter(s => s.saleDate?.startsWith(currentMonth));
   const totalProfit  = monthlySales.reduce((a, s) => a + (s.profit || 0), 0);
   const totalRevenue = monthlySales.reduce((a, s) => a + saleRev(s), 0);
@@ -3314,6 +3321,38 @@ const IosSegmented = ({ options, value, onChange }) => (
     </div>
   </div>
 );
+// 2026-12-13 「やること」の数え方（ホームの一覧と、下のタブの赤い数字で共通）
+//  行ごとの数は今までどおり（開いた先の件数と同じ）。合計だけ、同じ売上を二重に数えない：
+//   ・Claudeの確認待ち（売上の紐付け）に出ている売上は「売上の未紐付け」と同じ売上なので1回だけ
+//   ・未紐付けと送料未入力の両方に当たる売上も1回だけ
+const computeTodoCounts = (data) => {
+  const inv = data.inventory || [];
+  const dupN = {};
+  inv.forEach(i => { if (i.dupCheck && !i.dupCheck.resolved) dupN[i.dupCheck.group] = (dupN[i.dupCheck.group] || 0) + 1; });
+  const ids = new Set(inv.map(i => i.id));
+  const vs = (data.sales || []).filter(sl => !sl.inventoryId || ids.has(sl.inventoryId));
+  const open = (data.claudeProposals || []).filter(pr => pr && pr.status === 'open');
+  const unlinkedS = vs.filter(sl => sl.needsLink && !sl.inventoryId);
+  const noshipS = vs.filter(sl => sl.shippingUnknown);
+  const propSaleIds = new Set(open.filter(pr => pr.type === 'saleLink' || pr.type === 'bundleSale').map(pr => pr.saleId).filter(Boolean));
+  const salesIds = new Set([...unlinkedS, ...noshipS].map(sl => sl.id));
+  const c = {
+    claudeProposals: open.length,
+    claudeHeld: (data.claudeProposals || []).filter(pr => pr && pr.status === 'held').length,
+    needsDetail: inv.filter(i => i.needsDetail).length,
+    storePending: (data.storePending || []).filter(e => e && e.status === 'open').length,
+    priceUnconfirmed: inv.filter(i => i.priceUnconfirmed).length,
+    auditCheck: inv.filter(i => i.auditCheck && !i.auditCheck.resolved).length,
+    dupCheck: inv.filter(i => i.dupCheck && !i.dupCheck.resolved && (dupN[i.dupCheck.group] || 0) >= 2).length,
+    unlinked: unlinkedS.length,
+    noship: noshipS.length,
+  };
+  c.inventoryTotal = c.claudeProposals + c.needsDetail + c.storePending + c.priceUnconfirmed + c.auditCheck + c.dupCheck;   // 在庫タブで片づける物
+  c.salesTotal = salesIds.size;                                                    // 売上タブで片づける売上（重なりは1回）
+  c.unlinkedInProposals = unlinkedS.filter(sl => propSaleIds.has(sl.id)).length;   // 確認待ちにも出ている未紐付け
+  c.total = c.inventoryTotal + [...salesIds].filter(id => !propSaleIds.has(id)).length;
+  return c;
+};
 // ホームの「やること」：iOS設定アプリ風のグループリスト
 const HOME_TASK_ROWS = [
   { key:'claudeProposals',  icon:'🤖', label:'Claudeの確認待ち', bg:'#e0f2fe' },
@@ -3328,7 +3367,8 @@ const HOME_TASK_ROWS = [
 const HomeTodoList = ({ counts, subs, onOpen }) => {
   // 確認待ちが0件でも保留が残っていれば行を出す（保留は「やること」の合計には入れない）
   const rows = HOME_TASK_ROWS.filter(r => (counts[r.key] || 0) > 0 || (r.key === 'claudeProposals' && (counts.claudeHeld || 0) > 0));
-  const total = rows.reduce((a, r) => a + counts[r.key], 0);
+  // 2026-12-13 合計は同じ売上を二重に数えない（computeTodoCounts の total）
+  const total = counts.total != null ? counts.total : rows.reduce((a, r) => a + counts[r.key], 0);
   return (
     <div>
       <div style={{display:'flex',alignItems:'baseline',justifyContent:'space-between',padding:'0 16px 6px'}}>
@@ -3372,7 +3412,7 @@ const HomeTab = () => {
     if ((s.purchasePrice||0) > 0) return s.purchasePrice;
     return (data.inventory||[]).find(i => i.id === s.inventoryId)?.purchasePrice || 0;
   };
-  const summarySales = validSales.filter(s => (s.salePrice||0) > 0 && getEffectivePP(s) > 0);
+  const summarySales = validSales.filter(s => isSummarySale(s, _invIdSet, getEffectivePP(s)));
 
   // ── 今月データ ──
   const monthlySales = summarySales.filter(s => s.saleDate?.startsWith(currentMonth));
@@ -3398,32 +3438,16 @@ const HomeTab = () => {
   const daysInMonth  = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
 
   // ── やること（件数。在庫タブの絞り込みと同じ条件）──
-  const todoCounts = React.useMemo(() => {
-    const inv = data.inventory || [];
-    const dupN = {};
-    inv.forEach(i => { if (i.dupCheck && !i.dupCheck.resolved) dupN[i.dupCheck.group] = (dupN[i.dupCheck.group] || 0) + 1; });
-    const ids = new Set(inv.map(i => i.id));
-    const vs = (data.sales || []).filter(sl => !sl.inventoryId || ids.has(sl.inventoryId));
-    return {
-      claudeProposals: (data.claudeProposals || []).filter(pr => pr && pr.status === 'open').length,
-      claudeHeld: (data.claudeProposals || []).filter(pr => pr && pr.status === 'held').length,
-      needsDetail: inv.filter(i => i.needsDetail).length,
-      storePending: (data.storePending || []).filter(e => e && e.status === 'open').length,
-      priceUnconfirmed: inv.filter(i => i.priceUnconfirmed).length,
-      auditCheck: inv.filter(i => i.auditCheck && !i.auditCheck.resolved).length,
-      dupCheck: inv.filter(i => i.dupCheck && !i.dupCheck.resolved && (dupN[i.dupCheck.group] || 0) >= 2).length,
-      unlinked: vs.filter(sl => sl.needsLink && !sl.inventoryId).length,
-      noship: vs.filter(sl => sl.shippingUnknown).length,
-    };
-  }, [data.inventory, data.sales, data.claudeProposals, data.storePending]);
+  const todoCounts = React.useMemo(() => computeTodoCounts(data), [data.inventory, data.sales, data.claudeProposals, data.storePending]);
   const todoSubs = (() => {
     const open = (data.claudeProposals || []).filter(pr => pr && pr.status === 'open')
       .sort((a, b) => ((a.type === 'saleLink' || a.type === 'bundleSale') ? 1 : 0) - ((b.type === 'saleLink' || b.type === 'bundleSale') ? 1 : 0) || String(b.payment?.date || '').localeCompare(String(a.payment?.date || '')));
     const heldN = (data.claudeProposals || []).filter(pr => pr && pr.status === 'held').length;
-    if (!open.length) return heldN ? { claudeProposals: `⏸ 保留 ${heldN}件` } : {};
+    const dupSub = todoCounts.unlinkedInProposals > 0 ? { unlinked: `うち${todoCounts.unlinkedInProposals}件は確認待ちと同じ` } : {};
+    if (!open.length) return heldN ? { claudeProposals: `⏸ 保留 ${heldN}件`, ...dupSub } : dupSub;
     const f = open[0];
     const fAmt = (f.type === 'saleLink' || f.type === 'bundleSale') ? f.sale?.price : f.payment?.amount;
-    return { claudeProposals: `${f.title || ''} ¥${Math.round(Number(fAmt) || 0).toLocaleString()}${open.length > 1 ? ` ほか${open.length - 1}件` : ''}${heldN ? `（保留${heldN}）` : ''}` };
+    return { claudeProposals: `${f.title || ''} ¥${Math.round(Number(fAmt) || 0).toLocaleString()}${open.length > 1 ? ` ほか${open.length - 1}件` : ''}${heldN ? `（保留${heldN}）` : ''}`, ...dupSub };
   })();
   const openTodo = (r) => {
     if (r.sales) { window.__salesViewPreset = r.key; setTab('sales'); }
@@ -7821,7 +7845,7 @@ const isPhotoProtected = (data, p) => {
 };
 
 // 詳細モーダル用の写真スライド（フル画像をIndexedDBから取得）
-const PhotoSlide = ({ photoRef, label }) => {
+const PhotoSlide = ({ photoRef, label, h = 150 }) => {   // h＝写真の高さ（商品詳細は240）
   // ★ 初期表示: medDataUrl(700px)→thumbDataUrl(300px)→null の優先順で表示
   const [url, setUrl] = React.useState(photoRef?.medDataUrl || photoRef?.thumbDataUrl || null);
   React.useEffect(() => {
@@ -7867,12 +7891,12 @@ const PhotoSlide = ({ photoRef, label }) => {
   if (!url) return null;
   return (<>
     {label ? (
-      <div style={{position:'relative',flexShrink:0,height:150}}>
-        <img src={url} alt="" onClick={() => setZoom(true)} style={{height:150,borderRadius:10,objectFit:'cover',cursor:'zoom-in',display:'block'}}/>
+      <div style={{position:'relative',flexShrink:0,height:h}}>
+        <img src={url} alt="" onClick={() => setZoom(true)} style={{height:h,maxWidth:'100%',borderRadius:10,objectFit:'cover',cursor:'zoom-in',display:'block'}}/>
         <span style={{position:'absolute',left:4,top:4,background:'rgba(15,118,110,0.92)',color:'white',fontSize:10,fontWeight:800,borderRadius:99,padding:'1px 7px',pointerEvents:'none'}}>{label}</span>
       </div>
     ) : (
-      <img src={url} alt="" onClick={() => setZoom(true)} style={{height:150,borderRadius:10,objectFit:'cover',flexShrink:0,cursor:'zoom-in'}}/>
+      <img src={url} alt="" onClick={() => setZoom(true)} style={{height:h,maxWidth:'100%',borderRadius:10,objectFit:'cover',flexShrink:0,cursor:'zoom-in'}}/>
     )}
     {zoom && (
       <div onClick={(e) => { e.stopPropagation(); setZoom(false); }} style={{position:'fixed',inset:0,zIndex:100000,background:'rgba(0,0,0,0.92)',display:'flex',alignItems:'center',justifyContent:'center'}}>
@@ -8136,6 +8160,42 @@ const InventoryTab = () => {
     .sort((a, b) => String(b.sale?.date || '').localeCompare(String(a.sale?.date || '')) || ({'高':0,'中':1}[a.confidence] ?? 2) - ({'高':0,'中':1}[b.confidence] ?? 2) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
   const [proposalBusy, setProposalBusy] = React.useState(false);
   const [altOpen, setAltOpen] = React.useState({});     // 「ほかの候補」を開いている提案 {提案id: true}
+  // 2026-12-13 売上の紐付け（確認待ち）：しぼり込み・並び替え・12件ずつ表示・候補は1つ目だけ開く・写真を並べて見比べ
+  //  ・選んだしぼり込みと並びは端末に覚える。一括承認は作らない（1件ずつ写真を見て押す）
+  //  ・クラウドとの最新照合（下の linkCheckKey）は今までどおり「しぼり込む前の先頭10件」のまま＝読み込み量は変えない
+  const LINK_FILTER_DEFAULT = { conf:'all', cand:'all', plat:'all', quick:false, sort:'date' };
+  const [linkFilter, setLinkFilterRaw] = React.useState(() => { try { return { ...LINK_FILTER_DEFAULT, ...(JSON.parse(localStorage.getItem('nobushop_prop_link_filter') || '{}') || {}) }; } catch (e) { return { ...LINK_FILTER_DEFAULT }; } });
+  const [linkLimit, setLinkLimit] = React.useState(MAIL_LINK_PAGE);
+  const setLinkFilter = (patch) => { setLinkLimit(MAIL_LINK_PAGE); setLinkFilterRaw(p => { const n = { ...p, ...patch }; try { localStorage.setItem('nobushop_prop_link_filter', JSON.stringify(n)); } catch (e) {} return n; }); };
+  const [linkFilterOpen, setLinkFilterOpen] = React.useState(false);
+  const [moreCandOpen, setMoreCandOpen] = React.useState({});   // 2つ目からの候補を開いている提案 {提案id: true}
+  const [otherWayOpen, setOtherWayOpen] = React.useState({});   // 「ほかの方法」を開いている提案 {提案id: true}
+  const [propZoom, setPropZoom] = React.useState(null);         // 大きく見ている写真 {url} か {photo}
+  const [salePhotoErr, setSalePhotoErr] = React.useState({});   // 売れた商品の写真が読めなかった提案
+  const propInvMap = React.useMemo(() => new Map((data.inventory || []).map(i => [i.id, i])), [data.inventory]);
+  const propPlatOf = (pr) => { const p = String(pr.sale?.platform || ''); return /ラクマ/.test(p) ? 'ラクマ' : /ヤフオク|Yahoo/i.test(p) ? 'ヤフオク' : /メルカリ/.test(p) ? 'メルカリ' : 'その他'; };
+  const propConfKey = (pr) => pr.confidence === '高' ? 'high' : pr.confidence === '中' ? 'mid' : 'low';
+  const propHasCand = (pr) => pr.type === 'bundleSale' ? true : (pr.candidates || []).length > 0;
+  // すぐ片づく物＝候補が1つ・その在庫に写真がある・仮登録（中身未入力）でない
+  const isQuickLink = (pr) => {
+    if (pr.type !== 'saleLink') return false;
+    const cs = pr.candidates || [];
+    if (cs.length !== 1) return false;
+    const it = propInvMap.get(cs[0].itemId);
+    const ph = it && it.photos && it.photos[0];
+    if (!it || !ph || !(ph.thumbId || ph.thumbDataUrl || ph.medDataUrl || ph.id)) return false;
+    return !it.needsDetail && !/中身未入力/.test(it.productName || '');
+  };
+  const proposalsLinkView = (() => {
+    const f = linkFilter, rank = { high: 0, mid: 1, low: 2 };
+    const list = proposalsLinkOpen.filter(pr => (f.conf === 'all' || propConfKey(pr) === f.conf)
+      && (f.cand === 'all' || (propHasCand(pr) ? 'yes' : 'no') === f.cand)
+      && (f.plat === 'all' || propPlatOf(pr) === f.plat)
+      && (!f.quick || isQuickLink(pr)));
+    // 並び：'date'＝売れた日の新しい順（今まで） / 'conf'＝確度の高い順（同じ確度は売れた日の新しい順）
+    if (f.sort === 'conf') return [...list].sort((a, b) => rank[propConfKey(a)] - rank[propConfKey(b)] || String(b.sale?.date || '').localeCompare(String(a.sale?.date || '')) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    return list;
+  })();
   const [restIn, setRestIn] = React.useState({});   // 確認待ちカードの「残りの中身」をその場で入力した値 { '<提案id>:<行>': {name, brand, category} }
   const [propEdit, setPropEdit] = React.useState(null);   // 「修正して登録」中の提案 {id, items:[{name,brand,category,price}]}
   // ★ 自己修復：実際には登録済みなのに 'open' のまま残った提案を、状態から判断して承認済みにして保存し直す
@@ -9770,7 +9830,8 @@ const InventoryTab = () => {
     { view:'unlinked', icon:'🔗', label:'売上の未紐付け', sub:'売上と在庫を結びつける（売上タブ）', cnt: salesTaskCounts.unlinked, fg:'#1d4ed8', bg:'#dbeafe' },
     { view:'noship',   icon:'📦', label:'送料未入力',     sub:'売れた商品の送料を入れる（売上タブ）', cnt: salesTaskCounts.noship,   fg:'#c2410c', bg:'#ffedd5' },
   ];
-  const taskTotal = TASK_DEFS.reduce((a, d) => a + d.cnt, 0) + SALES_TASK_DEFS.reduce((a, d) => a + d.cnt, 0);
+  // 2026-12-13 合計はホームの「やること」と同じ数え方（同じ売上を二重に数えない）。行ごとの数は今までどおり
+  const taskTotal = React.useMemo(() => computeTodoCounts(data).total, [data.inventory, data.sales, data.claudeProposals, data.storePending]);
   const taskDef = TASK_DEFS.find(d => d.key === filter) || null;
   const applyTask = (key) => {
     if (!TASK_DEFS.some(d => d.key === filter)) taskReturnRef.current = ['unlisted','listed','sold','all'].includes(filter) ? filter : 'unlisted';
@@ -10309,10 +10370,53 @@ const InventoryTab = () => {
               })}
               {kind === 'sale' && proposalsLinkOpen.length > 0 && (
                 <div style={{fontSize:13,fontWeight:800,color:'#1d4ed8',margin:'8px 2px 0',padding:'6px 10px',background:'#dbeafe',borderRadius:8}}>
-                  🔗 売上の紐付け（{proposalsLinkOpen.length}件）
+                  🔗 売上の紐付け（{proposalsLinkView.length !== proposalsLinkOpen.length ? `${proposalsLinkView.length}件 / 全${proposalsLinkOpen.length}件` : `${proposalsLinkOpen.length}件`}）
                 </div>
               )}
-              {kind === 'sale' && proposalsLinkOpen.map(pr => {
+              {kind === 'sale' && proposalsLinkOpen.length > 0 && (() => {
+                const f = linkFilter;
+                const cnt = (fn) => proposalsLinkOpen.filter(fn).length;
+                const chip = (on) => ({minHeight:38,padding:'6px 10px',borderRadius:99,border: on ? '1.5px solid #1d4ed8' : '1px solid #cbd5e1',background: on ? '#1d4ed8' : 'white',color: on ? 'white' : '#334155',
+                  fontSize:13,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap',flexShrink:0,touchAction:'manipulation',WebkitTapHighlightColor:'transparent'});
+                const row = {display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'};
+                const lab = {fontSize:11,fontWeight:700,color:'#64748b',flexShrink:0,width:34};
+                const active = [f.conf !== 'all' ? '確度 ' + ({high:'高',mid:'中',low:'低'}[f.conf] || '') : '', f.cand !== 'all' ? (f.cand === 'yes' ? '候補あり' : '候補なし') : '', f.plat !== 'all' ? f.plat : ''].filter(Boolean);
+                const quickN = cnt(isQuickLink);
+                return (
+                  <div className="card" style={{padding:10,display:'flex',flexDirection:'column',gap:8}}>
+                    <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
+                      <button type="button" style={chip(!!f.quick)} onClick={() => setLinkFilter({ quick: !f.quick })}>⚡ すぐ片づく物 {quickN}</button>
+                      <button type="button" style={chip(active.length > 0)} onClick={() => setLinkFilterOpen(o => !o)}>しぼり込み{active.length ? `：${active.join('・')}` : ''} {linkFilterOpen ? '▲' : '▼'}</button>
+                      <select value={f.sort === 'conf' ? 'conf' : 'date'} onChange={e => setLinkFilter({ sort: e.target.value })} aria-label="並び替え"
+                        style={{minHeight:38,maxWidth:'100%',borderRadius:99,border:'1px solid #cbd5e1',background:'white',color:'#334155',fontSize:13,fontWeight:700,padding:'4px 10px'}}>
+                        <option value="date">並び：売れた日の新しい順</option>
+                        <option value="conf">並び：確度の高い順</option>
+                      </select>
+                    </div>
+                    {f.quick && <div style={{fontSize:11,color:'#64748b',lineHeight:1.5}}>候補が1つ・写真あり・仮登録でない物だけを出しています。写真を見比べて1件ずつ押してください</div>}
+                    {linkFilterOpen && (<>
+                      <div style={row}><span style={lab}>確度</span>
+                        {[['all','すべて',proposalsLinkOpen.length],['high','高',cnt(p => propConfKey(p) === 'high')],['mid','中',cnt(p => propConfKey(p) === 'mid')],['low','低',cnt(p => propConfKey(p) === 'low')]].map(([k, l, n]) => (
+                          <button key={k} type="button" style={chip(f.conf === k)} onClick={() => setLinkFilter({ conf: k })}>{l} {n}</button>))}
+                      </div>
+                      <div style={row}><span style={lab}>候補</span>
+                        {[['all','すべて',proposalsLinkOpen.length],['yes','あり',cnt(propHasCand)],['no','なし',cnt(p => !propHasCand(p))]].map(([k, l, n]) => (
+                          <button key={k} type="button" style={chip(f.cand === k)} onClick={() => setLinkFilter({ cand: k })}>{l} {n}</button>))}
+                      </div>
+                      <div style={row}><span style={lab}>サイト</span>
+                        {[['all','すべて',proposalsLinkOpen.length],['メルカリ','メルカリ',cnt(p => propPlatOf(p) === 'メルカリ')],['ラクマ','ラクマ',cnt(p => propPlatOf(p) === 'ラクマ')],['ヤフオク','ヤフオク',cnt(p => propPlatOf(p) === 'ヤフオク')]].map(([k, l, n]) => (
+                          <button key={k} type="button" style={chip(f.plat === k)} onClick={() => setLinkFilter({ plat: k })}>{l} {n}</button>))}
+                      </div>
+                    </>)}
+                    {proposalsLinkView.length === 0 && (
+                      <div style={{fontSize:13,color:'#64748b',textAlign:'center',padding:'6px 0'}}>この条件に合う物はありません
+                        <button type="button" style={{...chip(false),marginLeft:8}} onClick={() => setLinkFilter({ ...LINK_FILTER_DEFAULT, sort: f.sort })}>しぼり込みを解除</button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              {kind === 'sale' && proposalsLinkView.slice(0, linkLimit).map(pr => {
                 if (pr.type === 'bundleSale') return (
                   <BundleSaleCard key={pr.id} pr={pr} data={data} yen={yen} cs={confStyle(pr.confidence)} btn={btn} busy={proposalBusy} isHeldTab={isHeldTab} toast={toast}
                     onApprove={(picks) => approveBundleSale(pr, picks)} onReject={() => rejectSaleLink(pr)} onHold={(h) => holdProposal(pr, h)} />
@@ -10321,6 +10425,14 @@ const InventoryTab = () => {
                 const sl = pr.sale || {};
                 const curSale = (data.sales || []).find(x => x.id === pr.saleId);
                 const saleGone = !curSale || curSale.inventoryId || !curSale.needsLink;
+                // 見比べ用：売れた商品の写真の住所・候補・写真の大きさ（売れた側と候補側で同じ大きさ）
+                const cands = pr.candidates || [];
+                const _sid = String((curSale && curSale.platformId) || sl.platformId || '').trim();
+                const _plat = String(sl.platform || (curSale && curSale.platform) || '');
+                const salePurl = sl.photoUrl || (_sid && /メルカリ/.test(_plat) && /^m\d+$/.test(_sid) ? `https://static.mercdn.net/item/detail/orig/photos/${_sid}_1.jpg` : '');
+                const hasCandPair = cands.some(c => propInvMap.has(c.itemId));
+                const cmpSize = Math.max(96, Math.min(150, Math.floor(((typeof window !== 'undefined' ? window.innerWidth : 375) - 96) / 2)));
+                const otherOpen = cands.length === 0 || !!otherWayOpen[pr.id] || findLinkPrId === pr.id || storeReg?.prId === pr.id;
                 return (
                   <div key={pr.id} className="card" style={{padding:12,borderLeft:'3px solid #2563eb'}}>
                     <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:8}}>
@@ -10348,18 +10460,15 @@ const InventoryTab = () => {
                               {surl && <a style={pill} href={surl} target="_blank" rel="noopener noreferrer">売れた出品を見る</a>}
                             </div>
                             {/* 売れた出品の写真（メルカリは公開画像URL、ヤフオクは提案に保存した画像URL。ラクマは公開画像なし） */}
-                            {(() => {
-                              const purl = sl.photoUrl || (sid && /メルカリ/.test(plat) && /^m\d+$/.test(sid) ? `https://static.mercdn.net/item/detail/orig/photos/${sid}_1.jpg` : '');
-                              if (!purl) return null;
-                              return (
-                                <a href={surl || purl} target="_blank" rel="noopener noreferrer" style={{display:'inline-block',marginTop:8}}>
-                                  <img src={purl} alt="売れた商品" loading="lazy"
-                                    onError={e => { e.currentTarget.parentNode.style.display = 'none'; }}
-                                    style={{width:140,height:140,objectFit:'cover',borderRadius:10,border:'2px solid #2563eb',background:'#f1f5f9'}}/>
-                                  <div style={{fontSize:10,color:'#2563eb',fontWeight:700,marginTop:2}}>売れた商品の写真</div>
-                                </a>
-                              );
-                            })()}
+                            {/* 候補がある時は、下の候補の所に売れた写真と候補の写真を並べる。候補が無い時だけここに出す。押すと大きく（外のサイトへは「売れた出品を見る」から） */}
+                            {!hasCandPair && salePurl && !salePhotoErr[pr.id] && (
+                              <div onClick={() => setPropZoom({ url: salePurl })} style={{display:'inline-block',marginTop:8,cursor:'zoom-in'}}>
+                                <img src={salePurl} alt="売れた商品" loading="lazy"
+                                  onError={() => setSalePhotoErr(p => ({ ...p, [pr.id]: true }))}
+                                  style={{width:cmpSize,height:cmpSize,objectFit:'cover',borderRadius:10,border:'2px solid #2563eb',background:'#f1f5f9',boxSizing:'border-box',display:'block'}}/>
+                                <div style={{fontSize:10,color:'#2563eb',fontWeight:700,marginTop:2}}>売れた商品の写真（押すと大きく）</div>
+                              </div>
+                            )}
                           </>);
                         })()}
                       </div>
@@ -10389,7 +10498,7 @@ const InventoryTab = () => {
                         </div>
                       );
                     })()}
-                    {(pr.candidates || []).map((c, i) => {
+                    {(() => { const renderCand = (c, i) => {
                       const it = (data.inventory || []).find(x => x.id === c.itemId);
                       if (!it) return (
                         <div key={c.itemId || i} style={{fontSize:12,color:'#b45309',marginTop:8}}>⚠️ 候補{i + 1}の在庫が見つかりません</div>
@@ -10398,10 +10507,24 @@ const InventoryTab = () => {
                       const f = curSale ? calcLinkedSaleFields(curSale, it) : null;
                       return (
                         <div key={it.id} style={{marginTop:8,padding:8,borderRadius:10,background:'#f8fafc',border:'1px solid #e2e8f0'}}>
-                          <div style={{display:'flex',gap:10,alignItems:'flex-start'}}>
-                            <div style={{cursor:'pointer',flexShrink:0}} onClick={() => setSelected(it)}>
-                              <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={64} fallback="📦" />
+                          {/* 写真の見比べ：売れた商品（左）と候補の在庫（右）を同じ大きさで並べる。押すと大きく。商品の詳細は名前か「詳細」から */}
+                          <div style={{display:'flex',gap:8,alignItems:'flex-start',marginBottom:8}}>
+                            <div style={{width:cmpSize,flexShrink:0}}>
+                              {salePurl && !salePhotoErr[pr.id]
+                                ? <img src={salePurl} alt="売れた商品" loading="lazy" onClick={() => setPropZoom({ url: salePurl })}
+                                    onError={() => setSalePhotoErr(p => ({ ...p, [pr.id]: true }))}
+                                    style={{width:cmpSize,height:cmpSize,objectFit:'cover',borderRadius:10,border:'2px solid #2563eb',background:'#f1f5f9',boxSizing:'border-box',display:'block',cursor:'zoom-in'}}/>
+                                : <div style={{width:cmpSize,height:cmpSize,borderRadius:10,border:'2px dashed #cbd5e1',boxSizing:'border-box',display:'flex',alignItems:'center',justifyContent:'center',textAlign:'center',fontSize:11,color:'#94a3b8',padding:6,lineHeight:1.4}}>売れた商品の写真なし<br/>（「売れた出品を見る」で確認）</div>}
+                              <div style={{fontSize:10,color:'#2563eb',fontWeight:700,marginTop:2,textAlign:'center'}}>売れた商品</div>
                             </div>
+                            <div style={{width:cmpSize,flexShrink:0}}>
+                              <div onClick={() => { if (it.photos?.[0]) setPropZoom({ photo: it.photos[0] }); }} style={{cursor: it.photos?.[0] ? 'zoom-in' : 'default'}}>
+                                <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={cmpSize} fallback="📦" />
+                              </div>
+                              <div style={{fontSize:10,color:'#475569',fontWeight:700,marginTop:2,textAlign:'center'}}>候補{cands.length > 1 ? i + 1 : ''}の在庫</div>
+                            </div>
+                          </div>
+                          <div style={{display:'flex',gap:10,alignItems:'flex-start'}}>
                             <div style={{flex:1,minWidth:0}}>
                               <div style={{fontSize:13,fontWeight:700,color:'#111',wordBreak:'break-all',cursor:'pointer'}} onClick={() => setSelected(it)}>
                                 {it.brand && <span style={{color:'#9ca3af',marginRight:4}}>{it.brand}</span>}{it.productName || '商品'}
@@ -10444,8 +10567,23 @@ const InventoryTab = () => {
                           )}
                         </div>
                       );
-                    })}
-                    {!saleGone && (
+                    };
+                    // 候補は1つ目だけ開く。2つ目からは「ほかの候補 n件」を押すと出る
+                    return (<>
+                      {cands.slice(0, 1).map((c, k) => renderCand(c, k))}
+                      {cands.length > 1 && (
+                        <button type="button" style={{...btn('#f1f5f9','#334155',false),flex:'none',width:'100%',marginTop:8,minHeight:44,fontSize:13}}
+                          onClick={() => setMoreCandOpen(p => ({ ...p, [pr.id]: !p[pr.id] }))}>ほかの候補 {cands.length - 1}件 {moreCandOpen[pr.id] ? '▲ 閉じる' : '▼ 開く'}</button>
+                      )}
+                      {cands.length > 1 && moreCandOpen[pr.id] && cands.slice(1).map((c, k) => renderCand(c, k + 1))}
+                    </>);
+                    })()}
+                    {/* ほかの方法（探す・仕入れを登録）は1行にまとめ、押すと開く。候補が無い売上は最初から開いておく */}
+                    {!saleGone && !otherOpen && (
+                      <button type="button" style={{...btn('#f8fafc','#334155',false),flex:'none',width:'100%',marginTop:8,minHeight:44,fontSize:13,outline:'1px solid #cbd5e1'}}
+                        onClick={() => setOtherWayOpen(p => ({ ...p, [pr.id]: true }))}>ほかの方法（仕入れから探す・仕入れを登録）▼</button>
+                    )}
+                    {!saleGone && otherOpen && (
                       <button style={{...btn('#dbeafe','#1e40af',proposalBusy),flex:'none',width:'100%',marginTop:8}} disabled={proposalBusy} onClick={() => setFindLinkPrId(pr.id)}>🔎 登録済みの仕入れから探す</button>
                     )}
                     {!saleGone && findLinkPrId === pr.id && (
@@ -10455,7 +10593,7 @@ const InventoryTab = () => {
                         onPick={(it, carve) => { setFindLinkPrId(null); approveSaleLink(pr, it.id, carve); }}
                         onSwap={(it) => { setFindLinkPrId(null); doSwapLink(pr, it.id); }} />
                     )}
-                    {!saleGone && storeReg?.prId !== pr.id && (
+                    {!saleGone && otherOpen && storeReg?.prId !== pr.id && (
                       <button style={{...btn('#ffedd5','#9a3412',proposalBusy),flex:'none',width:'100%',marginTop:8}} disabled={proposalBusy} onClick={() => openStoreReg(pr)}>＋ 仕入れを登録して紐付け</button>
                     )}
                     {!saleGone && storeReg?.prId === pr.id && (() => {
@@ -10555,6 +10693,11 @@ const InventoryTab = () => {
                   </div>
                 );
               })}
+              {/* 12件ずつ表示（近づくと自動で足す。298件を一度に描くと画面372枚ぶんになっていた） */}
+              {kind === 'sale' && proposalsLinkView.length > linkLimit && (
+                <LoadMoreRows remaining={proposalsLinkView.length - linkLimit} onMore={() => setLinkLimit(l => l + MAIL_LINK_PAGE)} />
+              )}
+              {propZoom && <LinkPhotoZoom url={propZoom.url} photo={propZoom.photo} onClose={() => setPropZoom(null)} />}
               {linkShipEdit && <ShippingEditModal sale={linkShipEdit} data={data} setData={setData} toast={toast} onClose={() => setLinkShipEdit(null)} />}
             </div>
           );
@@ -11699,8 +11842,20 @@ const InventoryTab = () => {
           <div className="modal-content slide-up" onClick={e => e.stopPropagation()}>
             <div className="modal-handle"/>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
-              <div style={{fontWeight:800,fontSize:17,letterSpacing:'-0.02em'}}>商品詳細</div>
-              <button onClick={() => { setSelected(null); setSplitMode(false); setSplitItems([]); }} style={{background:'#f3f4f6',border:'none',borderRadius:99,width:32,height:32,display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',color:'#666',fontSize:18,fontWeight:700}}>×</button>
+              <div style={{display:'flex',alignItems:'center',gap:8,minWidth:0,flexWrap:'wrap'}}>
+                <div style={{fontWeight:800,fontSize:17,letterSpacing:'-0.02em'}}>商品詳細</div>
+                {/* 2026-12-13 いまの状態の札（未出品／出品中＋出品日／売却済＋売れた日）。見るだけで、押しても何も変わらない */}
+                {(() => {
+                  const md = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); return m ? ((Number(m[1]) === new Date().getFullYear() ? '' : m[1] + '/') + Number(m[2]) + '/' + Number(m[3])) : ''; };
+                  const st = selected.status;
+                  const soldDate = st === 'sold' ? ((data.sales || []).filter(x => x.inventoryId === selected.id).map(x => x.saleDate || '').sort().pop() || '') : '';
+                  const b = st === 'sold' ? { t: '売却済' + (md(soldDate) ? '・' + md(soldDate) + 'に売れた' : '（売上未記録）'), bg: '#dcfce7', fg: '#166534' }
+                    : st === 'listed' ? { t: '出品中' + (md(selected.listDate) ? '・' + md(selected.listDate) + '出品' : ''), bg: '#dbeafe', fg: '#1d4ed8' }
+                    : { t: '未出品', bg: '#f3f4f6', fg: '#4b5563' };
+                  return <span style={{fontSize:12,fontWeight:800,borderRadius:99,padding:'3px 10px',background:b.bg,color:b.fg,whiteSpace:'nowrap'}}>{b.t}</span>;
+                })()}
+              </div>
+              <button onClick={() => { setSelected(null); setSplitMode(false); setSplitItems([]); }} style={{flexShrink:0,background:'#f3f4f6',border:'none',borderRadius:99,width:32,height:32,display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',color:'#666',fontSize:18,fontWeight:700}}>×</button>
             </div>
 
             {/* 写真スライド（IndexedDBから取得）＋ 写真の横に操作ボタン */}
@@ -11721,31 +11876,30 @@ const InventoryTab = () => {
               if (soPhoto) slides.splice(Math.min(1, slides.length), 0, { key: 'splitOrigin', ref: soPhoto, label: '✂️ 分割前' });
               const hasPhoto = slides.length > 0;
               return (
-                <div style={{display:'flex',gap:10,alignItems:'flex-start',marginBottom:16}}>
+                <div style={{marginBottom:16}}>
+                  {/* 2026-12-13 写真は横いっぱい・高さ240（前は幅36%・高さ150で小さかった）。ボタンは同じ物を写真の下に3列で。
+                      「出品中に／未出品に戻す」は左上、「売れた！」は右下に固定して、隣り合わないようにした（押しまちがい防止） */}
                   {hasPhoto && (
-                    <div style={{flex:'0 0 36%',minWidth:0,display:'flex',gap:8,overflowX:'auto',paddingBottom:4}}>
+                    <div style={{display:'flex',gap:8,overflowX:'auto',paddingBottom:4,marginBottom:10,justifyContent: slides.length === 1 ? 'center' : 'flex-start',WebkitOverflowScrolling:'touch'}}>
                       {slides.map(sl => (
-                        <PhotoSlide key={sl.key} photoRef={sl.ref} label={sl.label} />
+                        <PhotoSlide key={sl.key} photoRef={sl.ref} label={sl.label} h={240} />
                       ))}
                     </div>
                   )}
-                  <div style={{flex:1,minWidth:0,display:'grid',gridTemplateColumns:'repeat(2, minmax(0, 1fr))',gap:8,alignContent:'start'}}>
-                    <button className="btn-secondary" style={cb} onClick={() => openEditFromDetail(selected)}>✏️ 編集</button>
-                    {selected.status !== 'sold' && (
-                      <button style={{...cb,border:'1.5px solid #1e293b',background:'#1e293b',color:'#fff'}} onClick={() => { const dv = data.settings?.priceSplitDivisor || 100; const no = selected.mgmtNo || (isLotItem(selected) ? lotMgmtNo(selected, dv) : (selected.purchaseDate && selected.purchasePrice ? generateMgmtNo(selected.purchaseDate, selected.listDate, selected.purchasePrice, dv) : '')); setDraftFor({ ...selected, mgmtNo: no }); }}>📝 出品文</button>
-                    )}
-                    {selected.status !== 'sold' && (
-                      <button className="btn-primary" style={cb} onClick={() => markAsSold(selected)}>🎉 売れた！</button>
-                    )}
-                    {selected.status === 'sold' && (
-                      <button style={{...cb,border:'1.5px solid #E84040',background:'white',color:'#E84040'}}
-                        onClick={() => recordSaleFromDetail(selected)}>💰 売上を記録</button>
-                    )}
+                  <div style={{display:'grid',gridTemplateColumns:'repeat(3, minmax(0, 1fr))',gap:8,alignContent:'start'}}>
                     {selected.status === 'unlisted' && (
                       <button className="btn-secondary" style={cb} onClick={() => markAsListed(selected)}>📱 出品中に</button>
                     )}
                     {selected.status === 'listed' && (
                       <button className="btn-secondary" style={cb} onClick={() => markAsUnlisted(selected)}>📦 未出品に戻す</button>
+                    )}
+                    <button className="btn-secondary" style={cb} onClick={() => openEditFromDetail(selected)}>✏️ 編集</button>
+                    {selected.status !== 'sold' && (
+                      <button style={{...cb,border:'1.5px solid #1e293b',background:'#1e293b',color:'#fff'}} onClick={() => { const dv = data.settings?.priceSplitDivisor || 100; const no = selected.mgmtNo || (isLotItem(selected) ? lotMgmtNo(selected, dv) : (selected.purchaseDate && selected.purchasePrice ? generateMgmtNo(selected.purchaseDate, selected.listDate, selected.purchasePrice, dv) : '')); setDraftFor({ ...selected, mgmtNo: no }); }}>📝 出品文</button>
+                    )}
+                    {selected.status === 'sold' && (
+                      <button style={{...cb,border:'1.5px solid #E84040',background:'white',color:'#E84040'}}
+                        onClick={() => recordSaleFromDetail(selected)}>💰 売上を記録</button>
                     )}
                     {selected.status === 'sold' && (
                       <button className="btn-secondary" style={cb} onClick={() => undoSoldFromDetail(selected)}>↩️ 売却を取消</button>
@@ -11757,6 +11911,9 @@ const InventoryTab = () => {
                     {photoAidOf(selected) && (
                       <button style={{...cb,border:'1.5px solid #2563eb',background:yahooPickOpen?'#dbeafe':'#eff6ff',color:'#1d4ed8'}}
                         onClick={() => setYahooPickOpen(v => !v)}>🖼 仕入れの写真</button>
+                    )}
+                    {selected.status !== 'sold' && (
+                      <button className="btn-primary" style={{...cb,gridColumn:3,gridRow:2}} onClick={() => markAsSold(selected)}>🎉 売れた！</button>
                     )}
                   </div>
                 </div>
@@ -12191,7 +12348,7 @@ const InventoryTab = () => {
                 { label: '写真',         ok: (selected.photos||[]).length > 0,  note: `${(selected.photos||[]).length}枚` },
                 { label: '商品名',       ok: !!selected.productName,             note: null },
                 { label: '見込み売上',   ok: (selected.listPrice||0) > 0,        note: selected.listPrice > 0 ? `¥${formatMoney(selected.listPrice)}` : null },
-                { label: '出品日',       ok: selected.listDate != null,          note: selected.listDate || '未定' },
+                { label: '出品日',       ok: !!selected.listDate,                note: selected.listDate || '未定' },   // 2026-12-13 一覧の数え方（空文字は未入力）に合わせた
                 { label: '説明文',       ok: !!selected.descriptionText,         note: null },
                 { label: 'メルカリ用タイトル', ok: !!selected.englishTitle,      note: null },
               ];
@@ -13935,7 +14092,7 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
   const saleToks = searchTokens(saleQ);
   const filtered = React.useMemo(() => pending.filter(s => (plat === 'all' || platOf(s) === plat) && (!saleToks.length || (h => saleToks.every(t => h.includes(t)))(saleSearchHay(s)))),
     [pending, plat, saleQ]);
-  const pendingTotal = filtered.reduce((a, s) => a + (s.salePrice || 0), 0);
+  const pendingTotal = filtered.reduce((a, s) => a + saleRev(s), 0);
   const isFiltering = plat !== 'all' || saleToks.length > 0;
   const shown = filtered.slice(0, limit);
 
@@ -14701,7 +14858,7 @@ const SalesTab = () => {
       platform: sale.platform || 'メルカリ',
       salePrice: String(sale.salePrice || ''),
       feeRate: sale.feeRate ?? 0.10,
-      shipping: String(sale.shipping ?? CONFIG.ESTIMATED_SHIPPING),
+      shipping: isShipBlankSale(sale) ? '' : String(sale.shipping),   // 2026-12-13 送料未入力は空で出す（800を入れない）
       saleDate: sale.saleDate || today(),
       listDate: sale.listDate || item?.listDate || '',
       platformId: sale.platformId || '',
@@ -14734,9 +14891,30 @@ const SalesTab = () => {
     const raw = form.purchasePrice !== '' ? Number(form.purchasePrice) : Number(selectedItem?.purchasePrice);
     return (isNaN(raw) || raw == null) ? 0 : raw;
   })();
-  const profit = selectedItem
-    ? (netProfitOf(editingSale, effectivePurchasePrice) ?? Math.round(Number(form.salePrice || 0) * (1 - (form.feeRate || 0)) - Number(form.shipping || 0) - effectivePurchasePrice))
-    : 0;
+  // 2026-12-13 送料未入力の売上を編集で開き、送料欄を空のままにしている間は「送料未入力のまま」として扱う
+  //  ・保存しても送料は元の値のまま（空なら空）、「送料未入力」の印も残す。利益は送料を引かない（元の記録に送料の数字が残っている時だけその数字を引く）
+  //  ・金額・手数料率・仕入れ値・紐付け先を変えていなければ、利益は保存済みの値をそのまま使う（開いて保存しただけで1円も変わらないように）
+  //  ・送料欄に数字を入れた時だけ、その送料を引いて「送料未入力」の印を外す
+  const shipKeepBlank = !!editingSale && isShipBlankSale(editingSale) && String(form.shipping ?? '').trim() === '';
+  const keptShip = shipKeepBlank ? Math.max(0, Number(editingSale.shipping) || 0) : 0;
+  const editInputsSame = (() => {
+    if (!editingSale) return false;
+    const it0 = data.inventory.find(i => i.id === editingSale.inventoryId);
+    const pp0raw = editingSale.purchasePrice != null ? Number(editingSale.purchasePrice) : Number(it0?.purchasePrice);
+    const pp0 = (isNaN(pp0raw) || pp0raw == null) ? 0 : pp0raw;
+    return Number(form.salePrice) === (Number(editingSale.salePrice) || 0)
+      && Number(form.feeRate) === Number(editingSale.feeRate ?? 0.10)
+      && (form.inventoryId || '') === (editingSale.inventoryId || '')
+      && effectivePurchasePrice === pp0;
+  })();
+  const profit = (() => {
+    if (!selectedItem) return 0;
+    if (shipKeepBlank && editInputsSame && typeof editingSale.profit === 'number' && isFinite(editingSale.profit)) return editingSale.profit;
+    const np = netProfitOf(editingSale, effectivePurchasePrice);
+    if (np != null) return np;
+    const ship = shipKeepBlank ? keptShip : Number(form.shipping || 0);
+    return Math.round(Number(form.salePrice || 0) * (1 - (form.feeRate || 0)) - ship - effectivePurchasePrice);
+  })();
   // 回転日数（出品日→売却日）
   const calcTurnoverDays = (listDate, saleDate) => {
     if (!listDate || !saleDate) return null;
@@ -14936,7 +15114,11 @@ const SalesTab = () => {
           // ── 編集 ──
           const updated = {
             ...editingSale, ...form,
-            salePrice: Number(form.salePrice), shipping: Number(form.shipping),
+            salePrice: Number(form.salePrice),
+            // 2026-12-13 送料欄が空のまま＝送料は元の値（空）と「送料未入力」の印を残す。数字を入れた時だけその送料にして印を外す
+            ...(shipKeepBlank
+              ? { shipping: editingSale.shipping }
+              : { shipping: Number(form.shipping), ...(editingSale.shippingUnknown ? { shippingUnknown: false } : {}) }),
             purchasePrice: purchasePriceVal, profit, listDate, turnoverDays,
             platformId: form.platformId || '', updatedAt: nowIso,
           };
@@ -15088,21 +15270,25 @@ const SalesTab = () => {
     return (data.inventory||[]).find(i => i.id === s.inventoryId)?.purchasePrice || 0;
   };
   // 集計用：販売価格＋仕入れ値が両方揃っているものだけ
-  const summarySales = validSales.filter(s => (s.salePrice||0) > 0 && getSalePP(s) > 0);
+  const summarySales = validSales.filter(s => isSummarySale(s, _salesInvIdSet, getSalePP(s)));
   // 未完了チェック（バッジ表示用）
-  const isSaleIncomplete = (s) => isRevenueOnlySale(s) ? false : (!(s.salePrice > 0) || !(getSalePP(s) > 0));
+  const isSaleIncomplete = (s) => isRevenueOnlySale(s) ? false : !isSummarySale(s, _salesInvIdSet, getSalePP(s));
   // メール取込の未紐付け売上（売上額のみ集計・利益は未計算）
   const revenueOnlySales = validSales.filter(isRevenueOnlySale);
   const unlinkedPending  = validSales.filter(s => s.needsLink && !s.inventoryId);
-  const unlinkedPendingAmt = unlinkedPending.reduce((a, s) => a + (s.salePrice || 0), 0);
+  const unlinkedPendingAmt = unlinkedPending.reduce((a, s) => a + saleRev(s), 0);
   const noStockSales     = revenueOnlySales.filter(s => !s.needsLink);
   const noShipSales      = validSales.filter(s => s.shippingUnknown);
-  const revenueOnlyTotal = revenueOnlySales.reduce((a, s) => a + (s.salePrice || 0), 0);
+  const revenueOnlyTotal = revenueOnlySales.reduce((a, s) => a + saleRev(s), 0);
   const allRevenueTotal  = summarySales.reduce((a, s) => a + saleRev(s), 0) + revenueOnlyTotal;
   const tradingSales     = validSales.filter(isSaleInProgress);
   const tradingAmt       = tradingSales.reduce((a, s) => a + saleRev(s), 0);
   const [salesSearch, setSalesSearch] = React.useState('');
   const [recentN, setRecentN] = React.useState(8);          // 最近登録した売上の表示数
+  // 2026-12-13 「最近登録した売上」「今月の利益ランキング」は閉じた見出しにして、月次サマリーと売上一覧までの距離を短くした（開け閉めは端末に覚える）
+  const [salesFold, setSalesFold] = React.useState(() => { try { return JSON.parse(localStorage.getItem('nobushop_sales_fold') || '{}') || {}; } catch (e) { return {}; } });
+  const toggleSalesFold = (k) => setSalesFold(p => { const n = { ...p, [k]: !p[k] }; try { localStorage.setItem('nobushop_sales_fold', JSON.stringify(n)); } catch (e) {} return n; });
+  const foldHeadStyle = {width:'100%',display:'flex',alignItems:'center',gap:8,padding:'11px 14px',borderRadius:12,border:'1px solid #e5e7eb',background:'#fff',cursor:'pointer',textAlign:'left',touchAction:'manipulation',WebkitTapHighlightColor:'transparent'};
   const [showAllMonths, setShowAllMonths] = React.useState(false);
   const [salesSort, setSalesSort] = React.useState('new'); // 'new'=売れた日の新しい順 / 'buy'=仕入れ日順
   const [listLimit, setListLimit] = React.useState(40);
@@ -15222,8 +15408,17 @@ const SalesTab = () => {
         {/* 最近登録した売上（登録した時刻の新しい順） */}
         {salesView === 'all' && !_sqWords.length && recentSales.length > 0 && (
           <div style={{marginBottom:12}}>
-            <div className="section-title">最近登録した売上</div>
-            <div className="card" style={{padding:'2px 14px'}}>
+            <button type="button" onClick={() => toggleSalesFold('recent')} aria-expanded={!!salesFold.recent} style={foldHeadStyle}>
+              <span style={{flex:1,minWidth:0}}>
+                <span style={{display:'block',fontSize:13,fontWeight:800,color:'#111'}}>最近登録した売上</span>
+                {!salesFold.recent && (() => { const x0 = recentSales[0]; const it0 = data.inventory.find(i => i.id === x0.inventoryId); return (
+                  <span style={{display:'block',fontSize:11,color:'#888',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                    最新：{_saleTitle(x0, it0)} ¥{formatMoney(x0.salePrice)}（登録 {_regLabel(_regAt(x0))}）
+                  </span>); })()}
+              </span>
+              <span style={{fontSize:12,color:'#2563eb',fontWeight:700,flexShrink:0}}>{salesFold.recent ? '閉じる ▲' : '開く ▼'}</span>
+            </button>
+            {salesFold.recent && <div className="card" style={{padding:'2px 14px',marginTop:6}}>
               {recentSales.slice(0, recentN).map((x, k) => {
                 const it = data.inventory.find(i => i.id === x.inventoryId);
                 const ro = isRevenueOnlySale(x);
@@ -15244,8 +15439,8 @@ const SalesTab = () => {
                   </div>
                 );
               })}
-            </div>
-            {recentSales.length > recentN && (
+            </div>}
+            {salesFold.recent && recentSales.length > recentN && (
               <button onClick={() => setRecentN(n => n + 20)}
                 style={{width:'100%',marginTop:6,padding:'9px',borderRadius:10,border:'1px solid #e5e7eb',background:'#fff',color:'#555',fontSize:12,fontWeight:700,cursor:'pointer'}}>
                 もっと見る
@@ -15271,7 +15466,20 @@ const SalesTab = () => {
         {unrecordedSold.length > 0 && (
           <div style={{background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:12,padding:12,marginBottom:12,fontSize:13}}>
             <div style={{fontWeight:700,color:'#92400e',marginBottom:4}}>⚠️ 売上未記録の商品が{unrecordedSold.length}件あります</div>
-            <div style={{color:'#92400e'}}>「売上登録」から記録してください</div>
+            {/* 2026-12-13 どの商品かを出して、押すとその商品の詳細が開く（前は件数だけで探せなかった） */}
+            {unrecordedSold.slice(0, 5).map(it => (
+              <button key={it.id} type="button" onClick={() => { pendingOpenItemId = it.id; setTab('inventory'); }}
+                style={{width:'100%',display:'flex',alignItems:'center',gap:8,padding:'8px 10px',marginTop:4,borderRadius:10,border:'1px solid #fed7aa',background:'#fff',cursor:'pointer',textAlign:'left',touchAction:'manipulation'}}>
+                <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={36} fallback="📦" />
+                <span style={{flex:1,minWidth:0}}>
+                  <span style={{display:'block',fontSize:13,fontWeight:700,color:'#111',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.brand ? it.brand + ' ' : ''}{it.productName || '（名前なし）'}</span>
+                  <span style={{display:'block',fontSize:11,color:'#92400e',marginTop:1}}>{it.mgmtNo ? it.mgmtNo + '・' : ''}仕入れ ¥{formatMoney(it.purchasePrice || 0)}</span>
+                </span>
+                <span style={{fontSize:12,color:'#2563eb',fontWeight:700,flexShrink:0}}>商品を開く ›</span>
+              </button>
+            ))}
+            {unrecordedSold.length > 5 && <div style={{color:'#92400e',fontSize:11,marginTop:4}}>ほか{unrecordedSold.length - 5}件（在庫タブの「売却済」で見られます）</div>}
+            <div style={{color:'#92400e',fontSize:12,marginTop:6}}>商品を開いて「売上を記録」から記録してください</div>
           </div>
         )}
 
@@ -15388,8 +15596,16 @@ const SalesTab = () => {
           };
           return (
             <div style={{marginBottom:12}}>
-              <div className="section-title">今月の利益ランキング</div>
-              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+              <button type="button" onClick={() => toggleSalesFold('rank')} aria-expanded={!!salesFold.rank} style={foldHeadStyle}>
+                <span style={{flex:1,minWidth:0}}>
+                  <span style={{display:'block',fontSize:13,fontWeight:800,color:'#111'}}>今月の利益ランキング</span>
+                  {!salesFold.rank && <span style={{display:'block',fontSize:11,color:'#888',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                    1位：{top3[0].item?.productName || top3[0].productName || '商品'} {(top3[0].profit||0) >= 0 ? '+' : ''}¥{formatMoney(top3[0].profit)}
+                  </span>}
+                </span>
+                <span style={{fontSize:12,color:'#2563eb',fontWeight:700,flexShrink:0}}>{salesFold.rank ? '閉じる ▲' : '開く ▼'}</span>
+              </button>
+              {salesFold.rank && <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginTop:6}}>
                 <div className="card" style={{padding:'12px 14px'}}>
                   <div style={{fontSize:11,fontWeight:700,color:'#ca8a04',marginBottom:8}}>🏆 トップ {top3.length}件</div>
                   {top3.map((s,i) => <RankRow key={s.id} s={s} rank={i+1} isWorst={false}/>)}
@@ -15398,7 +15614,7 @@ const SalesTab = () => {
                   <div style={{fontSize:11,fontWeight:700,color:'#dc2626',marginBottom:8}}>📉 ワースト {worst3.length}件</div>
                   {worst3.map((s,i) => <RankRow key={s.id} s={s} rank={i+1} isWorst={true}/>)}
                 </div>
-              </div>
+              </div>}
             </div>
           );
         })()}
@@ -16263,7 +16479,7 @@ const SalesTab = () => {
               // リアルタイム利益プレビュー
               const purchaseAmt = Number(inf.itemPriceTaxIn) || 0;
               const estProfit   = slotSalePrice > 0
-                ? Math.round(slotSalePrice * (1 - (Number(form.feeRate)||0.10)) - slotShipping - purchaseAmt)
+                ? Math.round(slotSalePrice * (1 - feeRateOr(form.feeRate, 0.10)) - slotShipping - purchaseAmt)
                 : null;
 
               const saveInlineInv = () => {
@@ -16435,7 +16651,7 @@ const SalesTab = () => {
                           </div>
                           {purchaseAmt > 0 && (
                             <div style={{color:'#888',marginTop:3}}>
-                              ¥{slotSalePrice.toLocaleString()} × {Math.round((1-(Number(form.feeRate)||0.10))*100)}% − 送料¥{slotShipping.toLocaleString()} − 仕入¥{purchaseAmt.toLocaleString()}
+                              ¥{slotSalePrice.toLocaleString()} × {Math.round((1-feeRateOr(form.feeRate, 0.10))*100)}% − 送料¥{slotShipping.toLocaleString()} − 仕入¥{purchaseAmt.toLocaleString()}
                             </div>
                           )}
                         </div>
@@ -16597,7 +16813,9 @@ const SalesTab = () => {
               <div>
                 <label className="field-label">送料 (円)</label>
                 <input type="number" className="input-field" value={form.shipping}
+                  placeholder={editingSale && isShipBlankSale(editingSale) ? '未入力' : ''}
                   onChange={e => setF('shipping', e.target.value)}/>
+                {shipKeepBlank && <div style={{fontSize:10,color:'#c2410c',marginTop:3,lineHeight:1.4}}>空のままなら「送料未入力」のまま保存します</div>}
               </div>
             </div>
             <div style={{marginBottom:12}}>
@@ -16665,7 +16883,7 @@ const SalesTab = () => {
                       <div style={{fontSize:22,fontWeight:700,color: safeProfit >= 0 ? '#16a34a' : '#dc2626'}}>{profitRate}%</div>
                     </div>
                   </div>
-                  <div style={{fontSize:11,color:'#999',marginTop:6}}>仕入れ ¥{ppDisplay} / 手数料 ¥{Math.round(sp * (form.feeRate||0)).toLocaleString()} / 送料 ¥{Number(form.shipping||0).toLocaleString()}</div>
+                  <div style={{fontSize:11,color:'#999',marginTop:6}}>仕入れ ¥{ppDisplay} / 手数料 ¥{Math.round(sp * (form.feeRate||0)).toLocaleString()} / 送料 {shipKeepBlank ? (keptShip > 0 ? `¥${keptShip.toLocaleString()}（未確定）` : '未入力（まだ引いていません）') : `¥${Number(form.shipping||0).toLocaleString()}`}</div>
                 </div>
               );
             })()}
@@ -18036,7 +18254,7 @@ const ExportPanel = ({ data, settings, setSetting, toast, exportAll, exportCSV, 
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
           <div>
             <div style={{fontWeight:700,fontSize:15}}>📜 古物台帳</div>
-            <div style={{fontSize:12,color:'#999',marginTop:2}}>在庫 {data.inventory.length}件（売却済 {data.sales.length}件含む）</div>
+            <div style={{fontSize:12,color:'#999',marginTop:2}}>在庫 {data.inventory.length}件（売却済 {data.inventory.filter(i => i.status === 'sold').length}件含む）</div>
           </div>
           <button className="btn-secondary" style={{padding:'7px 14px',fontSize:13}} onClick={exportKobotsuCSV}>CSVのみ</button>
         </div>
@@ -18157,7 +18375,7 @@ const ExportPanel = ({ data, settings, setSetting, toast, exportAll, exportCSV, 
           ['純利益', ({sale,item}) => {
             if (!sale) return '−';
             const pp = (sale.purchasePrice||0) > 0 ? sale.purchasePrice : (item.purchasePrice||0);
-            const profit = sale.profit ?? Math.round(sale.salePrice*(1-(sale.feeRate||0.1)) - (sale.shipping||0) - pp);
+            const profit = sale.profit ?? Math.round(sale.salePrice*(1-feeRateOr(sale.feeRate, 0.1)) - (sale.shipping||0) - pp);
             return `¥${formatMoney(profit)}`;
           }],
           ['販路', ({sale}) => sale?.platform||'−'],
@@ -23640,11 +23858,12 @@ const App = () => {
 
   // ── ナビバッジ用集計 ──
   const navBadgeArrival = countPendingArrivalBoxes(data.inventory, data.settings);
-  const navBadgeInventory = (data.inventory||[]).filter(i => i.status === 'unlisted').length;
-  const _soldNavIds = new Set((data.inventory||[]).filter(i => i.status === 'sold').map(i => i.id));
-  const _recordedNavIds = new Set((data.sales||[]).map(s => s.inventoryId).filter(Boolean));
-  const navBadgeSales = [..._soldNavIds].filter(id => !_recordedNavIds.has(id)).length;
-  const navBadgeOther = (data.inventory||[]).filter(i => i.priceUnconfirmed).length;
+  // 2026-12-13 赤い数字はホームの「やること」と同じ数え方に：在庫＝在庫タブで片づける物の合計、売上＝未紐付け＋送料未入力（同じ売上は1回）、その他＝出さない
+  //  （前は 在庫＝未出品の数、売上＝売却済みで売上なし、その他＝金額未確定 で、ホームのどの数とも合わなかった）
+  const _navTodo = React.useMemo(() => computeTodoCounts(data), [data.inventory, data.sales, data.claudeProposals, data.storePending]);
+  const navBadgeInventory = _navTodo.inventoryTotal;
+  const navBadgeSales = _navTodo.salesTotal;
+  const navBadgeOther = 0;
 
   return (
     <AppContext.Provider value={{ data, setData, fullData, setFullDataRaw, dataRef, tab, setTab, editingItem, setEditingItem, dbStatus, dbError, syncStatus, lastSyncTime, syncError, manualSync, currentUser, switchUser, userProfile, setUserProfile, pendingSaleItemId, setPendingSaleItemId, pendingEditSaleId, setPendingEditSaleId, pendingReturnTab, setPendingReturnTab, pendingReturnSection, setPendingReturnSection, pendingInventoryFilter, setPendingInventoryFilter, pendingInventoryScrollY, setPendingInventoryScrollY, mercariItem, setMercariItem, salesFocusBatch, setSalesFocusBatch, pendingStorePurchase, setPendingStorePurchase }}>
