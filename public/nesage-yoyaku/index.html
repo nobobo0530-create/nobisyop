@@ -808,10 +808,30 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     if(r.note) h+='<div class="note">'+esc(r.note)+'</div>';
     if(r.status==='waiting') h+='<button class="cancel" data-id="'+r.id+'">この予約を取り消す</button>';
     if(r.status==='failed'&&!RETRIED[r.id]) h+='<button class="retry" data-id="'+r.id+'">もう一度やる（今すぐ）</button>';
+    // ラクマ値下げで一部できなかった回：できなかった物だけを、ラクマ値下げの一覧で選び直す（2026-12-13。Claude の利用上限で35点が残った。済んだ物は選ばない）
+    if(rnm&&!r.conly&&r.status==='done'&&T.ng>0&&!rnRedone(r)) h+='<button class="retry rnre" data-id="'+r.id+'">できなかった '+T.ng+'点を選び直す</button>';
     if(r.retryOf) h+='<div class="note">やり直しの予約です</div>';
     return h+'</div>';
   }
   var RETRIED={}, LASTRS=[], SEEN=0;
+  // ラクマ値下げ：できなかった物を、あとの予約にもう入れたか（入れていれば「選び直す」は出さない）
+  function rnLeft(r){ return (r.results||[]).filter(function(x){ return !x.ok&&x.id; }).map(function(x){ return x.id; }); }
+  function rnRedone(r){ var L=rnLeft(r); return !L.length||LASTRS.some(function(q){ return q.kind==='rnesage'&&q.id!==r.id&&q.status!=='cancelled'&&q.at>r.at&&(q.items||[]).some(function(x){ return L.indexOf(x.id)>=0; }); }); }
+  function rnRepick(r){
+    var left=rnLeft(r);
+    var go=function(){
+      if(rnMode!=='nesage') $('rnKinds').querySelector('[data-k=nesage]').click();
+      for(var k in RNSEL) delete RNSEL[k];
+      var miss=0, n=0;
+      left.forEach(function(id){ var it=byId(RITEMS,id); if(!it||it.st===2||HIDE.rn[id]){ miss++; return; } if(n<RNMAX){ RNSEL[id]=1; n++; } });
+      $('rnQ').value=''; rnQs='';
+      var all=rnAll(), last=-1; all.forEach(function(x,i){ if(RNSEL[x.id]) last=i; }); if(last>=rnShown) rnShown=Math.ceil((last+1)/30)*30;
+      $('doneMsg').hidden=true; setTab('rn'); rnRender();
+      $('rnQmsg').textContent='前の回でできなかった '+n+'点を選びました（一覧で色が付いている物）。値段とコメントの設定を確かめてから予約してください。'+(miss?'（今の一覧に無い '+miss+'点は外しました）':'');
+      window.scrollTo(0,0);
+    };
+    if(RITEMS.length) go(); else rnLoad().then(go);
+  }
   // 結果タブを最後に見た時刻（まだ見ていない「できなかった物」があれば、結果のバッジを赤い「!」にする）
   try{ SEEN=+localStorage.getItem('nesageSeen')||0; if(!SEEN){ SEEN=Date.now(); localStorage.setItem('nesageSeen',String(SEEN)); } }catch(e){ SEEN=Date.now(); }
   function render(d){
@@ -837,7 +857,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     if(past.length) h+='<div class="sh" style="margin:20px 0 0;font-size:14px;color:var(--sub)">終わった予約</div>'+past.map(card).join('');
     if(can.length) h+='<details class="old"><summary>取り消した予約（'+can.length+'件）</summary>'+can.map(card).join('')+'</details>';
     $('list').innerHTML=h;
-    [].forEach.call($('list').querySelectorAll('.retry'),function(b){ b.onclick=function(){ retryAsk(b); }; });
+    [].forEach.call($('list').querySelectorAll('.retry'),function(b){ b.onclick=function(){ if(b.classList.contains('rnre')) rnRepick(RSBY[b.getAttribute('data-id')]||{}); else retryAsk(b); }; });
     [].forEach.call($('list').querySelectorAll('.cancel'),function(b){ b.onclick=function(){ b.disabled=true; b.textContent='取り消しています…'; api('POST',{action:'cancel',id:b.getAttribute('data-id')}).then(load,function(e){ b.disabled=false; b.textContent=e.message; }); }; });
     busyRender(rs);
     var live=d.macSeenAt&&(Date.now()-new Date(d.macSeenAt))<40*60000;
