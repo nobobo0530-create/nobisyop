@@ -1,4 +1,4 @@
-/*APP_SRC_SHA256:67d1de93a047362628c2ce1449ccdc8d8e1d7ba49417c89e16ee04e43ffbb8a7*/
+/*APP_SRC_SHA256:7e974b85fbca03d4cbfc197085d4cdd780050c321afe490eab049438e58b49ac*/
 // ============================================================
 // ★ 日本語の変換が途中で切れないようにする（2026-12-05 ユーザー：「変換できなくなるバグが多すぎる。絶対ならないようにして」）
 //   原因：文字を打つたびに画面全体（在庫の一覧など）を描き直すため、iPhone の変換中の文字が確定・消去されてしまう。
@@ -1218,7 +1218,8 @@ setPendingSaleItemId(item.id);setTab('sales');toast('✅ 売却済みに変更�
 const openEditFromDetail=item=>{// ★ 編集前の状態を保存（戻り時にフィルター・スクロール位置を復元するため）
 setPendingReturnTab('inventory');setPendingInventoryFilter(filter);// 現在のタブ（未出品/出品中/売却済）
 setPendingInventoryScrollY(window.scrollY);// 現在のスクロール位置
-setEditingItem(item);setTab('purchase');setSelected(null);};const recordSaleFromDetail=item=>{setSelected(null);setPendingSaleItemId(item.id);setTab('sales');};const undoSoldFromDetail=item=>{if(!window.confirm('売却済みを取り消して「出品中」に戻しますか？'))return;const updated=data.inventory.map(i=>i.id===item.id?{...i,status:'listed'}:i);setData({...data,inventory:updated});setSelected(null);toast('↩️ 出品中に戻しました');};const startSplitFromDetail=item=>{const n=2;const base=Math.floor((item.purchasePrice||0)/n);const rem=(item.purchasePrice||0)-base*n;setSplitCount(n);// 題名は空で始める（2026-11-22 ユーザー指定：分割前の題名が入っていると、消してから打つ手間になる。分割前の題名は「✂️ 分割前」に残る）
+setEditingItem(item);setTab('purchase');setSelected(null);};const recordSaleFromDetail=item=>{setSelected(null);setPendingSaleItemId(item.id);setTab('sales');};const undoSoldFromDetail=item=>{// 売上が結びついたまま「出品中」に戻すと、売上はあるのに売れていない在庫になる（2026-12-14）。売上の側で外してもらう
+const linkedSale=(data.sales||[]).find(s=>s.inventoryId===item.id);if(linkedSale){window.alert(`この在庫には売上（${linkedSale.platform||''} ¥${Number(linkedSale.salePrice||0).toLocaleString()}）が結びついています。\n売却を取り消す時は、先に売上の側で結びつけを外してください。`);return;}if(!window.confirm('売却済みを取り消して「出品中」に戻しますか？'))return;const updated=data.inventory.map(i=>i.id===item.id?{...i,status:'listed'}:i);setData({...data,inventory:updated});setSelected(null);toast('↩️ 出品中に戻しました');};const startSplitFromDetail=item=>{const n=2;const base=Math.floor((item.purchasePrice||0)/n);const rem=(item.purchasePrice||0)-base*n;setSplitCount(n);// 題名は空で始める（2026-11-22 ユーザー指定：分割前の題名が入っていると、消してから打つ手間になる。分割前の題名は「✂️ 分割前」に残る）
 setSplitItems(Array.from({length:n},(_,i)=>({productName:'',purchasePrice:String(i===n-1?base+rem:base)})));setSplitCommon(placeholderDefaults(item));setSplitMode(true);};// 商品詳細からの項目タップ編集（updatedAt は setData が編集した行に刻む）
 const saveInlineField=patch=>{if(!selected)return;let merged=null;const updated=data.inventory.map(i=>{if(i.id!==selected.id)return i;merged={...i,...patch};// 出品日・仕入れ日・仕入れ値をここで直した時は、管理番号も作り直す（2026-11-19：出品日を入れても 0000 のままだった）
 if(['listDate','purchaseDate','purchasePrice'].some(k=>k in patch))merged.mgmtNo=mgmtNoAfterChange(i,merged,data.settings?.priceSplitDivisor||100,data.inventory);// もう出品していた物の番号が変わった時は、前の番号を残す（出品ページに前の番号が書いてあるかもしれない。検索で使う）

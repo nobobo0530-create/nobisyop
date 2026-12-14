@@ -9153,6 +9153,12 @@ const InventoryTab = () => {
     setTab('sales');
   };
   const undoSoldFromDetail = (item) => {
+    // 売上が結びついたまま「出品中」に戻すと、売上はあるのに売れていない在庫になる（2026-12-14）。売上の側で外してもらう
+    const linkedSale = (data.sales || []).find(s => s.inventoryId === item.id);
+    if (linkedSale) {
+      window.alert(`この在庫には売上（${linkedSale.platform || ''} ¥${Number(linkedSale.salePrice || 0).toLocaleString()}）が結びついています。\n売却を取り消す時は、先に売上の側で結びつけを外してください。`);
+      return;
+    }
     if (!window.confirm('売却済みを取り消して「出品中」に戻しますか？')) return;
     const updated = data.inventory.map(i => i.id === item.id ? { ...i, status: 'listed' } : i);
     setData({ ...data, inventory: updated });
