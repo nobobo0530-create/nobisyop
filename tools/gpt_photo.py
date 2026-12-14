@@ -9,6 +9,8 @@
   gpt_photo.py match <元.jpg> <出来た.jpg> <保存先.jpg>   商品の色と明るさを元の写真に合わせる
   gpt_photo.py wbclaim             スマホの下書き作成アプリから来た「ChatGPT で白抜き」の依頼を1件取る（写真を Mac に置く）
   gpt_photo.py wbput <wid> <n> <出来た.jpg>   n枚目の出来た絵をスマホへ返す
+  gpt_photo.py wbrecv <wid> <n>    n枚目の受け取り口を開き、ページで動かす JavaScript を出す（recv＋js）
+  gpt_photo.py wbdone <wid> <n>    受け取った n枚目の色を元に合わせて、スマホへ返す（match＋wbput）
   gpt_photo.py wbskip <wid> <n>    n枚目は使える絵が出来なかった、と控える
   gpt_photo.py wbfinish <wid> <done|failed> <一言>   依頼を終わらせる（Mac に置いた写真も消す）
   gpt_photo.py check <元.jpg> <出来た.jpg> <見比べ.jpg>   2枚を横に並べた見比べ用の絵を作る
@@ -271,6 +273,32 @@ def cmd_wbput(wid, n, path):
     print('OK %d枚目を返しました（%d / %d）' % (n, len(st['sent']) + len(st['none']), st['count']))
 
 
+def cmd_wbrecv(wid, n):
+    """受け取り口を開き、ページで動かす JavaScript を出す（recv と js を1回で）"""
+    _wbstate(wid)
+    cmd_recv(_wbdir(wid) + 'gpt_%d.jpg' % int(n))
+    print(JS)
+
+
+def cmd_wbdone(wid, n):
+    """受け取った絵の色を元の写真に合わせて、すぐスマホへ返す（match と wbput を1回で）"""
+    n = int(n)
+    d = _wbdir(wid)
+    got, src, out = d + 'gpt_%d.jpg' % n, d + 'src_%02d.jpg' % n, d + 'out_%d.jpg' % n
+    for _ in range(40):          # 受け取りが終わるのを最大12秒待つ
+        if os.path.exists(got) and os.path.getsize(got) > 20000 and not alive():
+            break
+        time.sleep(0.3)
+    if not os.path.exists(got):
+        sys.exit('ERROR %d枚目の絵がまだ届いていません（ページで JavaScript を動かしたかを見る。だめなら wbskip）' % n)
+    try:
+        cmd_match(src, got, out)
+    except Exception as e:  # noqa: BLE001  色合わせに失敗しても、絵は返す
+        print('色合わせはできませんでした（%s）。ChatGPT の絵をそのまま返します' % e)
+        out = got
+    cmd_wbput(wid, n, out if os.path.exists(out) else got)
+
+
 def cmd_wbskip(wid, n):
     import json
     n = int(n)
@@ -330,6 +358,10 @@ if __name__ == '__main__':
         cmd_wbclaim()
     elif a[:1] == ['wbput'] and len(a) == 4:
         cmd_wbput(a[1], a[2], a[3])
+    elif a[:1] == ['wbrecv'] and len(a) == 3:
+        cmd_wbrecv(a[1], a[2])
+    elif a[:1] == ['wbdone'] and len(a) == 3:
+        cmd_wbdone(a[1], a[2])
     elif a[:1] == ['wbskip'] and len(a) == 3:
         cmd_wbskip(a[1], a[2])
     elif a[:1] == ['wbfinish'] and len(a) == 4:
