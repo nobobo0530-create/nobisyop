@@ -344,7 +344,7 @@ elif cmd == 'cands':
         sys.path.insert(0, os.path.expanduser('~/Documents/nobushop_mail'))
         import match_photo as MP
         from PIL import Image, ImageDraw
-        th = MP.inv_thumbs([it['id'] for _, _, it in rows])
+        th = MP.inv_thumbs([it['id'] for _, _, it in rows], {it['id']: it.get('updatedAt') for _, _, it in rows})   # 直された在庫は写真を取り直す（2枚目に実物の写真が入ることがある）
         cell = 300; cols = 4
         cells = []
         for n, (_, _, it) in enumerate(rows, 1):
