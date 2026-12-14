@@ -352,6 +352,16 @@ def low_start(r):
     return r.get('mode') == 'auction' and (int(r.get('start') or 0) < YLOW or bool(ONEYEN.search(r.get('title') or '')))
 
 
+def still_relisted(done, aid, end):
+    """再出品した物が、まだ出ている（＝一覧に出さない）か。再出品しても商品IDは変わらないので、控えにあるだけでは決めない。
+    控えた時刻より後に、また落札者なしで終わっていれば、もう一度出せる物（2026-12-14：12/7〜9 に再出品した83点が 12/13 に終わったのに、一覧に出なかった）"""
+    d = done.get(aid)
+    if not d:
+        return False
+    e = (end or '').replace('T', ' ')[:16]
+    return not (e and e > (d.get('at') or ''))
+
+
 def cmd_list(dry=False):
     pages = sorted(f for f in os.listdir(RECV) if f.startswith('page_')) if os.path.isdir(RECV) else []
     if not pages:
@@ -374,7 +384,7 @@ def cmd_list(dry=False):
     items, out = [], {'再出品済み': [], '今ヤフオクに同じ題名で出品中': [], 'ヤフオクで落札済みの題名': [], '在庫が売却済み': [], '売れた物かもしれない': [],
                        '売れていないか確かめられない': [], '再出品の画面が開けない': [], '1円スタートなど（自分で出品する物）': []}
     for r in rows:
-        if r['id'] in done:
+        if still_relisted(done, r['id'], end_iso(r['end'])):
             out['再出品済み'].append(r); continue
         if r['title'] in live:
             out['今ヤフオクに同じ題名で出品中'].append(r); continue
@@ -396,7 +406,7 @@ def cmd_list(dry=False):
     items.sort(key=lambda x: x['end'], reverse=True)
     os.makedirs(D, exist_ok=True)
     json.dump({'at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'items': items,
-               'all': {x['id']: {'title': x['title'], 'mgmt': x.get('mgmt') or '', 'thumb': x.get('thumb') or ''} for x in rows},
+               'all': {x['id']: {'title': x['title'], 'mgmt': x.get('mgmt') or '', 'thumb': x.get('thumb') or '', 'end': end_iso(x['end'])} for x in rows},
                'out': {k: [{'id': x['id'], 'title': x['title'], 'mgmt': x.get('mgmt')} for x in v] for k, v in out.items()}},
               open(D + 'items.json', 'w'), ensure_ascii=False, indent=1)
     cnt = len(items)
@@ -457,7 +467,7 @@ def cmd_live(n):
 
 def cmd_check(aid, mgmt):
     """出す直前の確かめ。題名は一覧の控えから取る。管理番号は、再出品の画面から読んだ物（無ければ控え）"""
-    if aid in load(D + 'relisted.json', {}):
+    if still_relisted(load(D + 'relisted.json', {}), aid, ((load(D + 'items.json', {}).get('all') or {}).get(aid) or {}).get('end')):
         print('STOP もう再出品した物です'); return
     lv = load(D + 'live.json', {})
     if not lv or time.time() - (lv.get('at') or 0) > 3 * 3600:
