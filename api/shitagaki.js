@@ -14,6 +14,8 @@
 // 背景の白抜き（2026-12-07 ユーザー「写真を選んだ後、白抜きする写真も選んでから、白抜きした画像を見れるように」）
 //   スマホ：POST wbphoto {wid,n,data} → POST wbsubmit {wid,count} → GET ?wb=<wid>（進み具合）→ GET ?wbres=1&wid=&n= → POST wbpurge {wid}
 //   Mac   ：POST wbclaim → GET ?wbsrc=1&wid=&n= → POST wbresult {wid,n,ok,data} → POST wbfinish {wid,status,note}
+//   ChatGPT で白抜き（実験。2026-12-14）：スマホが wbsubmit に gpt:true を付ける（3枚まで）→ その依頼は Mac の白抜き（Vision）は取らず、
+//   値下げの見回り（Claude）が wbclaim {gpt:true} で取り、ChatGPT に頼んだ絵を wbresult で返す。待ちの数は gptWaiting
 //   行は app_settings 'whitebg'（依頼の一覧）と 'wbP_<wid>_<n>'（元の写真）・'wbR_<wid>_<n>'（白くした写真）。見終わったら消す
 
 import { createHash } from 'node:crypto';
@@ -172,16 +174,17 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, data: p.data });
       }
       const wbl = await wbLoad();
-      const wbw = wbl.jobs.filter(j => j.status === 'waiting').length;
+      const wbw = wbl.jobs.filter(j => j.status === 'waiting' && !j.gpt).length;
+      const gptw = wbl.jobs.filter(j => j.status === 'waiting' && j.gpt).length;
       // Mac の白抜き見張り用の軽い問い合わせ（下書きの行は読まない）
-      if (q.wbq) return res.status(200).json({ ok: true, wbWaiting: wbw, wbHot: wbIsHot(wbl) });
+      if (q.wbq) return res.status(200).json({ ok: true, wbWaiting: wbw, gptWaiting: gptw, wbHot: wbIsHot(wbl) });
       // Mac の見張り（15秒おき）用：下書きの待ちがあるかだけ（2026-12-09。丸ごとだと1回約270KB）
       if (q.poll) {
         const jobs = ((await load()).jobs || []).filter(j => j.status === 'waiting' || j.pickState === 'waiting')
           .map(j => ({ id: j.id, status: j.status, pickState: j.pickState || null }));
-        return res.status(200).json({ ok: true, jobs, wbWaiting: wbw, wbHot: wbIsHot(wbl), now: nowIso() });
+        return res.status(200).json({ ok: true, jobs, wbWaiting: wbw, gptWaiting: gptw, wbHot: wbIsHot(wbl), now: nowIso() });
       }
-      return res.status(200).json({ ok: true, ...(await load()), wbWaiting: wbw, wbHot: wbIsHot(wbl), now: nowIso() });
+      return res.status(200).json({ ok: true, ...(await load()), wbWaiting: wbw, gptWaiting: gptw, wbHot: wbIsHot(wbl), now: nowIso() });
     }
     if (req.method !== 'POST') return res.status(405).json({ ok: false });
     const b = req.body || {};
@@ -239,7 +242,9 @@ export default async function handler(req, res) {
         const count = Number(b.count);
         if (!okWid(b.wid) || !(count >= 1 && count <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の枚数が違います' });
         if (j) return res.status(409).json({ ok: false, error: 'もう受け付けています' });
-        w.jobs.unshift({ id: b.wid, count, status: 'waiting', done: 0, createdAt: nowIso() });
+        const gpt = b.gpt === true;
+        if (gpt && count > 3) return res.status(400).json({ ok: false, error: 'ChatGPT の白抜きは1回に3枚までです' });
+        w.jobs.unshift({ id: b.wid, count, status: 'waiting', done: 0, createdAt: nowIso(), ...(gpt ? { gpt: true } : {}) });
         w.hotAt = nowIso();
         await wbSave(w);
         return res.status(200).json({ ok: true });
@@ -248,12 +253,13 @@ export default async function handler(req, res) {
         const now = Date.now();
         // 10分たっても終わらない「白抜き中」と、2時間たっても見に来ない依頼は止まった扱い（写真も消す）
         for (const x of w.jobs) {
-          if ((x.status === 'running' && now - new Date(x.startedAt) > 10 * 60 * 1000) || (x.status === 'waiting' && now - new Date(x.createdAt) > 120 * 60 * 1000)) {
+          if ((x.status === 'running' && now - new Date(x.startedAt) > (x.gpt ? 25 : 10) * 60 * 1000) || (x.status === 'waiting' && now - new Date(x.createdAt) > 120 * 60 * 1000)) {
             x.status = 'failed'; x.finishedAt = nowIso(); x.note = '途中で止まりました。もう一度押してください';
             await wbPurge(x.id, x.count, ['P']);
           }
         }
-        const due = w.jobs.filter(x => x.status === 'waiting').sort((x, y) => (x.createdAt > y.createdAt ? 1 : -1))[0];
+        const wantGpt = b.gpt === true;   // ChatGPT の依頼は Claude の見回りだけが取る。Mac の白抜き（Vision）には渡さない
+        const due = w.jobs.filter(x => x.status === 'waiting' && !!x.gpt === wantGpt).sort((x, y) => (x.createdAt > y.createdAt ? 1 : -1))[0];
         if (due) { due.status = 'running'; due.startedAt = nowIso(); }
         await wbSave(w);
         return res.status(200).json({ ok: true, job: due || null });

@@ -80,12 +80,17 @@ if cmd == 'claim':
                 import subprocess
                 subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'whitebg', 'wb_watch.py')],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
-            return any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in g.get('jobs', []))
+            # 下書き作成アプリの「ChatGPT で白抜き」（2026-12-14 実験）は Claude が ChatGPT に頼むので、ここでは知らせるだけ。
+            # スマホの画面で待っているので、下書きより先に出す
+            if g.get('gptWaiting'):
+                return 'GPTWB'
+            return 'DRAFT' if any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in g.get('jobs', [])) else False
         except Exception:
             return False
     while not r.get('reservation') and not r.get('running') and not r.get('refresh') and not r.get('yrefresh') and time.time() < end:
-        if draft_waiting():
-            print('DRAFT'); sys.exit(0)
+        dw = draft_waiting()
+        if dw:
+            print(dw); sys.exit(0)
         time.sleep(15)
         try:
             g = call('GET', None, '?poll=1')  # 待っている予約だけの軽い形（2026-12-09。丸ごとは1回約370KBで Vercel の転送量を使い切りかけた）

@@ -7,6 +7,10 @@
                                    （最後に出来た絵を JPEG にして、受け取り口へ渡す）
   gpt_photo.py prompt              ChatGPT に書く頼み文を出す
   gpt_photo.py match <元.jpg> <出来た.jpg> <保存先.jpg>   商品の色と明るさを元の写真に合わせる
+  gpt_photo.py wbclaim             スマホの下書き作成アプリから来た「ChatGPT で白抜き」の依頼を1件取る（写真を Mac に置く）
+  gpt_photo.py wbput <wid> <n> <出来た.jpg>   n枚目の出来た絵をスマホへ返す
+  gpt_photo.py wbskip <wid> <n>    n枚目は使える絵が出来なかった、と控える
+  gpt_photo.py wbfinish <wid> <done|failed> <一言>   依頼を終わらせる（Mac に置いた写真も消す）
   gpt_photo.py check <元.jpg> <出来た.jpg> <見比べ.jpg>   2枚を横に並べた見比べ用の絵を作る
 
 写真は Claude を通らずに Mac へ渡る（タブが 127.0.0.1 へ自分で移る）。
@@ -16,6 +20,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 PORT = 38919
@@ -197,6 +202,105 @@ def cmd_match(orig, got, out):
     print('OK %s\n%s\n見比べ（左が元・右が出来た絵）：%s' % (out, note, cmp_path))
 
 
+# ---------- スマホの下書き作成アプリからの依頼（2026-12-14 実験） ----------
+WBAPI = 'https://nobisyop.vercel.app/api/shitagaki'
+WID = __import__('re').compile(r'^w[0-9a-z]{6,14}$')
+
+
+def _wbcall(method, body=None, qs=''):
+    import json
+    key = open(os.path.expanduser('~/Documents/nobushop_mail/nesage/key.txt')).read().strip()
+    req = urllib.request.Request(WBAPI + qs, method=method, headers={'Content-Type': 'application/json', 'x-nesage-key': key},
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        return json.loads(urllib.request.urlopen(req, timeout=60).read())
+    except urllib.error.HTTPError as e:
+        sys.exit('ERROR %s %s' % (e.code, e.read()[:200].decode('utf-8', 'replace')))
+    except Exception as e:  # noqa: BLE001
+        sys.exit('ERROR %s' % e)
+
+
+def _wbdir(wid):
+    assert WID.match(wid), '依頼の番号の形が違う'
+    return D + 'wb_' + wid + '/'
+
+
+def cmd_wbclaim():
+    import json
+    j = _wbcall('POST', {'action': 'wbclaim', 'gpt': True}).get('job')
+    if not j:
+        print('NONE'); return
+    wid, count = j['id'], int(j['count'])
+    d = _wbdir(wid); os.makedirs(d, exist_ok=True)
+    paths = []
+    try:
+        for n in range(1, count + 1):
+            p = d + 'src_%02d.jpg' % n
+            open(p, 'wb').write(base64.b64decode(_wbcall('GET', None, '?wbsrc=1&wid=%s&n=%d' % (wid, n))['data']))
+            paths.append(p)
+    except SystemExit as e:
+        _wbcall('POST', {'action': 'wbfinish', 'wid': wid, 'status': 'failed', 'note': '写真を受け取れませんでした。もう一度押してください'})
+        sys.exit(str(e))
+    json.dump({'count': count, 'sent': [], 'none': []}, open(d + 'state.json', 'w'))
+    print(json.dumps({'wid': wid, 'count': count, 'dir': d, 'src': paths}, ensure_ascii=False))
+
+
+def _wbstate(wid):
+    import json
+    p = _wbdir(wid) + 'state.json'
+    try:
+        return p, json.load(open(p))
+    except (OSError, ValueError):
+        sys.exit('ERROR その依頼の控えがありません（先に wbclaim）')
+
+
+def cmd_wbput(wid, n, path):
+    import json
+    n = int(n)
+    p, st = _wbstate(wid)
+    if not (1 <= n <= st['count']):
+        sys.exit('ERROR 写真の番号が違います')
+    raw = open(path, 'rb').read()
+    if raw[:3] != b'\xff\xd8\xff' or len(raw) > 2_200_000:
+        sys.exit('ERROR JPEG ではないか、大きすぎます')
+    if n not in st['sent']:
+        st['sent'].append(n)
+    st['none'] = [x for x in st['none'] if x != n]
+    _wbcall('POST', {'action': 'wbresult', 'wid': wid, 'n': n, 'ok': 1, 'done': len(st['sent']) + len(st['none']), 'data': base64.b64encode(raw).decode()})
+    json.dump(st, open(p, 'w'))
+    print('OK %d枚目を返しました（%d / %d）' % (n, len(st['sent']) + len(st['none']), st['count']))
+
+
+def cmd_wbskip(wid, n):
+    import json
+    n = int(n)
+    p, st = _wbstate(wid)
+    if not (1 <= n <= st['count']):
+        sys.exit('ERROR 写真の番号が違います')
+    if n not in st['none'] and n not in st['sent']:
+        st['none'].append(n)
+    json.dump(st, open(p, 'w'))
+    print('OK %d枚目は「出来なかった」と控えました' % n)
+
+
+def cmd_wbfinish(wid, status, note):
+    p, st = _wbstate(wid)
+    none = sorted(set(st['none']) | (set(range(1, st['count'] + 1)) - set(st['sent'])))
+    status = 'failed' if status == 'failed' or not st['sent'] else 'done'
+    _wbcall('POST', {'action': 'wbfinish', 'wid': wid, 'status': status, 'none': none, 'note': str(note)[:190]})
+    d = _wbdir(wid)
+    for f in os.listdir(d):   # 写真は Mac に残さない（元はスマホにある）
+        try:
+            os.remove(d + f)
+        except OSError:
+            pass
+    try:
+        os.rmdir(d)
+    except OSError:
+        pass
+    print('OK 依頼を終わらせました（%s。返した絵 %d枚・出来なかった %d枚）' % (status, len(st['sent']), len(none)))
+
+
 def cmd_check(a, b, out):
     """元と出来た絵を、同じ高さで横に並べる（sips だけで作る）。"""
     import tempfile
@@ -222,6 +326,14 @@ if __name__ == '__main__':
         print(PROMPT)
     elif a[:1] == ['match'] and len(a) == 4:
         cmd_match(a[1], a[2], a[3])
+    elif a[:1] == ['wbclaim']:
+        cmd_wbclaim()
+    elif a[:1] == ['wbput'] and len(a) == 4:
+        cmd_wbput(a[1], a[2], a[3])
+    elif a[:1] == ['wbskip'] and len(a) == 3:
+        cmd_wbskip(a[1], a[2])
+    elif a[:1] == ['wbfinish'] and len(a) == 4:
+        cmd_wbfinish(a[1], a[2], a[3])
     elif a[:1] == ['check'] and len(a) == 4:
         cmd_check(a[1], a[2], a[3])
     else:
