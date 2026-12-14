@@ -27,9 +27,11 @@ def main():
 
 
 def run(j):
+    global T0
     # 2026-12-07：受け取り・送り返しは4枚ずつ同時に、白くするのは1回の起動でまとめて（前は1枚ずつ順番で遅かった）
     from concurrent.futures import ThreadPoolExecutor
     import threading
+    import time as _t; T0 = _t.time()
     wid, count = j['id'], int(j['count'])
     d = WORK + wid + '/'; os.makedirs(d, exist_ok=True)
     exe = whitebg.binary()
@@ -61,6 +63,12 @@ def run(j):
         none = [n for n, ok in zip(range(1, count + 1), oks) if not ok]
         call('POST', {'action': 'wbfinish', 'wid': wid, 'status': 'done', 'none': none, 'note': '%d枚中 %d枚を白くしました' % (count, got)})
         print('WB %s %d/%d' % (wid, got, count))
+        try:   # かかった時間の控え（2026-12-14。遅いと言われた時に、どこで待ったかを見るため。写真は残さない）
+            import time as _t
+            open(os.path.expanduser('~/Documents/nobushop_mail/whitebg_jobs.log'), 'a').write('%s %s %d枚 白くした%d枚 Mac側%.1f秒 %s\n' % (
+                _t.strftime('%m/%d %H:%M:%S'), wid, count, got, _t.time() - T0, ' / '.join(lines)[:200]))
+        except Exception:
+            pass
     except Exception as e:  # noqa: BLE001
         try:
             call('POST', {'action': 'wbfinish', 'wid': wid, 'status': 'failed', 'note': ('白抜きの途中で止まりました：%s' % e)[:150]})
