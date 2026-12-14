@@ -362,6 +362,55 @@ def still_relisted(done, aid, end):
     return not (e and e > (d.get('at') or ''))
 
 
+def _page(url):
+    """公開ページを読む → (status, 本文)。404 でも本文を返す。読めなければ (0, '')"""
+    try:
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15'}), timeout=30)
+            return r.status, r.read().decode('utf-8', 'replace')
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode('utf-8', 'replace')
+    except Exception:  # noqa: BLE001
+        return 0, ''
+
+
+def cross_sold_ids(triples):
+    """[(ヤフオクID, 同じ物の他サイトの出品URL, 売れていないと見た理由)] → {ヤフオクID: 'sold'|'gone'}（販売中・読めなかった物は入れない）
+    ラクマ：ページに SOLD OUT がある／「購入に進む」が無い → sold。ページが無い（404）で、根拠がその出品だけだった時 → gone（確かめられない側へ）。
+    メルカリ：その出品の商品IDが売上の記録にあれば sold。"""
+    from concurrent.futures import ThreadPoolExecutor
+    _load_guard()
+    pids = {str(x.get('platformId') or '') for x in _SALES} | {str(x.get('id') or '').replace('mail_mercari_', '') for x in _SALES}
+    res, todo = {}, []
+    for aid, look, why in triples:
+        if not look:
+            continue
+        lid = look.rstrip('/').split('/')[-1]
+        if 'mercari.com' in look:
+            if lid in pids:
+                res[aid] = 'sold'
+        elif 'fril.jp' in look:
+            if lid in pids:
+                res[aid] = 'sold'
+            else:
+                todo.append((aid, look, why))
+
+    def one(t):
+        aid, look, why = t
+        st, body = _page(look)
+        if st == 200 and body:
+            return aid, ('sold' if ('SOLD OUT' in body or '購入に進む' not in body) else None)
+        if st == 404:
+            return aid, ('gone' if 'ラクマに' in why else None)
+        return aid, None
+    with ThreadPoolExecutor(4) as ex:
+        for aid, v in ex.map(one, todo):
+            if v:
+                res[aid] = v
+    print('  他サイトの出品ページ：ラクマ %d点を読みました（売り切れ %d点・ページ無し %d点）' % (len(todo), sum(1 for v in res.values() if v == 'sold'), sum(1 for v in res.values() if v == 'gone')))
+    return res
+
+
 def ended_watch(items, path, limit=70):
     """終わった出品のウォッチ数を、公開の商品ページから読んで控える（ログイン不要）。
     終わった商品のページは status 404 で返るが、本文は来ていて "watchListNum" が入っている（2026-12-14。404 で本文を捨てて「読めない」と取り違えた）。
@@ -435,6 +484,7 @@ def cmd_list(dry=False):
         if low_start(r):
             out['1円スタートなど（自分で出品する物）'].append(r); continue
         st, why, _look = stock_state(r.get('mgmt'), r['title'], r['id'])
+        r['_look'], r['_why'] = _look, why
         if st == 'sold':
             out['在庫が売却済み'].append(r); continue
         if st == 'amb':
@@ -443,6 +493,22 @@ def cmd_list(dry=False):
             out['売れていないか確かめられない'].append(r); continue
         items.append({'id': r['id'], 'title': r['title'], 'price': r['price'], 'end': end_iso(r['end']), 'thumb': r['thumb'],
                       'mode': r.get('mode') or '', 'start': r.get('start') or 0, 'buy': r.get('buy') or 0})
+    # 他サイトで売り切れた物は出さない（2026-12-14 ユーザー「他サイトで、売り切れたものは表示しないように」）。
+    # 同じ物のラクマの出品ページを今読み、SOLD OUT なら外す。メルカリは売上の記録（商品ID）と照らす（ページは Python では読めない）。
+    byid = {r['id']: r for r in rows}
+    sold_ids = cross_sold_ids([(x['id'], byid[x['id']].get('_look'), byid[x['id']].get('_why') or '') for x in items])
+    for k in ('他サイトで売り切れ',):
+        out.setdefault(k, [])
+    keep = []
+    for x in items:
+        v = sold_ids.get(x['id'])
+        if v == 'sold':
+            out['他サイトで売り切れ'].append(byid[x['id']])
+        elif v == 'gone':
+            out['売れていないか確かめられない'].append(byid[x['id']])
+        else:
+            keep.append(x)
+    items = keep
     # ウォッチ数：終わった物からは読めないので、出品中のうちに控えた最後の数を付ける（控えは yahoo_sold_watch.save_watch。ここでも今の出品を1回読んで控える）
     try:
         import yahoo_sold_watch as YW
