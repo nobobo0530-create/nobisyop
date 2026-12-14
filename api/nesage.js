@@ -442,7 +442,7 @@ export default async function handler(req, res) {
         if (r.comment && items.some(x => r.comment.split('{値段}').join(Number(x.nprice).toLocaleString('ja-JP')).length > 140))
           return res.status(400).json({ ok: false, error: 'コメントが長すぎます（ラクマは140文字まで）' });
       }
-      if (isMr) { r.kind = 'mrelist'; r.mode = 'pick'; r.items = items; r.comment = ''; }
+      if (isMr) { r.kind = 'mrelist'; r.mode = 'pick'; r.items = items; r.comment = ''; if (b.gpt === true) r.gpt = true; } // gpt＝1枚目の写真を ChatGPT で白抜きにする（実験。2026-12-14。手順は gptphoto.md）
       if (isYh) { r.kind = 'yahoo'; r.mode = 'pick'; r.items = items; r.comment = ''; r.ymd = b.ymd; r.hour = b.hour; }
       d.reservations.unshift(r);
       d.reservations.sort((x, y) => (y.at > x.at ? 1 : -1));
@@ -604,6 +604,7 @@ export default async function handler(req, res) {
         title: String(x.title || '').slice(0, 80), ...((r.kind === 'stop' ? STOPID : r.kind === 'yahoo' ? YID : r.kind === 'rnesage' ? RID : /^m\d{6,}$/).test(String(x.id || '')) ? { id: String(x.id) } : {}), before: Number(x.before) || 0, after: Number(x.after) || 0, ...(r.kind === 'yahoo' ? { buy: Number(x.buy) || 0 } : {}), comment: !!x.comment, top: !!x.top, ok: !!x.ok,
         ...(typeof x.url === 'string' && x.url.startsWith(r.kind === 'yahoo' ? 'https://auctions.yahoo.co.jp/jp/auction/' : r.kind === 'mrelist' ? (x.url.startsWith('https://jp.mercari.com/sell/draft/') ? 'https://jp.mercari.com/sell/draft/' : 'https://jp.mercari.com/item/') : 'https://item.fril.jp/') ? { url: x.url.slice(0, 200) } : {}),
         ...(x.why ? { why: String(x.why).slice(0, 80) } : {}),
+        ...(r.kind === 'mrelist' && typeof x.gpt === 'boolean' ? { gpt: x.gpt } : {}),
       })) : [];
       r.note = String(b.note || '').slice(0, 300);
       if (r.kind === 'stop') {

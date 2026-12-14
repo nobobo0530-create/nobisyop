@@ -489,6 +489,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 <div class="bar" id="mrbar" hidden><div class="wrap">
   <div class="sum" id="mrSum"></div>
   <div class="msg" id="mrMsg"></div>
+  <label id="mrGptL" style="display:flex;align-items:center;gap:8px;margin:6px 0 2px;font-size:13.5px;font-weight:700;min-height:36px"><input type="checkbox" id="mrGpt" style="width:20px;height:20px;flex:none"> <span>✨ 1枚目の写真を ChatGPT で白抜きにする（実験）</span></label>
   <button class="go" id="mrGo" disabled>選んだ 0 点を止めて下書きに入れる</button>
 </div></div>
 
@@ -786,7 +787,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function card(r){
     var dl=r.kind==='del', c=r.kind==='comment'||dl, res=r.results||[], T=tally(r), part=r.status==='done'&&T.ng>0;
     var rkm=r.kind==='rakuma', yhm=r.kind==='yahoo', mrm=r.kind==='mrelist', stm=r.kind==='stop', rnm=r.kind==='rnesage';
-    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(rnm?(r.conly?'ラクマ コメント '+r.count+'点':'ラクマ値下げ '+r.count+'点'+(r.comment?'・コメントあり':'')):stm?'出品停止 '+r.count+'点':mrm?'メルカリ出し直し '+r.count+'点':yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
+    var h='<div class="rv"><div class="rh"><div><div class="rw">'+fmt(r.at)+'</div><div class="rk">'+(rnm?(r.conly?'ラクマ コメント '+r.count+'点':'ラクマ値下げ '+r.count+'点'+(r.comment?'・コメントあり':'')):stm?'出品停止 '+r.count+'点':mrm?'メルカリ出し直し '+r.count+'点'+(r.gpt?'・1枚目を ChatGPT で白抜き':''):yhm?'ヤフオク再出品 '+r.count+'点（終了 '+yhYmdShort(r.ymd)+' '+r.hour+'時台）':rkm?'ラクマ出品 '+r.count+'点':(dl?'前のコメントを消すだけ':c?'コメントだけ':'5%値下げ')+'・'+(r.mode==='pick'?'選んだ':'古い順に')+r.count+'点'
       +(!c&&'comment' in r?(r.comment?'・コメントあり':'・コメントなし'):''))+'</div></div><span class="pill '+(part?'partial':r.status)+'">'+(part?'一部できず '+T.ng+'点':ST[r.status])+'</span></div>';
     var q=QUEUE[r.id];
     if(r.status==='waiting'&&q) h+='<div class="qline">順番 '+q.n+'番目・'+fmt(new Date(q.at).toISOString())+'ごろ開始の見込み</div>';
@@ -806,7 +807,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     else if(mrm){
       if(res.length) h+='<div class="rsum">'+T.ok+'点をメルカリの下書きに入れました'+ngs('入れられなかった物')+'</div>'+resBlock(res.map(function(x){
           var dr=x.url&&/^https:\/\/jp\.mercari\.com\/sell\/draft\//.test(x.url), u=(x.url&&(dr||/^https:\/\/jp\.mercari\.com\/item\//.test(x.url)))?' <a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+(dr?'下書きを開く':'メルカリで見る')+'</a>':'';
-          return '<li>'+lk(x)+'<div class="p">'+yen(x.before)+' → '+yen(x.after)+'　'+(x.ok?'<span class="okt">✓ '+(dr?'止めて下書きに入れました':'出し直しました')+'</span>'+u:'<span class="ngt">✗ '+esc(x.why||'下書きに入れられませんでした')+'</span>')+'</div></li>'; }),res.map(noOk));
+          return '<li>'+lk(x)+'<div class="p">'+yen(x.before)+' → '+yen(x.after)+'　'+(x.ok?'<span class="okt">✓ '+(dr?'止めて下書きに入れました':'出し直しました')+'</span>'+(x.gpt===true?'<span class="okt">・1枚目は ChatGPT の白抜き</span>':x.gpt===false?'<span class="ngt">・ChatGPT の白抜きは使えず、元の写真です</span>':'')+u:'<span class="ngt">✗ '+esc(x.why||'下書きに入れられませんでした')+'</span>')+'</div></li>'; }),res.map(noOk));
       else h+=pend('下書きに入れる物',function(x){ return '<li><span class="t">'+esc(x.ntitle||x.title)+'</span><div class="p">'+(x.price?yen(x.price)+' → ':'')+yen(x.nprice||0)+'</div></li>'; });
     }
     else if(yhm){
@@ -1301,6 +1302,9 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function mrVisible(){ var ws=mrQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return mrAll().filter(function(x){ var t=String(x.title).toLowerCase(); return mrGrp(x)===MRF&&ws.every(function(w){return t.indexOf(w)>=0;}); }); }
   [].forEach.call($('mrF').children,function(b){ b.onclick=function(){ MRF=b.getAttribute('data-f'); try{ localStorage.setItem('nesageMrF',MRF); }catch(e){} mrShown=30; mrRender(); }; });
   function mrPicked(){ return mrAll().filter(function(x){return MRSEL[x.id];}); }
+  // 1枚目を ChatGPT で白抜き（実験。2026-12-14）。部品が無い古い画面でも止まらない
+  function mrGptOn(){ var c=$('mrGpt'); return !!(c&&c.checked); }
+  (function(){ var c=$('mrGpt'); if(!c) return; try{ c.checked=localStorage.getItem('nesageMrGpt')==='1'; }catch(e){} c.onchange=function(){ try{ localStorage.setItem('nesageMrGpt',c.checked?'1':'0'); }catch(e){} }; })();
   function mrSummary(){
     var p=mrPicked(), n=p.length; $('mrClr').hidden=!n; var tb=p.filter(function(x){return !mrTOk(mrTitle(x));}).length, pb=p.filter(function(x){return !mrOk(mrPrice(x));}).length,
       half=p.filter(function(x){return mrOk(mrPrice(x))&&mrPrice(x)*2<x.price;}).length, same=p.filter(function(x){return mrTitle(x).replace(/^[\s　]+|[\s　]+$/g,'')===x.title;}).length, red=function(t){return '<span style="color:var(--red)">'+t+'</span>';}, bad=true;
@@ -1350,7 +1354,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('mrGo').onclick=function(){
     var p=mrPicked(); if(!p.length) return;
     var nps=p.filter(function(x){return x.ps;}).length;
-    $('mrCT').textContent=p.length+' 点をメルカリで出し直します。'+(nps<p.length?'出品中の物は公開停止にしてから、':'')+(nps?'公開停止中の物はそのまま、':'')+'新しい題名と値段で下書きに入れます（出品はしません）。よいですか？';
+    $('mrCT').textContent=p.length+' 点をメルカリで出し直します。'+(nps<p.length?'出品中の物は公開停止にしてから、':'')+(nps?'公開停止中の物はそのまま、':'')+'新しい題名と値段で下書きに入れます（出品はしません）。'+(mrGptOn()?'1枚目の写真は ChatGPT で白抜きにした絵に替えます（1点につき2〜3分多くかかります。うまく出来なかった物は元の写真のまま入れます）。':'')+'よいですか？';
     $('mrCS').innerHTML=confSum(p.map(function(x){ return {b:x.price,a:mrPrice(x)}; }));
     $('mrCL').innerHTML=confRows(p.map(function(x){ var same=mrTitle(x).replace(/^[\s　]+|[\s　]+$/g,'')===x.title, r=mrPrice(x), w=[];
       if(same) w.push('題名が前と同じです'); if(r<x.price*0.7) w.push('今より'+pctT(x.price,r)+'%安い値段です。合っていればそのまま進めてください');
@@ -1362,7 +1366,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var p=mrPicked(); if(!p.length||MRBUSY) return;
     var items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,ntitle:mrTitle(x).replace(/^[\s　]+|[\s　]+$/g,''),nprice:mrPrice(x)}; });
     MRBUSY=true; $('mrYes').disabled=true; $('mrMsg').textContent='';
-    api('POST',{action:'reserve',kind:'mrelist',items:items}).then(function(){
+    api('POST',{action:'reserve',kind:'mrelist',items:items,gpt:mrGptOn()}).then(function(){
       items.forEach(function(x){ delete MRSEL[x.id]; delete MRT[x.id]; delete MRP[x.id]; });
       MRBUSY=false; $('mrYes').disabled=false; $('mrConf').hidden=true;
       $('doneMsg').textContent=items.length+'点のメルカリ出し直しを予約しました。'+startNote(); $('doneMsg').hidden=false;

@@ -105,6 +105,8 @@ if cmd == 'claim':
             out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ / rakuma＝メルカリの出品をラクマへ出す（items に rprice）
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
+        if x.get('kind') == 'mrelist' and x.get('gpt'):
+            out['gpt'] = True  # 1枚目の写真を ChatGPT で白抜きにする（実験。mrelist.md の 3a → gptphoto.md）
         if x.get('conly'):
             out['conly'] = True  # ラクマのコメントだけ（値段は変えない。rakuma_nesage.md の「コメントだけ」）
         if x.get('kind') == 'yahoo':

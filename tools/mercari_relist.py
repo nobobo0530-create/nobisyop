@@ -229,6 +229,16 @@ def cmd_fill(rid, mid):
     print('(()=>{const ID=%s,TITLE=%s,PRICE=%d;return %s})()' % (J(mid), J(title), price, FILLJS))
 
 
+def cmd_fillraw(mid, title, price):
+    """予約を通さずに、題名と値段を直に渡す（ChatGPT 白抜きの実験用。2026-12-14）"""
+    assert MID.match(mid), '商品IDの形が違う'
+    title, price = str(title).strip(), int(price)
+    if not (1 <= len(title) <= 40 and 300 <= price <= 9999999):
+        sys.exit('ERROR 題名か値段が読めません')
+    J = lambda x: json.dumps(x, ensure_ascii=False)  # noqa: E731
+    print('(()=>{const ID=%s,TITLE=%s,PRICE=%d;return %s})()' % (J(mid), J(title), price, FILLJS))
+
+
 def cmd_done(mid, newid):
     assert MID.match(mid) and (newid == '-' or MID.match(newid))
     done = load(D + 'relisted.json', {})
@@ -248,6 +258,8 @@ if __name__ == '__main__':
         cmd_check(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else '-')
     elif cmd == 'fill':
         cmd_fill(sys.argv[2], sys.argv[3])
+    elif cmd == 'fillraw':
+        cmd_fillraw(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == 'prepjs':
         print(PREPJS)
     elif cmd == 'verifyjs':
