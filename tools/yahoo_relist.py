@@ -362,6 +362,46 @@ def still_relisted(done, aid, end):
     return not (e and e > (d.get('at') or ''))
 
 
+def ended_watch(items, path, limit=70):
+    """終わった出品のウォッチ数を、公開の商品ページから読んで控える（ログイン不要）。
+    終わった商品のページは status 404 で返るが、本文は来ていて "watchListNum" が入っている（2026-12-14。404 で本文を捨てて「読めない」と取り違えた）。
+    1回に limit 点まで・0.5秒おき。終了より後に読んだ控えが3日以内にあれば読み直さない。"""
+    wj = load(path, {})
+    now = datetime.now()
+    todo = []
+    for x in items:
+        w = wj.get(x['id']) or {}
+        at, end = w.get('at') or '', (x.get('end') or '').replace('T', ' ')[:16]
+        try:
+            fresh = at > end and (now - datetime.strptime(at, '%Y-%m-%d %H:%M')).days < 3
+        except ValueError:
+            fresh = False
+        if not fresh:
+            todo.append(x['id'])
+    n = bad = 0
+    for aid in todo[:limit]:
+        try:
+            try:
+                t = urllib.request.urlopen(urllib.request.Request('https://auctions.yahoo.co.jp/jp/auction/' + aid,
+                                           headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'}), timeout=30).read()
+            except urllib.error.HTTPError as e:
+                t = e.read()
+            m = re.search(r'"watchListNum":(\d+)', t.decode('utf-8', 'replace'))
+            if m:
+                wj[aid] = {'n': int(m.group(1)), 'at': now.strftime('%Y-%m-%d %H:%M')}; n += 1
+            else:
+                bad += 1
+        except Exception:  # noqa: BLE001
+            bad += 1
+        if bad >= 5:
+            break
+        time.sleep(0.5)
+    if n:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(wj, open(path, 'w'), ensure_ascii=False, indent=0)
+    print('  ウォッチ数：%d点を読みました（読めず %d点・残り %d点は次の回）' % (n, bad, max(0, len(todo) - limit)))
+
+
 def cmd_list(dry=False):
     pages = sorted(f for f in os.listdir(RECV) if f.startswith('page_')) if os.path.isdir(RECV) else []
     if not pages:
@@ -410,6 +450,7 @@ def cmd_list(dry=False):
             YW.save_watch(YW.current_listing())
         except Exception as e:  # noqa: BLE001  読めなくても一覧は送る
             print('（今の出品のウォッチ数は読めませんでした：%s）' % e)
+        ended_watch(items, YW.WATCH)
         wj = load(YW.WATCH, {})
         for x in items:
             w = wj.get(x['id'])
