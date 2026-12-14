@@ -4909,13 +4909,15 @@ const PurchaseTab = () => {
 
       if (editingItem) {
         // ---- 編集モード: 既存アイテムを上書き ----
+        const keepSold = editingItem.status === 'sold' || (data.sales || []).some(s => s.inventoryId === editingItem.id);
         const updatedItem = {
           ...editingItem,   // id, mgmtNo, createdAt など元データを保持
           ...form,
           // ★ registrationMode からステータスを明示設定（...editingItemの古いstatusを上書き）
-          status: registrationMode === 'listed' ? 'listed' : 'unlisted',
-          // 出品済みに変更した場合、listDateが未設定なら今日の日付をセット
-          listDate: registrationMode === 'listed'
+          // 売却済み・売上に結びついている在庫は、編集で保存しても「売却済」のまま（2026-12-14：写真を入れ替えたら出品中に戻った）
+          status: keepSold ? 'sold' : (registrationMode === 'listed' ? 'listed' : 'unlisted'),
+          // 出品済みに変更した場合、listDateが未設定なら今日の日付をセット（売却済みには今日の日付を入れない）
+          listDate: (registrationMode === 'listed' && !keepSold)
             ? (form.listDate || editingItem.listDate || today())
             : (form.listDate || editingItem.listDate || ''),
           size: computedSize,
