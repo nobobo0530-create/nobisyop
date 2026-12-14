@@ -8,6 +8,8 @@
   python3 shitagaki_queue.py cands <依頼id> <言葉> [<言葉> …] [--cat 毛皮|バッグ|衣類|小物]
       在庫から候補を探す（売却済みは除く。未出品を先に）。上位を1行ずつ出し、写真を並べた見比べ用の画像を作る
       （左＝送られた1枚目、右＝候補の在庫の写真に番号）。--more で次の20件。
+  python3 shitagaki_queue.py photomatch <依頼id> [--days 60]
+      送られた1枚目と、売れていない在庫の写真（2枚目まで）を写真の形で照らす。差 0〜4 は同じ写真（ユーザーが在庫の2枚目に実物の写真を入れている）。cands より先に。
   python3 shitagaki_queue.py titles <言葉> [<言葉> …]
       今までのメルカリの題名から、似た物を出す（題名の書き方の見本）。
   python3 shitagaki_queue.py text <依頼id> <在庫id> [--color 黒系] [--size 13号] [--state a|b|c|d] [--note 気になる点] [--measure 総丈=80,身幅=50,肩幅=42,袖丈=58]
@@ -622,6 +624,45 @@ elif cmd == 'text':
     no_measure = '（採寸を入れてください）' in r['text'] or '総丈　cm' in r['text'] or 'タテ　cm' in r['text']
     if '（色味を入れる）' in r['text'] or no_measure:
         print('※出品文に空欄あり：' + '・'.join(x for x in ('色' if '（色味を入れる）' in r['text'] else '', '採寸（項目名と cm だけ入れてある）' if no_measure else '') if x))
+
+elif cmd == 'photomatch':
+    # 送られた1枚目（白抜き前の ref.jpg があればそれ）と、売れていない在庫の写真（2枚目まで）を、写真の形そのもので照らす（2026-12-14）。
+    # ユーザーが在庫の2枚目に自分で撮った実物の写真を入れ、その同じ写真を出品の1枚目にする。言葉で探すと名前が「まとめて WEASEL 9点…」「ROTINY」
+    # のように品物と合わず、4件とも見落とした（ユーザー「しいれもとあるのに、むすびついてない」）。差が 0〜4 ならほぼ同じ写真。
+    rid = args[0]; d = jdir(rid)
+    src = os.path.join(d, 'ref.jpg') if os.path.exists(os.path.join(d, 'ref.jpg')) else os.path.join(d, '01.jpg')
+    if not os.path.exists(src):
+        sys.exit('写真がありません（先に photos）')
+    from PIL import Image
+    def dh(p):
+        im = Image.open(p).convert('L').resize((9, 8)); px = list(im.getdata())
+        return [px[r * 9 + k] > px[r * 9 + k + 1] for r in range(8) for k in range(8)]
+    data = cloud()
+    days = int(opt(args[1:], '--days') or 60)
+    since = (datetime.now(timezone.utc).timestamp() - days * 86400)
+    def upd(it):
+        try:
+            return datetime.fromisoformat(str(it.get('updatedAt') or '').replace('Z', '+00:00')).timestamp()
+        except Exception:
+            return 0
+    pool = [it for it in data['inventory'] if it.get('status') != 'sold' and len(it.get('photos') or []) >= 2 and upd(it) >= since]
+    sys.path.insert(0, os.path.expanduser('~/Documents/nobushop_mail'))
+    import match_photo as MP
+    th = MP.inv_thumbs([it['id'] for it in pool], {it['id']: it.get('updatedAt') for it in pool})
+    h0 = dh(src); res = []
+    for it in pool:
+        for k, f in enumerate(th.get(it['id']) or []):
+            try:
+                res.append((sum(a != b for a, b in zip(h0, dh(f))), k + 1, it))
+            except Exception:
+                pass
+    res.sort(key=lambda r: r[0])
+    print('写真で照らした在庫 %d 点（売れていない・写真2枚以上・%d日以内に直された物）' % (len(pool), days))
+    for dist, k, it in res[:5]:
+        print('差 %2d %s | %d枚目 | %s | %s | 仕入れ¥%s %s | %s | 管理番号 %s' % (dist, 'ほぼ同じ写真' if dist <= 4 else ('似ている' if dist <= 10 else ''), k, it['id'],
+              (it.get('productName') or '')[:50], f"{int(it.get('purchasePrice') or 0):,}", it.get('purchaseDate') or '', it.get('status'), it.get('mgmtNo') or '-'))
+    if not res or res[0][0] > 4:
+        print('ほぼ同じ写真の在庫はありません。ふだんどおり cands で探す')
 
 elif cmd == 'textfree':
     # 仕入れが見つからない時の出品文（2026-12-14 ユーザー「仕入れの結びつきできなかったら、管理番号はその日の日付だけ入れて、そのほかはきちんと記載して」）
