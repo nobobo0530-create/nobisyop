@@ -411,7 +411,8 @@ def cmd_list(dry=False):
               open(D + 'items.json', 'w'), ensure_ascii=False, indent=1)
     cnt = len(items)
     if not dry:
-        cnt = api('POST', {'action': 'yitems', 'items': items}).get('count')
+        cnt = api('POST', {'action': 'yitems', 'items': items,
+                           'sum': {'total': len(rows), 'out': {k: len(v) for k, v in out.items() if v}}}).get('count')
     print('落札者なしで終わった物 %d点 → 予約アプリへ %s点 %s（外した物：%s）'
           % (len(rows), cnt, '送る予定（試し）' if dry else '送りました', '・'.join('%s %d点' % (k, len(v)) for k, v in out.items() if v) or 'なし'))
     md = {'auction': 0, 'buynow': 0, '': 0}

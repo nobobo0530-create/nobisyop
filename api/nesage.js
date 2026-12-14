@@ -177,7 +177,7 @@ export default async function handler(req, res) {
         const endMs = x => { const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/.exec(String(x.end || '')); return m ? new Date(m[1] + ':00+09:00').getTime() : 0; };
         const live = (it.items || []).filter(x => !doneAt.has(x.id) || endMs(x) > doneAt.get(x.id));
         const items = live.filter(x => !yLow(x)).map(x => ({ ...x, st: waitIds.has(x.id) ? 2 : 0 }));
-        return res.status(200).json({ live: (typeof it.live === 'number' ? it.live : null), liveAt: it.liveAt || null, limit: YLIMIT, ok: true, items, low: live.length - items.length, at: it.at || null, hide: (await loadHide()).yh });
+        return res.status(200).json({ live: (typeof it.live === 'number' ? it.live : null), liveAt: it.liveAt || null, limit: YLIMIT, ok: true, items, low: live.length - items.length, at: it.at || null, sum: it.sum || null, hide: (await loadHide()).yh });
       }
       if (req.query && req.query.items) {
         const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
@@ -542,7 +542,14 @@ export default async function handler(req, res) {
       })).filter(x => Number.isInteger(x.price) && x.price >= 0);
       const rL = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
       const itL = (Array.isArray(rL) && rL[0] && rL[0].data) || {};
-      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { items, at: nowIso(), ...(typeof itL.live === 'number' ? { live: itL.live, liveAt: itL.liveAt || null } : {}) } }]) });
+      // 外した物の内わけ（点数だけ。アプリに「なぜ少ないか」を出す）
+      let sum = null;
+      if (b.sum && typeof b.sum === 'object' && Number.isInteger(Number(b.sum.total))) {
+        const out = {};
+        Object.keys(b.sum.out || {}).slice(0, 12).forEach(k => { const n = Number(b.sum.out[k]); if (Number.isInteger(n) && n > 0) out[String(k).slice(0, 40)] = n; });
+        sum = { total: Number(b.sum.total), out };
+      }
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { items, at: nowIso(), ...(sum ? { sum } : {}), ...(typeof itL.live === 'number' ? { live: itL.live, liveAt: itL.liveAt || null } : {}) } }]) });
       d.yrefreshWanted = null;
       await save(d);
       return res.status(200).json({ ok: true, count: items.length });

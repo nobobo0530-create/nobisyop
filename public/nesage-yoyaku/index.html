@@ -684,7 +684,42 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('clearSel').onclick=function(){ picked={}; $('qmsg').textContent=''; renderItems(); summary(); };
   $('q').oninput=function(){ shown=60; renderItems(); }; $('sort').onchange=function(){ shown=60; renderItems(); };
   function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; MRPAUSED=j.paused||[]; RKAT=j.rkAt||null; setHide('mr',(j.hide||{}).mr); setHide('rk',(j.hide||{}).rk); $('snap').textContent=j.at?(fmt(j.at)+' 時点の '+ITEMS.length+'点'):''; renderItems(); rkRender(); mrRender(); },function(e){ var m='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; $('plist').innerHTML=m; $('rkList').innerHTML=m; $('mrList').innerHTML=m; }); }
-  $('refresh').onclick=function(){ var b=$('refresh'); b.disabled=true; api('POST',{action:'refresh'}).then(function(){ b.textContent='頼みました（15分以内）'; },function(e){ b.disabled=false; $('msg').textContent=e.message; }); };
+  // 「Mac に読み直してもらう」を押した後、今どうなっているかを出す（2026-12-14 ユーザー「15分後には変わると出たのに全然変わってなかった。更新ボタンの意味がない感じ」）。
+  // 頼んだ → Mac が読んでいる → 新しくなった（その場で一覧も入れ替える）。軽い見張り（?poll=1）を30秒おき・画面を見ている間だけ・最大40分
+  var RF={ m:{key:'rfReqM',want:'refreshWanted',timer:null,n0:null}, y:{key:'rfReqY',want:'yrefreshWanted',timer:null,n0:null} };
+  function rfGet(k){ try{ var v=+localStorage.getItem(RF[k].key); return (v&&Date.now()-v<40*60000)?v:0; }catch(e){ return 0; } }
+  function rfSet(k,v){ try{ if(v) localStorage.setItem(RF[k].key,String(v)); else localStorage.removeItem(RF[k].key); }catch(e){} }
+  function rfSay(k,t,cls){ var ids=k==='y'?['yhRefMsg']:['rfMsgNew','rkRefMsg']; ids.forEach(function(id){ var e=$(id); if(e){ e.textContent=t?(' '+t):''; e.style.color=cls==='ok'?'#15803d':(cls==='ng'?'#b91c1c':''); e.style.fontWeight=cls?'700':''; } }); }
+  function rfBtns(k,dis){ (k==='y'?['yhRefresh']:['refresh','rkRefresh']).forEach(function(id){ var e=$(id); if(e) e.disabled=!!dis; }); }
+  function rfMin(ms){ var m=Math.max(0,Math.round(ms/60000)); return m<1?'たった今':(m+'分前'); }
+  function rfCount(k){ return k==='y'?YITEMS.length:ITEMS.length; }
+  function rfTick(k){
+    var t0=rfGet(k); if(!t0){ rfStop(k); rfBtns(k,false); rfSay(k,'⚠️ 40分たっても読めませんでした。Mac が閉じているか、ほかの仕事で手が空いていません。もう一度押してください。','ng'); return; }
+    if(document.hidden) return;
+    api('GET',null,'?poll=1').then(function(j){
+      var seen=j.macSeenAt?(Date.now()-new Date(j.macSeenAt).getTime()):null, mac=seen==null?'':('Mac が最後に見に来たのは '+rfMin(seen));
+      if(!j[RF[k].want]){
+        // Mac が一覧を送り終えた → 一覧を入れ替える
+        var n0=RF[k].n0; rfSet(k,0); rfStop(k);
+        Promise.resolve(k==='y'?yhLoad():loadItems()).then(function(){ var n=rfCount(k); rfSay(k,'✅ 新しくなりました（'+n+'点'+(n0!=null&&n0!==n?'。前は'+n0+'点':(n0!=null?'。点数は前と同じ':''))+'）','ok'); rfBtns(k,false); });
+        return;
+      }
+      var w=Date.now()-t0, busy=(j.reservations||[]).some(function(r){ return r.status==='running'; });
+      if(w>25*60000) rfSay(k,'⚠️ まだ読めていません（頼んでから'+Math.round(w/60000)+'分）。'+(busy?'Mac がほかの予約を動かしています。終わりしだい読みます。':(seen!=null&&seen>20*60000?'Mac が動いていないようです（'+mac+'）。':mac+'。そのままお待ちください。')),'ng');
+      else rfSay(k,'⏳ 頼みました（'+rfMin(w)+'）。'+(busy?'Mac がほかの予約を動かしています。終わりしだい読みます。':'Mac が読むのを待っています。')+' 終わると、ここが自動で新しくなります。'+(mac?'（'+mac+'）':''));
+    },function(){});
+  }
+  function rfStop(k){ if(RF[k].timer){ clearInterval(RF[k].timer); RF[k].timer=null; } }
+  function rfWatch(k){ rfStop(k); rfBtns(k,true); rfTick(k); RF[k].timer=setInterval(function(){ rfTick(k); },30000); }
+  function rfAsk(k){
+    rfBtns(k,true); RF[k].n0=rfCount(k);
+    api('POST',k==='y'?{action:'refresh',what:'yahoo'}:{action:'refresh'}).then(function(){ rfSet(k,Date.now()); rfSay(k,'⏳ 頼みました。Mac が読むのを待っています（ふつう15分以内）。終わると、ここが自動で新しくなります。'); rfWatch(k); },
+      function(e){ rfBtns(k,false); rfSay(k,e.message,'ng'); });
+  }
+  (function(){ var b=$('refresh'); if(b&&b.parentNode&&!$('rfMsgNew')){ var sp=document.createElement('div'); sp.id='rfMsgNew'; sp.style.cssText='font-size:12.5px;line-height:1.6;margin-top:4px'; b.parentNode.parentNode.insertBefore(sp,b.parentNode.nextSibling); } })();
+  $('refresh').onclick=function(){ rfAsk('m'); };
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ ['m','y'].forEach(function(k){ if(rfGet(k)) rfTick(k); }); } });
+  setTimeout(function(){ ['m','y'].forEach(function(k){ if(rfGet(k)) rfWatch(k); }); },1500);
   $('addLinks').onclick=function(){ var ids=(($('links').value||'').match(/m\d{8,}/g)||[]), add=0;
     ids.forEach(function(id){ if(picked[id]||nPicked()>=100) return; var x=ITEMS.filter(function(i){return i.id===id;})[0]; picked[id]={id:id,title:x?x.title:'（リンクから）'+id,price:x?x.price:0}; add++; });
     $('links').value=''; $('qmsg').textContent=add?(add+'点を足しました'):'メルカリの商品リンクが見つかりませんでした'; renderItems(); summary(); };
@@ -1101,7 +1136,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     confOpen('rk');
   };
   $('rkNo').onclick=function(){ $('rkConf').hidden=true; };
-  $('rkRefresh').onclick=function(){ var b=$('rkRefresh'); b.disabled=true; api('POST',{action:'refresh'}).then(function(){ $('rkRefMsg').textContent=' 頼みました。15分以内に新しくなります（終わったらこのタブを開き直してください）'; },function(e){ b.disabled=false; $('rkRefMsg').textContent=' '+e.message; }); };
+  $('rkRefresh').onclick=function(){ rfAsk('m'); };
   $('rkYes').onclick=function(){
     var p=rkPicked(); if(!p.length||RKBUSY) return;
     var items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,rprice:rkPrice(x)}; });
@@ -1336,7 +1371,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   };
 
   // ---- ヤフオク再出品 ----
-  var YITEMS=[], YAT=null, YLIVE=null, YLIM=100, YLOWN=0, YLOW=1000, YSEL={}, YP={}, YB={}, yhShown=30, YMAX=30, YHBUSY=false, yhDays=7, yhHour=22, yhQs='';
+  var YSUM=null, YITEMS=[], YAT=null, YLIVE=null, YLIM=100, YLOWN=0, YLOW=1000, YSEL={}, YP={}, YB={}, yhShown=30, YMAX=30, YHBUSY=false, yhDays=7, yhHour=22, yhQs='';
   try{ var ys=JSON.parse(localStorage.getItem('nesageYh')||'null'); if(ys&&ys.days>=1&&ys.days<=7&&ys.hour>=0&&ys.hour<=23){ yhDays=Math.floor(ys.days); yhHour=Math.floor(ys.hour); } }catch(e){}
   var WD=['日','月','火','水','木','金','土'];
   function yhJst(n){ var d=new Date(Date.now()+9*3600000+n*86400000); return {y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate(),w:d.getUTCDay()}; }
@@ -1408,7 +1443,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function yhRender(){
     var a=yhVisible(), all=yhList(), w=YITEMS.filter(function(x){return x.st===2;}).length, L=$('yhList');
     hideBox('yh',YITEMS.filter(function(x){return x.st===0;}),YHHO);
-    $('yhHead').innerHTML=(YAT?'ヤフオクで落札者なしで終わった物：'+all.length+'点（'+rkTime(YAT)+' に調べました）':'まだ調べていません。「Mac に読み直してもらう」を押すと、Mac が調べます')+(w?'<span class="s2">再出品待ち：'+w+'点</span>':'')+(YLIVE!=null?'<span class="s2">今 ヤフオクに出品中：'+YLIVE+'点（上限'+YLIM+'点・あと'+yhRoom()+'点まで出せます）</span>':'')+(YLOWN?'<span class="s2">1円スタートなど '+YLOWN+'点は、ここには出していません（ヤフオクの画面から自分で出品）</span>':'');
+    $('yhHead').innerHTML=(YAT?'再出品できる物：'+all.length+'点（'+rkTime(YAT)+' に調べました）'+yhSumLine():'まだ調べていません。「Mac に読み直してもらう」を押すと、Mac が調べます')+(w?'<span class="s2">再出品待ち：'+w+'点</span>':'')+(YLIVE!=null?'<span class="s2">今 ヤフオクに出品中：'+YLIVE+'点（上限'+YLIM+'点・あと'+yhRoom()+'点まで出せます）</span>':'')+(YLOWN?'<span class="s2">1円スタートなど '+YLOWN+'点は、ここには出していません（ヤフオクの画面から自分で出品）</span>':'');
     if(!a.length){ L.innerHTML=YAT?'<div class="empty">'+(all.length?'当てはまる物はありません。':'再出品できる物はありません。')+'</div>':''; L.hidden=!YAT; yhSummary(); return; }
     L.hidden=false;
     L.innerHTML=a.slice(0,yhShown).map(function(x){ return yhRow(x); }).join('')
@@ -1417,7 +1452,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var m=$('yhMore'); if(m) m.onclick=function(){ yhShown+=30; yhRender(); };
     yhSummary();
   }
-  function yhLoad(){ return api('GET',null,'?yitems=1').then(function(j){ YITEMS=(j.items||[]).filter(function(x){return !(x.mode==='auction'&&(x.start||0)<YLOW);}); YLOWN=(j.low||0)+((j.items||[]).length-YITEMS.length); YAT=j.at||null; YLIVE=(typeof j.live==='number')?j.live:null; YLIM=j.limit||100; setHide('yh',j.hide); yhRender(); },function(e){ $('yhList').hidden=false; $('yhList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
+  // 落札者なしで終わった物のうち、一覧に出していない物の内わけ（売れた物を出さないため。少なく見える理由が分かるように）
+  function yhSumLine(){ var s=YSUM; if(!s||!s.total) return ''; var o=s.out||{}, ks=Object.keys(o).filter(function(k){ return o[k]>0; }); if(!ks.length) return '<span class="s2">落札者なしで終わった '+s.total+'点 ぜんぶ出しています</span>';
+    return '<span class="s2">落札者なしで終わった '+s.total+'点のうち、出していない物：'+ks.map(function(k){ return esc(k)+' '+o[k]+'点'; }).join('・')+'</span>'; }
+  function yhLoad(){ return api('GET',null,'?yitems=1').then(function(j){ YSUM=j.sum||null; YITEMS=(j.items||[]).filter(function(x){return !(x.mode==='auction'&&(x.start||0)<YLOW);}); YLOWN=(j.low||0)+((j.items||[]).length-YITEMS.length); YAT=j.at||null; YLIVE=(typeof j.live==='number')?j.live:null; YLIM=j.limit||100; setHide('yh',j.hide); yhRender(); },function(e){ $('yhList').hidden=false; $('yhList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('yhQ').oninput=function(){ yhQs=$('yhQ').value||''; yhShown=30; $('yhQmsg').textContent=''; yhRender(); };
   bulkBar({k:'yh',ns:[5,10,20,30],max:YMAX,sel:YSEL,vis:yhVisible,pk:yhPicked,min:function(x){return x.mode==='auction'?YLOW:1;},base:yhPrev,setP:function(x,v,f){ YP[x.id]=v; if(x.mode==='auction'){ if(x.buy>0) YB[x.id]=String(f(x.buy)); else delete YB[x.id]; } },resetP:function(x){ delete YP[x.id]; delete YB[x.id]; },np:function(){return yhPicked().length;},grow:function(i){ if(i>=yhShown) yhShown=Math.ceil((i+1)/30)*30; },render:function(){ yhRender(); }});
   $('yhYmd').onchange=function(){ yhDays=$('yhYmd').selectedIndex+1; };
@@ -1435,7 +1473,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     confOpen('yh');
   };
   $('yhNo').onclick=function(){ $('yhConf').hidden=true; };
-  $('yhRefresh').onclick=function(){ var b=$('yhRefresh'); b.disabled=true; api('POST',{action:'refresh',what:'yahoo'}).then(function(){ $('yhRefMsg').textContent=' 頼みました。15分以内に新しくなります（終わったらこのタブを開き直してください）'; },function(e){ b.disabled=false; $('yhRefMsg').textContent=' '+e.message; }); };
+  $('yhRefresh').onclick=function(){ rfAsk('y'); };
   $('yhYes').onclick=function(){
     var p=yhPicked(); if(!p.length||YHBUSY) return;
     if(yhProblem(p)){ $('yhConf').hidden=true; yhSummary(); return; }   // 送る直前にも、下のバーと同じ検査
