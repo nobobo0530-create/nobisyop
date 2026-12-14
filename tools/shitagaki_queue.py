@@ -13,6 +13,9 @@
   python3 shitagaki_queue.py text <依頼id> <在庫id> [--color 黒系] [--size 13号] [--state a|b|c|d] [--note 気になる点] [--measure 総丈=80,身幅=50,肩幅=42,袖丈=58]
       売上管理アプリと同じ決まりで出品文と管理番号を作り、<依頼id>/text.txt に保存（読むだけ）。値段の目安も出す。
       --measure は写真から測った採寸の目安。空欄の項目だけ「約○cm」にして、目安の注意書きを1行足す（在庫には書かない）。
+  python3 shitagaki_queue.py textfree <依頼id> --name 品名 [--brand ブランド] [--reading 読み] [--cat 衣類|毛皮|バッグ|小物] [--gender レディース]
+                                      [--color ベージュ系] [--size フリー] [--material 素材] [--state a|b|c|d] [--note 気になる点] [--measure 総丈=88,…]
+      仕入れが見つからない時の出品文。管理番号は今日の日付だけ（例 261214）。在庫には書かない（2026-12-14 ユーザー指定）。
   python3 shitagaki_queue.py sizeguess --cat 毛皮 --size 11号
       表記サイズごとの、在庫の採寸のよくある値（写真で測る時の物差し）。
   python3 shitagaki_queue.py link <依頼id> <在庫id>
@@ -619,6 +622,38 @@ elif cmd == 'text':
     no_measure = '（採寸を入れてください）' in r['text'] or '総丈　cm' in r['text'] or 'タテ　cm' in r['text']
     if '（色味を入れる）' in r['text'] or no_measure:
         print('※出品文に空欄あり：' + '・'.join(x for x in ('色' if '（色味を入れる）' in r['text'] else '', '採寸（項目名と cm だけ入れてある）' if no_measure else '') if x))
+
+elif cmd == 'textfree':
+    # 仕入れが見つからない時の出品文（2026-12-14 ユーザー「仕入れの結びつきできなかったら、管理番号はその日の日付だけ入れて、そのほかはきちんと記載して」）
+    # 在庫には何も書かない。管理番号は今日の日付だけ（例 261214）。link.json は作らない。
+    rid = args[0]; d = jdir(rid); rest = args[1:]
+    name = opt(rest, '--name')
+    if not name:
+        sys.exit('--name（題名と同じ品名）が要ります')
+    it = {'id': 'free_' + rid, 'productName': name, 'brand': opt(rest, '--brand') or '', 'brandReading': opt(rest, '--reading') or '',
+          'category': opt(rest, '--cat') or '衣類', 'gender': opt(rest, '--gender') or 'レディース',
+          'color': opt(rest, '--color') or '', 'sizeTag': opt(rest, '--size') or '', 'size': opt(rest, '--size') or '',
+          'material': opt(rest, '--material') or '', 'purchaseDate': date.today().isoformat(), 'purchasePrice': 0, 'status': 'unlisted'}
+    over = {}
+    for flag, k in (('--color', 'color'), ('--size', 'sizeTag'), ('--state', 'state'), ('--note', 'stateNote')):
+        v = opt(rest, flag)
+        if v:
+            over[k] = v
+    est = parse_estimate(opt(rest, '--measure'))
+    import listing_text
+    r = listing_text.build(it, [], date.today().isoformat(), 100, over, keep_existing=False)
+    mg = date.today().strftime('%y%m%d')
+    t = re.sub(r'管理番号：.*$', '管理番号：' + mg, r['text'].rstrip())
+    if '管理番号：' not in t:
+        t += '\n\n管理番号：' + mg
+    if est:
+        t = fill_estimate(t, est)
+    open(os.path.join(d, 'text.txt'), 'w').write(t)
+    print('管理番号:', mg, '（仕入れ無し・今日の日付だけ。在庫には書いていません）')
+    print('出品文:', os.path.join(d, 'text.txt'), '（%d 文字）' % len(t))
+    no_measure = '総丈　cm' in t or 'タテ　cm' in t
+    if '（色味を入れる）' in t or no_measure:
+        print('※出品文に空欄あり：' + '・'.join(x for x in ('色' if '（色味を入れる）' in t else '', '採寸' if no_measure else '') if x))
 
 elif cmd == 'link':
     rid, iid = args[0], args[1]; d = jdir(rid)
