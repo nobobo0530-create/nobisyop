@@ -1515,6 +1515,8 @@ const revenueOnlyOfMonth = (sales, prefix) => {
 };
 // 2026-12-13 月の集計（売上・利益・件数）に入れる売上：売れた金額があり、「在庫に紐付いていてその在庫がある」か「仕入れ値がある」物。
 // 仕入れ0円（おまけ等）の在庫に紐付いた売上が集計から落ちていたのを直した。未紐付け（isRevenueOnlySale）は inventoryId が無い物だけなので二重には数えない
+// 売却済み、または売上が結びついている在庫か（編集で「未出品／出品済み」に書き換えない。2026-12-14）
+const isSoldOrLinked = (item, sales) => !!item && (item.status === 'sold' || (sales || []).some(x => x.inventoryId === item.id));
 const isSummarySale = (s, invIdSet, effPP) => (s.salePrice || 0) > 0 && ((!!s.inventoryId && invIdSet.has(s.inventoryId)) || effPP > 0);
 // 同じ商品ID/注文IDの売上があるか（重複登録防止）
 const findSaleByPlatformId = (sales, platformId, exceptId) => {
@@ -4909,7 +4911,7 @@ const PurchaseTab = () => {
 
       if (editingItem) {
         // ---- 編集モード: 既存アイテムを上書き ----
-        const keepSold = editingItem.status === 'sold' || (data.sales || []).some(s => s.inventoryId === editingItem.id);
+        const keepSold = isSoldOrLinked(editingItem, data.sales);
         const updatedItem = {
           ...editingItem,   // id, mgmtNo, createdAt など元データを保持
           ...form,
@@ -6791,8 +6793,13 @@ const PurchaseTab = () => {
           WebkitTransform:'translateZ(0)',transform:'translateZ(0)',
           WebkitBackfaceVisibility:'hidden',backfaceVisibility:'hidden',
           willChange:'bottom'}}>
-          {/* 出品ステータス選択 */}
-          <div style={{display:'flex',gap:8,marginBottom:10}}>
+          {/* 出品ステータス選択（売却済み・売上が結びついた在庫では出さない。未出品が選ばれて見えて、保存で売却済が消えた） */}
+          {isSoldOrLinked(editingItem, data.sales) && (
+            <div style={{background:'#f0fdf4',border:'1.5px solid #86efac',borderRadius:10,padding:'9px 12px',marginBottom:10,fontSize:13,fontWeight:700,color:'#166534'}}>
+              ✅ 売却済みの商品です。保存しても「売却済み」のまま残ります
+            </div>
+          )}
+          <div style={{display: isSoldOrLinked(editingItem, data.sales) ? 'none' : 'flex',gap:8,marginBottom:10}}>
             {[
               ['unlisted', '📦 未出品', '#E84040'],
               ['listed',   '✅ 出品済み', '#2563eb'],
@@ -6854,11 +6861,11 @@ const PurchaseTab = () => {
             style={{width:'100%',marginTop:8,padding:14,fontSize:15,fontWeight:700,
               border:'none',borderRadius:12,cursor:'pointer',touchAction:'manipulation',
               background:'linear-gradient(135deg,#16a34a,#15803d)',color:'white',
-              display:'flex',alignItems:'center',justifyContent:'center',gap:6,
+              display: isSoldOrLinked(editingItem, data.sales) ? 'none' : 'flex',alignItems:'center',justifyContent:'center',gap:6,
               opacity:saving?0.75:1,transition:'opacity 0.15s'}}>
             💰 {editingItem ? '保存して' : '登録して'}そのまま売上登録する
           </button>
-          {editingItem && (
+          {editingItem && !isSoldOrLinked(editingItem, data.sales) && (
             <button
               onClick={handleSaveAndMercari}
               disabled={saving}
