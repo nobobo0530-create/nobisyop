@@ -165,13 +165,17 @@ export default async function handler(req, res) {
         const it = (Array.isArray(r) && r[0] && r[0].data) || {};
         let rvs = [];
         try { rvs = (await load()).reservations; } catch (e) { /* 予約が読めなくても一覧は出す */ }
-        const doneIds = new Set(), waitIds = new Set();
+        // 再出品できた物は一覧から外す。ただし再出品しても商品IDは変わらないので、その後でまた落札者なしで終わった物（終了が再出品より後）は出す
+        // （2026-12-14：12/7〜9 に再出品した物が 12/13 に終わったのに、一覧に出なかった）
+        const doneAt = new Map(), waitIds = new Set();
         rvs.forEach(rv => {
           if (rv.kind !== 'yahoo') return;
           if (rv.status === 'waiting' || rv.status === 'running') (rv.items || []).forEach(x => waitIds.add(x.id));
-          (rv.results || []).forEach(x => { if (x.ok === true && x.id) doneIds.add(x.id); });
+          const t = new Date(rv.finishedAt || rv.startedAt || rv.createdAt || rv.at || 0).getTime() || Date.now();
+          (rv.results || []).forEach(x => { if (x.ok === true && x.id) doneAt.set(x.id, Math.max(doneAt.get(x.id) || 0, rv.finishedAt ? t : Date.now())); });
         });
-        const live = (it.items || []).filter(x => !doneIds.has(x.id));
+        const endMs = x => { const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/.exec(String(x.end || '')); return m ? new Date(m[1] + ':00+09:00').getTime() : 0; };
+        const live = (it.items || []).filter(x => !doneAt.has(x.id) || endMs(x) > doneAt.get(x.id));
         const items = live.filter(x => !yLow(x)).map(x => ({ ...x, st: waitIds.has(x.id) ? 2 : 0 }));
         return res.status(200).json({ live: (typeof it.live === 'number' ? it.live : null), liveAt: it.liveAt || null, limit: YLIMIT, ok: true, items, low: live.length - items.length, at: it.at || null, hide: (await loadHide()).yh });
       }
