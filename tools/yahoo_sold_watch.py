@@ -46,10 +46,33 @@ def current_listing():
         nd = LA.next_data(get(LA.YAHOO_SELLER + ('?fixed=0&b=%d&n=50&select=23&mode=3' % b if b > 1 else '')))
         lst = nd['props']['pageProps']['initialState']['search']['items']['listing']
         for it in lst['items']:
-            out[it['auctionId']] = {'title': it['title'], 'price': it.get('buyNowPrice') or it.get('price')}
+            out[it['auctionId']] = {'title': it['title'], 'price': it.get('buyNowPrice') or it.get('price'), 'watch': it.get('watchCount')}
         if len(lst['items']) < 50 or b + 50 > lst.get('totalResultsAvailable', 0):
             return out
         b += 50
+
+
+WATCH = os.path.join(os.path.dirname(LA.LDIR.rstrip('/')), 'yahoo_relist', 'watch.json')
+
+
+def save_watch(cur, now=None):
+    """出品中のウォッチ数を控える（2026-12-14 ユーザー「ヤフオクのは、ウォッチ数も見れるといいね」）。
+    落札者なしで終わった物は、一覧にも商品ページ（404）にもウォッチ数が出ない。出品中のうちに控えた最後の数を、再出品の一覧に出す。
+    再出品しても商品IDとウォッチ数は変わらないので、IDごとに最後に見た数を残す。"""
+    now = now or datetime.now().strftime('%Y-%m-%d %H:%M')
+    try:
+        w = json.load(open(WATCH))
+    except (OSError, ValueError):
+        w = {}
+    n = 0
+    for aid, v in cur.items():
+        if isinstance(v.get('watch'), int) and v['watch'] >= 0:
+            w[aid] = {'n': v['watch'], 'at': now}; n += 1
+    if n:
+        os.makedirs(os.path.dirname(WATCH), exist_ok=True)
+        with open(WATCH, 'w') as f:
+            json.dump(w, f, ensure_ascii=False, indent=0)
+    return n
 
 
 def main():
@@ -62,6 +85,7 @@ def main():
         cur = current_listing()
     except Exception as e:  # やり直さない
         sys.exit('ヤフオクの出品一覧が取れませんでした（やり直さず終了）: %s' % e)
+    save_watch(cur, now)
     for aid, v in cur.items():
         s = seen.setdefault(aid, {'firstSeen': now})
         s.update(title=v['title'], price=v['price'], lastSeen=now, state='active')

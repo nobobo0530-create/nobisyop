@@ -539,6 +539,7 @@ export default async function handler(req, res) {
         mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', start: (Number.isInteger(Number(x.start)) && Number(x.start) >= 0) ? Number(x.start) : 0, buy: (Number.isInteger(Number(x.buy)) && Number(x.buy) >= 0) ? Number(x.buy) : 0,
         end: String(x.end || '').slice(0, 20),
         thumb: (typeof x.thumb === 'string' && x.thumb.startsWith('https://')) ? x.thumb.slice(0, 400) : '',
+        ...((x.watch !== undefined && x.watch !== null && Number.isInteger(Number(x.watch)) && Number(x.watch) >= 0 && Number(x.watch) < 100000) ? { watch: Number(x.watch), watchAt: String(x.watchAt || '').slice(0, 16) } : {}),
       })).filter(x => Number.isInteger(x.price) && x.price >= 0);
       const rL = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
       const itL = (Array.isArray(rL) && rL[0] && rL[0].data) || {};

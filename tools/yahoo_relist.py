@@ -403,6 +403,20 @@ def cmd_list(dry=False):
             out['売れていないか確かめられない'].append(r); continue
         items.append({'id': r['id'], 'title': r['title'], 'price': r['price'], 'end': end_iso(r['end']), 'thumb': r['thumb'],
                       'mode': r.get('mode') or '', 'start': r.get('start') or 0, 'buy': r.get('buy') or 0})
+    # ウォッチ数：終わった物からは読めないので、出品中のうちに控えた最後の数を付ける（控えは yahoo_sold_watch.save_watch。ここでも今の出品を1回読んで控える）
+    try:
+        import yahoo_sold_watch as YW
+        try:
+            YW.save_watch(YW.current_listing())
+        except Exception as e:  # noqa: BLE001  読めなくても一覧は送る
+            print('（今の出品のウォッチ数は読めませんでした：%s）' % e)
+        wj = load(YW.WATCH, {})
+        for x in items:
+            w = wj.get(x['id'])
+            if w and isinstance(w.get('n'), int):
+                x['watch'] = w['n']; x['watchAt'] = w.get('at') or ''
+    except Exception as e:  # noqa: BLE001
+        print('（ウォッチ数は付けられませんでした：%s）' % e)
     items.sort(key=lambda x: x['end'], reverse=True)
     os.makedirs(D, exist_ok=True)
     json.dump({'at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'items': items,
