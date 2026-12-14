@@ -42,7 +42,7 @@ def main():
     by = {i['id']: i for i in inv}
     out = {'番号の金額か出品日が古い（直せる）': [], '番号が古い（出品中。ページに番号があるかもしれない）': [],
            '分割まとめの番号ずれ': [], '仕入れ値と内訳の合計が違う': [], '売上の仕入れ値が在庫と違う': [], '売上の利益が仕入れ値を引いていない': [],
-           '売上の利益が送料を引いていない': []}
+           '売上の利益が送料を引いていない': [], '売上に結びついているのに在庫が売却済でない': []}
     for i in inv:
         p = n(i.get('purchasePrice'))
         if p is None:
@@ -85,6 +85,9 @@ def main():
             continue
         ip = n(i.get('purchasePrice')) or 0
         nm = f"{s.get('saleDate')} {s.get('platform')} ¥{s.get('salePrice')} {(i.get('productName') or '')[:18]}"
+        # 売れた在庫を編集で保存すると「出品中」に戻ることがあった（2026-12-14 追加。アプリは同じ日に直した）
+        if i.get('status') != 'sold':
+            out['売上に結びついているのに在庫が売却済でない'].append(f"{nm}（在庫の状態 {i.get('status')}）")
         if s.get('purchasePrice') is not None and n(s.get('purchasePrice')) != ip:
             out['売上の仕入れ値が在庫と違う'].append(f"{nm}（売上側 {s.get('purchasePrice')}／在庫 {ip}）")
         net, pr = n(s.get('netAmount')), n(s.get('profit'))
