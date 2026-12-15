@@ -86,11 +86,13 @@ if cmd == 'claim':
             if g.get('gptWaiting'):
                 return 'GPTWB'
             # 2026-12-15〜 下書きは別の「下書きの見回り」（mercari-shitagaki-poll）が受け持つ。こちらは、20分以上待っている物がある時だけ（その見回りが止まっている時の控え）
+            # 下書きの見回りがまだ無い間は 0（今までどおりすぐ受け持つ）。作ったら 20 * 60 にする
+            DRAFT_HOLD = 0
             def old(j):
                 t = j.get('pickAt') if j.get('pickState') == 'waiting' and j.get('status') != 'waiting' else j.get('createdAt')
                 try:
                     from datetime import datetime
-                    return time.time() - datetime.fromisoformat(str(t).replace('Z', '+00:00')).timestamp() > 20 * 60
+                    return time.time() - datetime.fromisoformat(str(t).replace('Z', '+00:00')).timestamp() > DRAFT_HOLD
                 except Exception:
                     return True
             return 'DRAFT' if any((j.get('status') == 'waiting' or j.get('pickState') == 'waiting') and old(j) for j in g.get('jobs', [])) else False
