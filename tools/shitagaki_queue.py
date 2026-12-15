@@ -2,7 +2,7 @@
 """メルカリ下書きアプリ（/shitagaki/）の依頼を Mac から扱う（2026-12-06）。手順書は ~/.claude/scheduled-tasks/mercari-nesage-poll/shitagaki.md
 
   python3 shitagaki_queue.py claim
-      「待ち」の依頼があれば「作成中」にして JSON を1行出す（{"id","count","memo","price"}）。無ければ NONE。
+      「待ち」の依頼があれば「作成中」にして JSON を1行出す（{"id","count","memo","price"}。スマホで実寸を入れた時は "measure" も）。無ければ NONE。
   python3 shitagaki_queue.py photos <依頼id>
       写真を ~/Documents/nobushop_mail/shitagaki/<依頼id>/01.jpg … に保存して、パスを1行ずつ出す。
   python3 shitagaki_queue.py cands <依頼id> <言葉> [<言葉> …] [--cat 毛皮|バッグ|衣類|小物]
@@ -276,6 +276,29 @@ def fill_estimate(text, est):
     return '\n'.join(lines)
 
 
+def with_job_measure(rid, d, it):
+    """スマホで入れた実寸（2026-12-15 ユーザー「サイズは測ったから、数字だけ入れれる形に」）を在庫の採寸より優先して使う。
+    戻り値は (採寸を入れた在庫の写し, 実寸があったか)。measure.json に残し、link が在庫にも書く"""
+    jm = None
+    try:
+        jj = next((x for x in call('GET').get('jobs', []) if x['id'] == rid), None)
+        jm = (jj or {}).get('measure')
+    except SystemExit:
+        pass
+    if not jm:
+        return it, False
+    base = it.get('measure') if isinstance(it.get('measure'), dict) else {}
+    jm = dict(jm)
+    if jm.get('type') == '洋服' and (base.get('type') == '毛皮類' or it.get('category') == '毛皮'):
+        jm['type'] = '毛皮類'
+    if jm.get('type') != base.get('type'):
+        base = {}   # 種類が違う時は在庫の採寸を混ぜない
+    jm = {**base, **jm}
+    json.dump(jm, open(os.path.join(d, 'measure.json'), 'w'), ensure_ascii=False)
+    print('実寸（スマホで入力）:', '・'.join('%s=%s' % (k, v) for k, v in jm.items() if k != 'type'), '（%s）目安は入れません' % jm.get('type'))
+    return {**it, 'measure': jm}, True
+
+
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 args = sys.argv[2:]
 
@@ -284,6 +307,8 @@ if cmd == 'claim':
     j = r.get('job')
     if j:
         out = {k: j.get(k) for k in ('id', 'count', 'memo', 'price')}
+        if j.get('measure'):   # スマホで入れた実寸（2026-12-15）。text が出品文に入れ、link が在庫にも残す。目安は測らない
+            out['measure'] = j['measure']
         if j.get('replaceOf'):   # 写真の入れ替え（手順書 1-2。在庫は探さない）
             out.update({'replaceOf': j['replaceOf'], 'replaceTitle': j.get('replaceTitle', ''), 'do': '手順書の 1-2（写真の入れ替え）だけ。新しい下書きは作らない'})
         print(json.dumps(out, ensure_ascii=False))
@@ -611,6 +636,9 @@ elif cmd == 'text':
     it = next((x for x in data['inventory'] if x['id'] == iid), None)
     if not it:
         sys.exit('在庫が見つかりません')
+    it, had = with_job_measure(rid, d, it)
+    if had:
+        est = {}   # 実寸があるので目安は入れない
     import listing_text
     r = listing_text.build(it, data['inventory'], date.today().isoformat(), (data.get('settings') or {}).get('priceSplitDivisor') or 100, over, keep_existing=False)
     if est:
@@ -681,6 +709,9 @@ elif cmd == 'textfree':
         if v:
             over[k] = v
     est = parse_estimate(opt(rest, '--measure'))
+    it, had = with_job_measure(rid, d, it)
+    if had:
+        est = {}
     import listing_text
     r = listing_text.build(it, [], date.today().isoformat(), 100, over, keep_existing=False)
     mg = date.today().strftime('%y%m%d')
@@ -728,6 +759,14 @@ elif cmd == 'link':
     rec = {**it, 'listDate': lk['listDate'], 'mgmtNo': lk['mgmtNo'], 'status': 'listed', 'updatedAt': now}
     if it.get('mgmtNo') and it['mgmtNo'] != lk['mgmtNo'] and not it.get('mgmtNoPrev'):
         rec['mgmtNoPrev'] = it['mgmtNo']
+    # スマホで入れた実寸を在庫にも残す（売上管理アプリの採寸と同じ形。旧項目 sizeM1〜4 も applyMeasure と同じ並びで）
+    mp = os.path.join(d, 'measure.json')
+    if os.path.exists(mp):
+        m = json.load(open(mp, encoding='utf-8'))
+        cl = m.get('type') in ('洋服', '毛皮類')
+        v = [m.get('length'), m.get('chest'), m.get('shoulder'), m.get('sleeve')] if cl else [m.get('h'), m.get('w'), m.get('d'), m.get('strapMax') or m.get('strapMin')]
+        rec.update({'measure': m, 'sizeM1': v[0] or '', 'sizeM2': v[1] or '', 'sizeM3': v[2] or '', 'sizeM4': v[3] or ''})
+        print('在庫に実寸も入れます:', '・'.join('%s=%s' % (k, x) for k, x in m.items() if k != 'type'))
     req = urllib.request.Request(DATA_API, method='POST', data=json.dumps({'invUpsert': [{'id': iid, 'data': rec}]}).encode(), headers={'Content-Type': 'application/json'})
     r = json.loads(urllib.request.urlopen(req, timeout=60).read())
     cloud_get.invalidate()
@@ -757,6 +796,8 @@ elif cmd == 'unlink':
         print('警告：今の管理番号 %s は、結びつけで書いた %s と違います（アプリで直された可能性）。戻さず、何も書いていません' % (it.get('mgmtNo'), lk['mgmtNo']))
         sys.exit(0)
     keys = ('listDate', 'mgmtNo', 'status', 'mgmtNoPrev')
+    if os.path.exists(os.path.join(d, 'measure.json')):   # link でスマホの実寸も書いた時は、採寸も前に戻す（2026-12-15）
+        keys += ('measure', 'sizeM1', 'sizeM2', 'sizeM3', 'sizeM4')
     rec = dict(it)
     for k in keys:
         if k in old:

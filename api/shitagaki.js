@@ -3,7 +3,7 @@
 // 売上管理アプリのデータとは別の行（app_settings id='shitagaki' と 'shitagakiP_<依頼id>_<番号>'）だけを読み書きする。
 // 合言葉は値下げ予約アプリと同じ（x-nesage-key の SHA-256）。
 //   POST {action:'photo', rid, n, data}  … 写真1枚（JPEG の base64。1枚ずつ送る）
-//   POST {action:'submit', rid, count, memo, price} … 送り終わったら依頼にする
+//   POST {action:'submit', rid, count, memo, price, measure?} … 送り終わったら依頼にする（measure＝スマホで入れた実寸。2026-12-15）
 //   GET                                  … 依頼の一覧
 //   GET ?photo=1&rid=&n=                 … 写真1枚（Mac が取りに来る）
 //   GET ?push=1                          … 通知の宛先（Mac が送る）
@@ -295,6 +295,20 @@ export default async function handler(req, res) {
       // 売る写真の1枚目（小さい控え）。一覧で仕入れの写真と見比べるため（2026-12-10 ユーザー「販売する方の画像の一枚目も見せて」）
       const th = okThumb(b.thumb); if (th) j.thumb = th;
       if (b.ref) j.ref = 1;   // 白抜き前の写真（番号0）を添えた
+      // 実寸（2026-12-15 ユーザー「洋服・バッグ・小物でタッチすると総丈などが出てきて、数字だけ入れれる形に」）。
+      // 形は売上管理アプリの item.measure と同じ（type と数字の文字列）。Mac が出品文の採寸に入れ、在庫にも残す
+      if (b.measure && typeof b.measure === 'object') {
+        const MK = { '洋服': ['totalLength', 'length', 'chest', 'shoulder', 'sleeve', 'yuki'], 'バッグ': ['h', 'w', 'd', 'handle', 'strapMax'], '小物類': ['h', 'w', 'd'] };
+        const t = String(b.measure.type || '');
+        if (MK[t]) {
+          const m = { type: t };
+          for (const k of MK[t]) {
+            const v = Number(String(b.measure[k] == null ? '' : b.measure[k]).replace(/[^0-9.]/g, ''));
+            if (v > 0 && v < 1000) m[k] = String(Math.round(v * 10) / 10);
+          }
+          if (Object.keys(m).length > 1) j.measure = m;
+        }
+      }
       // 前に作った下書きの写真を入れ替える（2026-12-10 ユーザー「白抜きし忘れて下書き保存したものを、白抜きし直して保存し直してもらいたい。自分でどの下書きか指定して」）
       if (b.replaceOf) {
         const t = find(String(b.replaceOf));
