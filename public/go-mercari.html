@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>メルカリのアプリで開く</title>
+<!-- 値下げ&出品アプリの「コメント・希望額」から Safari で開く中継（2026-12-15）。
+     ホーム画面のアプリから jp.mercari.com を開くと、ログインしていない画面になる。Safari で別のサイトからリンクを押すと、
+     iPhone がメルカリのアプリに渡してくれるので、ここでボタンを1回押してもらう。開くのは jp.mercari.com/item/m… だけ -->
+<style>
+:root{--bg:#f3f4f6;--card:#fff;--ink:#111214;--sub:#6b6f76;--acc:#e8473d}
+@media (prefers-color-scheme:dark){:root{--bg:#0d0e10;--card:#18191c;--ink:#f3f4f6;--sub:#9a9ea6;--acc:#ff5d52}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans",sans-serif;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 24px max(16px,env(safe-area-inset-left))}
+.c{max-width:480px;margin:0 auto;background:var(--card);border-radius:18px;padding:22px 18px;text-align:center}
+h1{font-size:18px;margin:0 0 6px}
+p{color:var(--sub);font-size:14px;line-height:1.6;margin:8px 0}
+a.b{display:block;margin-top:16px;padding:16px;border-radius:14px;background:var(--acc);color:#fff;font-size:17px;font-weight:800;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="c">
+  <h1 id="t">メルカリのアプリで開く</h1>
+  <a class="b" id="go" href="#">メルカリのアプリで開く</a>
+  <p>押すとメルカリのアプリが開きます。アプリで開かずにこの Safari で開いた時は、画面の上の「開く」を押してください。</p>
+</div>
+<script>
+(function(){
+  var u = new URLSearchParams(location.search).get('u') || '';
+  if (!/^https:\/\/jp\.mercari\.com\/item\/m\d{6,14}(\/desired_price)?$/.test(u)) {
+    document.getElementById('t').textContent = '開けるリンクがありません';
+    document.getElementById('go').hidden = true;
+    return;
+  }
+  document.getElementById('go').href = u;
+})();
+</script>
+</body>
+</html>
