@@ -1003,14 +1003,14 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function cmLeft(iso){ var m=Math.round((new Date(iso)-Date.now())/60000); if(m<=0) return '期限切れ'; return 'あと'+(m>=60?Math.floor(m/60)+'時間':'')+(m%60)+'分'; }
   // メルカリのアプリで開く（2026-12-15 ユーザー「メルカリで開けない」→「ずっと読み込み中」）。ホーム画面のアプリから普通のリンクを開くと
   // ログインしていない画面になり、mercari:// も開かなかった。Safari で中継のページ（/go-mercari.html）を開き、そこのボタンでアプリへ渡す
-  function cmOpen(u,pri){ return '<a class="wide'+(pri?' pri':'')+'" href="x-safari-https://nobisyop.vercel.app/go-mercari.html?u='+encodeURIComponent(u)+'">メルカリのアプリで開く</a>'; }
+  function cmoLink(u,pri){ return '<a class="wide'+(pri?' pri':'')+'" href="x-safari-https://nobisyop.vercel.app/go-mercari.html?u='+encodeURIComponent(u)+'">メルカリのアプリで開く</a>'; }
   function cmTop(x){ return '<div class="cmtop">'+(x.thumb?'<img src="'+esc(x.thumb)+'" alt="" loading="lazy">':'')+'<div style="min-width:0"><div class="tt">'+esc(x.title||'')+'</div><div class="pr">'+(x.price?'今 '+yen(x.price):'')+'</div></div></div>'; }
   function cmCard(c){
     return '<div class="cmc'+(c.done?' done':'')+'">'+cmTop(c)+
       '<div class="cmq"><b>'+esc(c.who?c.who.replace(/(さん|様)$/,'')+'さん':'相手')+'のコメント'+(c.at?'・'+esc(c.at.slice(5,16)):'')+'</b>'+esc(c.text||'')+'</div>'+
       '<div class="cmlab">返事の案（直してからコピーできます）</div><textarea class="cmr" data-r="'+esc(c.id)+'">'+esc(c.reply||'')+'</textarea>'+
       (c.note?'<div class="cmnote">⚠️ '+esc(c.note)+'</div>':'')+
-      '<div class="cmbtns"><button type="button" class="pri wide" data-cp="'+esc(c.id)+'">📋 返事をコピー</button>'+cmOpen(c.url,false)+
+      '<div class="cmbtns"><button type="button" class="pri wide" data-cp="'+esc(c.id)+'">📋 返事をコピー</button>'+cmoLink(c.url,false)+
       '<button type="button" class="wide" data-dn="'+esc(c.id)+'" data-v="'+(c.done?'0':'1')+'">'+(c.done?'未返信に戻す':'✅ 返事した（一覧から下げる）')+'</button></div></div>';
   }
   function cmOffer(o){
@@ -1019,7 +1019,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       '<div class="cmof"><span class="big">'+yen(o.offer)+'</span><span class="off">の希望（今 '+yen(o.price)+(pct>0?'・'+pct+'%引き':'')+'）</span></div>'+
       '<div class="cmdl'+(soon?' soon':'')+'">回答期限 '+cmWhen(o.deadline)+'（'+cmLeft(o.deadline)+'）</div>'+
       '<div class="cmhd" style="margin-top:4px">'+(o.alarmAt?'🔔 残り1時間の通知を送りました':'🔔 期限の1時間前にスマホへ通知します（Mac が起きている時）')+'</div>'+
-      '<div class="cmbtns">'+cmOpen(o.url,true)+
+      '<div class="cmbtns">'+cmoLink(o.url,true)+
       '<button type="button" class="wide" data-dn="'+esc(o.id)+'" data-v="'+(o.done?'0':'1')+'">'+(o.done?'戻す':'✅ 決めた（通知不要）')+'</button></div></div>';
   }
   function cmRender(){
