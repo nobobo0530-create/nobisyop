@@ -36,6 +36,17 @@ const PICK_KINDS = ['rakuma', 'yahoo', 'mrelist', 'stop', 'rnesage']; // 商品�
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
 const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
+// メルカリのコメントの返事案と、希望額（値下げ依頼）の一覧（2026-12-15 ユーザー「コメントが来たら返事用の内容を考える機能」「希望額の期限の残り1時間で通知」。試し）。
+// Mac が読んで入れる（cmadd）。スマホは見る（?cm=1）・「返事した／済み」にする（cmdone）だけ。メルカリへの送信・希望額の「売る」は Mac もアプリもしない
+const CM_ROW = 'nesageCm';
+async function loadCm() {
+  const r = await sb(`app_settings?select=data&id=eq.${CM_ROW}`);
+  const d = (Array.isArray(r) && r[0] && r[0].data) || {};
+  return { comments: Array.isArray(d.comments) ? d.comments : [], offers: Array.isArray(d.offers) ? d.offers : [], checkedAt: d.checkedAt || null };
+}
+const saveCm = d => sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: CM_ROW, data: d }]) });
+const cmStr = (v, n) => String(v == null ? '' : v).slice(0, n);
+const cmUrl = u => /^https:\/\/jp\.mercari\.com\/item\/m\d{6,14}(\/desired_price)?$/.test(String(u || '')) ? String(u) : '';
 const NOTE_ROW = 'claudeNote'; // Claude（Mac）からスマホへの一言（許可待ち・終わった）。通知はこのアプリの宛先へ送り、sw.js がここを読んで出す（2026-12-07）
 const PUSH_ROW = 'nesagePush'; // スマホの通知の宛先（ホーム画面の値下げ予約アプリが登録する）。送るのは Mac（nesage_queue.py finish）
 const KEEP = 40;       // 残す予約の数
@@ -106,6 +117,9 @@ export default async function handler(req, res) {
         const r = await sb(`app_settings?select=data&id=eq.${TPL_ROW}`);
         const t = (Array.isArray(r) && r[0] && r[0].data) || {};
         return res.status(200).json({ ok: true, templates: t.templates || null });
+      }
+      if (req.query && req.query.cm) {
+        return res.status(200).json({ ok: true, ...(await loadCm()), now: nowIso() });
       }
       if (req.query && req.query.note) {
         const r = await sb(`app_settings?select=data&id=eq.${NOTE_ROW}`);
@@ -487,7 +501,42 @@ export default async function handler(req, res) {
       await save(d);
       return res.status(200).json({ ok: true });
     }
+    // コメントの返事案・希望額を「済み」にする（スマホ）。一覧から下げるだけで、メルカリには何もしない
+    if (b.action === 'cmdone') {
+      const d = await loadCm();
+      const x = d.comments.find(z => z.id === b.id) || d.offers.find(z => z.id === b.id);
+      if (!x) return res.status(404).json({ ok: false, error: '見つかりません' });
+      x.done = b.done === false ? null : nowIso();
+      await saveCm(d);
+      return res.status(200).json({ ok: true });
+    }
     // ここから下は Mac 側
+    // Mac が読んだコメント（返事案つき）と希望額を足す。同じ id は中身を新しくするが、スマホで付けた「済み」は残す
+    if (b.action === 'cmadd') {
+      const d = await loadCm();
+      const now = Date.now();
+      (Array.isArray(b.comments) ? b.comments : []).slice(0, 30).forEach(c => {
+        const x = { id: cmStr(c.id, 80), url: cmUrl(c.url), title: cmStr(c.title, 80), price: Number(c.price) || 0, thumb: /^https:\/\//.test(String(c.thumb || '')) ? cmStr(c.thumb, 300) : '',
+          who: cmStr(c.who, 40), text: cmStr(c.text, 600), at: cmStr(c.at, 30), reply: cmStr(c.reply, 800), note: cmStr(c.note, 200), foundAt: nowIso() };
+        if (!x.id || !x.url) return;
+        const old = d.comments.find(z => z.id === x.id);
+        if (old) Object.assign(old, { ...x, foundAt: old.foundAt, done: old.done || null }); else d.comments.unshift({ ...x, done: null });
+      });
+      (Array.isArray(b.offers) ? b.offers : []).slice(0, 30).forEach(o => {
+        const x = { id: cmStr(o.id, 80), url: cmUrl(o.url), title: cmStr(o.title, 80), price: Number(o.price) || 0, offer: Number(o.offer) || 0,
+          deadline: cmStr(o.deadline, 30), who: cmStr(o.who, 40), thumb: /^https:\/\//.test(String(o.thumb || '')) ? cmStr(o.thumb, 300) : '', foundAt: nowIso() };
+        if (!x.id || !x.url || !x.offer) return;
+        const old = d.offers.find(z => z.id === x.id);
+        if (old) Object.assign(old, { ...x, foundAt: old.foundAt, done: old.done || null, alarmAt: old.alarmAt || null }); else d.offers.unshift({ ...x, done: null, alarmAt: null });
+      });
+      if (Array.isArray(b.alarmed)) b.alarmed.forEach(id => { const o = d.offers.find(z => z.id === id); if (o) o.alarmAt = nowIso(); });
+      // 期限から1日たった希望額と、2週間前のコメントは消す。多すぎる時も古い方から
+      d.offers = d.offers.filter(o => !o.deadline || now - new Date(o.deadline).getTime() < 86400 * 1000).slice(0, 60);
+      d.comments = d.comments.filter(c => now - new Date(c.foundAt).getTime() < 14 * 86400 * 1000).slice(0, 60);
+      if (b.checked) d.checkedAt = nowIso();
+      await saveCm(d);
+      return res.status(200).json({ ok: true, comments: d.comments.length, offers: d.offers.length });
+    }
     if (b.action === 'items') {
       const items = (Array.isArray(b.items) ? b.items : []).slice(0, 1500).map(x => ({
         id: String(x.id || ''), title: String(x.title || '').slice(0, 80), price: Number(x.price) || 0,

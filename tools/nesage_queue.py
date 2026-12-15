@@ -11,7 +11,8 @@
       出品停止の予約なら {"kind":"stop","mode":"pick","items":[{"id":"rakuma:<hash>","site","lid","title","price","url","mgmt"}]}（停止候補タブで押した物だけ。手順は scheduled-tasks/mercari-nesage-poll/stop.md）。
       ヤフオク再出品の予約なら {"kind":"yahoo","mode":"pick","items":[{"id","title","price","nprice","mode","nbuy"}],"ymd":"2026-12-13","hour":22}（nprice＝再出品の値段＝オークションの現在価格／定額の即決価格。nbuy＝オークションの即決価格、0＝なし。mode＝"auction"か"buynow"か""。終了日と時刻は全部同じ）。
       予約が無く、アプリで「ヤフオクの一覧を新しくする」が押されていれば YREFRESH（ヤフオクの一覧は python3 nesage_queue.py の代わりに POST {"action":"yitems","items":[{"id","title","price","end","thumb","mode","start","buy"}]} で送る）。
-      予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
+      予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。
+      それも無く、メルカリのコメント・希望額を前に見てから1時間たっていれば CMCHECK（2026-12-15 試し。comments.md）。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
   python3 nesage_queue.py finish <予約id> <結果のJSONファイル>
       結果ファイル: {"status":"done"|"failed","note":"...","results":[{"title","before","after","comment":true,"top":false}]}
   python3 nesage_queue.py items <一覧のJSONファイル>
@@ -91,6 +92,17 @@ if cmd == 'claim':
         dw = draft_waiting()
         if dw:
             print(dw); sys.exit(0)
+        # メルカリのコメント・希望額を1時間ごとに読む（2026-12-15 試し。cm_offer.py・手順は comments.md）。
+        # 出した時に「20分後にまたやり直す」印を付けておく（途中で止まっても、すぐ繰り返さない。終われば push が今の時刻にする）
+        try:
+            lc = os.path.expanduser('~/Documents/nobushop_mail/comment_offer/last_check.txt')
+            last = float(open(lc).read().strip()) if os.path.exists(lc) else 0
+            if time.time() - last >= 3600:
+                os.makedirs(os.path.dirname(lc), exist_ok=True)
+                open(lc, 'w').write(str(time.time() - 3600 + 20 * 60))
+                print('CMCHECK'); sys.exit(0)
+        except (OSError, ValueError):
+            pass
         time.sleep(15)
         try:
             g = call('GET', None, '?poll=1')  # 待っている予約だけの軽い形（2026-12-09。丸ごとは1回約370KBで Vercel の転送量を使い切りかけた）
