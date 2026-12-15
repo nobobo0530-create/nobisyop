@@ -637,7 +637,11 @@ export default async function handler(req, res) {
       // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時
       d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
       // 予定より30分以上遅れた予約は動かさない（Mac が眠っていた時に、思わぬ時間に始まらないように）
-      d.reservations.forEach(r => { if (r.status === 'waiting' && now - new Date(r.at).getTime() > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'rnesage' ? (r.conly ? '時間切れ：6時間たっても始められなかったので、コメントしませんでした' : '時間切れ：6時間たっても始められなかったので、値下げしませんでした') : r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、出品を止めず、下書きにも入れませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
+      // 2026-12-15：前の予約が長く動いていて待たされた分は数えない（ラクマ値下げ50点の後ろで、メルカリ値下げ100点が「30分遅れ」で取り消された）。
+      // 何かが動いている間は取り消さない。数え始めは「予定の時刻」と「前の予約が終わった時刻」の遅い方
+      const busyNow = d.reservations.some(r => r.status === 'running');
+      const freeSince = r => d.reservations.reduce((m, x) => { const f = x.finishedAt ? new Date(x.finishedAt).getTime() : 0; return x !== r && f > m ? f : m; }, new Date(r.at).getTime());
+      if (!busyNow) d.reservations.forEach(r => { if (r.status === 'waiting' && now - freeSince(r) > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'rnesage' ? (r.conly ? '時間切れ：6時間たっても始められなかったので、コメントしませんでした' : '時間切れ：6時間たっても始められなかったので、値下げしませんでした') : r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、出品を止めず、下書きにも入れませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
       const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => (x.at > y.at ? 1 : -1))[0];
       const running = d.reservations.find(r => r.status === 'running');
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
