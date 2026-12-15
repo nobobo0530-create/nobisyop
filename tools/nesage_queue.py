@@ -85,7 +85,15 @@ if cmd == 'claim':
             # スマホの画面で待っているので、下書きより先に出す
             if g.get('gptWaiting'):
                 return 'GPTWB'
-            return 'DRAFT' if any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in g.get('jobs', [])) else False
+            # 2026-12-15〜 下書きは別の「下書きの見回り」（mercari-shitagaki-poll）が受け持つ。こちらは、20分以上待っている物がある時だけ（その見回りが止まっている時の控え）
+            def old(j):
+                t = j.get('pickAt') if j.get('pickState') == 'waiting' and j.get('status') != 'waiting' else j.get('createdAt')
+                try:
+                    from datetime import datetime
+                    return time.time() - datetime.fromisoformat(str(t).replace('Z', '+00:00')).timestamp() > 20 * 60
+                except Exception:
+                    return True
+            return 'DRAFT' if any((j.get('status') == 'waiting' or j.get('pickState') == 'waiting') and old(j) for j in g.get('jobs', [])) else False
         except Exception:
             return False
     while not r.get('reservation') and not r.get('running') and not r.get('refresh') and not r.get('yrefresh') and time.time() < end:

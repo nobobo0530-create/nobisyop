@@ -302,6 +302,25 @@ def with_job_measure(rid, d, it):
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 args = sys.argv[2:]
 
+if cmd == 'wait':
+    # 下書き専用の見回り（2026-12-15 ユーザー「はい」＝値下げと同時に下書きを作る）。
+    # 待ちの依頼（下書き・スマホで仕入れが選ばれた）が出るまで15秒おきに見る。出たら DRAFT、時間切れなら NONE
+    import time
+    limit = float(sys.argv[2]) if len(sys.argv) > 2 else 540
+    end = time.time() + limit
+    while True:
+        try:
+            g = call('GET', qs='?poll=1')
+            if any(j.get('status') == 'waiting' or j.get('pickState') == 'waiting' for j in g.get('jobs', [])):
+                print('DRAFT'); sys.exit(0)
+        except SystemExit:
+            raise
+        except Exception:
+            pass
+        if time.time() + 15 > end:
+            print('NONE'); sys.exit(0)
+        time.sleep(15)
+
 if cmd == 'claim':
     r = call('POST', {'action': 'claim'})
     j = r.get('job')

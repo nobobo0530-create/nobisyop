@@ -181,7 +181,7 @@ export default async function handler(req, res) {
       // Mac の見張り（15秒おき）用：下書きの待ちがあるかだけ（2026-12-09。丸ごとだと1回約270KB）
       if (q.poll) {
         const jobs = ((await load()).jobs || []).filter(j => j.status === 'waiting' || j.pickState === 'waiting')
-          .map(j => ({ id: j.id, status: j.status, pickState: j.pickState || null }));
+          .map(j => ({ id: j.id, status: j.status, pickState: j.pickState || null, createdAt: j.createdAt || null, pickAt: (j.pick && j.pick.at) || null }));
         return res.status(200).json({ ok: true, jobs, wbWaiting: wbw, gptWaiting: gptw, wbHot: wbIsHot(wbl), now: nowIso() });
       }
       return res.status(200).json({ ok: true, ...(await load()), wbWaiting: wbw, gptWaiting: gptw, wbHot: wbIsHot(wbl), now: nowIso() });
