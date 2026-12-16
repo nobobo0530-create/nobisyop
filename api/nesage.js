@@ -113,7 +113,7 @@ export default async function handler(req, res) {
         const d = await load();
         const reservations = d.reservations.filter(z => z.status === 'waiting' || z.status === 'running')
           .map(z => ({ id: z.id, status: z.status, at: z.at, kind: z.kind || null }));
-        return res.status(200).json({ ok: true, reservations, macSeenAt: d.macSeenAt, refreshWanted: d.refreshWanted, yrefreshWanted: d.yrefreshWanted, now: nowIso() });
+        return res.status(200).json({ ok: true, reservations, macSeenAt: d.macSeenAt, refreshWanted: d.refreshWanted, yrefreshWanted: d.yrefreshWanted, itemsAt: d.itemsAt || null, yAt: d.yAt || null, ynAt: d.ynAt || null, now: nowIso() });
       }
       if (req.query && req.query.tpl) {
         const r = await sb(`app_settings?select=data&id=eq.${TPL_ROW}`);
@@ -628,6 +628,7 @@ export default async function handler(req, res) {
       if (prev.rkAt) nd.rkAt = prev.rkAt;
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: ITEMS_ROW, data: nd }]) });
       d.refreshWanted = null;
+      d.itemsAt = nowIso();
       await save(d);
       return res.status(200).json({ ok: true, n: items.length });
     }
@@ -677,6 +678,7 @@ export default async function handler(req, res) {
       }
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { items, at: nowIso(), ...(sum ? { sum } : {}), ...(typeof itL.live === 'number' ? { live: itL.live, liveAt: itL.liveAt || null } : {}) } }]) });
       d.yrefreshWanted = null;
+      d.yAt = nowIso();
       await save(d);
       return res.status(200).json({ ok: true, count: items.length });
     }
@@ -688,6 +690,9 @@ export default async function handler(req, res) {
         mgmt: String(x.mgmt || '').slice(0, 40), cat: String(x.cat || '').slice(0, 20),
       })).filter(x => Number.isInteger(x.price) && x.price >= 1);
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YNITEMS_ROW, data: { items, at: nowIso() } }]) });
+      // アプリの見張り（?poll=1）が「新規出品の一覧が届いた」をすぐ知れるように、時刻だけ予約の行にも置く（2026-12-16 ユーザー「15〜25分は遅すぎる」）
+      d.ynAt = nowIso();
+      await save(d);
       return res.status(200).json({ ok: true, n: items.length });
     }
     // Mac が調べた、ラクマで今出品中の一覧（ラクマの値下げの候補）
