@@ -361,6 +361,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <div id="cu" class="cu" hidden></div>
   <div id="hpanel" class="hpanel" hidden><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
+  <div id="rfAllMsg" class="bellmsg" hidden></div>
 </div></header>
 <div class="stick"><div class="wrap">
   <div class="tabs sub" id="nsubtabs"><button data-tab="nm" class="on">メルカリ</button><button data-tab="rn">ラクマ</button><button data-tab="cm">コメント・希望額<span class="cmb" id="cmBadge" hidden></span></button></div>
@@ -764,7 +765,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('bulkDays').onchange=function(){ $('qmsg').textContent=''; };
   $('clearSel').onclick=function(){ picked={}; $('qmsg').textContent=''; renderItems(); summary(); };
   $('q').oninput=function(){ shown=60; renderItems(); }; $('sort').onchange=function(){ shown=60; renderItems(); };
-  function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; MRPAUSED=j.paused||[]; RKAT=j.rkAt||null; setHide('mr',(j.hide||{}).mr); setHide('rk',(j.hide||{}).rk); $('snap').textContent=j.at?(fmt(j.at)+' 時点の '+ITEMS.length+'点'):''; renderItems(); rkRender(); mrRender(); },function(e){ var m='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; $('plist').innerHTML=m; $('rkList').innerHTML=m; $('mrList').innerHTML=m; }); }
+  var ITAT=null;
+  function loadItems(){ return api('GET',null,'?items=1').then(function(j){ ITEMS=j.items||[]; ITAT=j.at||null; MRPAUSED=j.paused||[]; RKAT=j.rkAt||null; setHide('mr',(j.hide||{}).mr); setHide('rk',(j.hide||{}).rk); $('snap').textContent=j.at?(fmt(j.at)+' 時点の '+ITEMS.length+'点'):''; renderItems(); rkRender(); mrRender(); },function(e){ var m='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; $('plist').innerHTML=m; $('rkList').innerHTML=m; $('mrList').innerHTML=m; }); }
   // 「Mac に読み直してもらう」を押した後、今どうなっているかを出す（2026-12-14 ユーザー「15分後には変わると出たのに全然変わってなかった。更新ボタンの意味がない感じ」）。
   // 頼んだ → Mac が読んでいる → 新しくなった（その場で一覧も入れ替える）。軽い見張り（?poll=1）を30秒おき・画面を見ている間だけ・最大40分
   var RF={ m:{key:'rfReqM',want:'refreshWanted',timer:null,n0:null}, y:{key:'rfReqY',want:'yrefreshWanted',timer:null,n0:null} };
@@ -1842,10 +1844,32 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     if(tab==='rn') jobs.push(rnLoad());
     jobs.push(cmLoad(tab!=='cm'));
     if(tab==='yh') jobs.push(yhShow());
+    jobs.push(yhLoad()); jobs.push(ynLoad());
     Promise.all(jobs.map(function(p){ return Promise.resolve(p).catch(function(){}); })).then(function(){
       b.textContent='更新しました'; setTimeout(function(){ b.textContent='↻ 更新'; b.disabled=false; },2000);
+      rfAllShow();
     });
   };
+  // 「↻ 更新」は、Mac が前に読んだ一覧を取り直すだけ。一覧そのものが古い時は、Mac に全部読み直してもらう（2026-12-16 ユーザー
+  // 「更新ボタン押しても更新されないことがある。何分後に更新されるのか記載して、そのタイミングで全部の更新を一気に」）。
+  // 押した時だけ Mac が読む（メルカリの一覧とヤフオクの一覧。いつもの「読み直してもらう」2つを一度に頼むのと同じ）
+  function rfAllAgo(iso){ if(!iso) return 'まだ無し'; var m=Math.round((Date.now()-new Date(iso))/60000); return m<60?m+'分前':m<1440?Math.round(m/60)+'時間前':Math.round(m/1440)+'日前'; }
+  function rfAllShow(){
+    var el=$('rfAllMsg'), busy=rfGet('m')||rfGet('y');
+    el.innerHTML='画面を新しくしました。ただし一覧は、Mac が読んだ時のままです（メルカリ '+rfAllAgo(ITAT)+'・ヤフオク '+rfAllAgo(YAT)+'）。<br>'
+      +(busy?'⏳ Mac に読み直しを頼んである最中です。終わると各タブが自動で新しくなります。'
+        :'<button id="rfAllGo" class="bell" style="font-size:12.5px;margin-top:4px">🔄 Mac に全部読み直してもらう（だいたい15〜25分後に新しくなります）</button>');
+    el.hidden=false;
+    var g=$('rfAllGo'); if(g) g.onclick=function(){
+      g.disabled=true; g.textContent='頼んでいます…';
+      api('GET',null,'?poll=1').then(function(j){ return j; },function(){ return {}; }).then(function(j){
+        var run=(j.reservations||[]).some(function(r){ return r.status==='running'; });
+        rfAsk('m'); setTimeout(function(){ rfAsk('y'); },1500);
+        var t=new Date(Date.now()+20*60000);
+        el.innerHTML='⏳ 頼みました。'+(run?'今 Mac が別の予約を動かしているので、それが終わってから読みます（少し遅れます）。':'')+'だいたい '+t.getHours()+'時'+('0'+t.getMinutes()).slice(-2)+'分ごろまでに、メルカリとヤフオクの一覧が新しくなります。終わると各タブが自動で新しくなります。';
+      });
+    };
+  }
   kindShow(); barH();
   if(nSub==='rn') setTab('rn'); else if(nSub==='cm') setTab('cm'); else loadItems();
   if(nSub!=='cm') cmLoad(true);   // 数だけ（タブの赤い数字）
