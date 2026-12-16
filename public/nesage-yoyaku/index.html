@@ -1862,7 +1862,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     var el=$('rfAllMsg'), busy=rfGet('m')||rfGet('y');
     el.innerHTML='画面を新しくしました。ただし一覧は、Mac が読んだ時のままです（メルカリ '+rfAllAgo(ITAT)+'・ヤフオク '+rfAllAgo(YAT)+'）。<br>'
       +(busy?'⏳ Mac に読み直しを頼んである最中です。終わると各タブが自動で新しくなります。'
-        :'<button id="rfAllGo" class="bell" style="font-size:12.5px;margin-top:4px">🔄 Mac に全部読み直してもらう（メルカリ→ヤフオク新規→再出品の順。最初は5〜10分、全部で20分ほど）</button>');
+        :'<button id="rfAllGo" class="bell" style="font-size:13px;margin:6px 0 2px">🔄 Mac に全部読み直してもらう</button><br>メルカリ→ヤフオク新規→再出品の順。最初は5〜10分、全部で20分ほど。');
     el.hidden=false;
     var g=$('rfAllGo'); if(g) g.onclick=function(){
       g.disabled=true; g.textContent='頼んでいます…';
