@@ -1090,11 +1090,17 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       '<div class="cmbtns"><button type="button" class="pri wide" data-cp="'+esc(c.id)+'">📋 返事をコピー</button>'+cmoLink(c.url,false)+
       '<button type="button" class="wide" data-dn="'+esc(c.id)+'" data-v="'+(c.done?'0':'1')+'">'+(c.done?'未返信に戻す':'✅ 返事した（一覧から下げる）')+'</button></div></div>';
   }
+  // 希望額のお礼コメント（2026-12-16 ユーザーの文）。{名前} は相手の名前
+  var OCTPL='{名前}さん\n希望額登録ありがとうございます😊\n\n希望額にお値下げしました！\n購入しないと希望者様がペナルティになってしまうようなので、ご購入よろしくお願いいたします。\n\nメルカリのルール上早い者勝ちとなりますので、ご了承下さい🙏';
+  function cmOcId(o){ var m=/\/item\/(m\d{6,})/.exec(String(o.url||'')); return m?m[1]:''; }
   function cmOffer(o){
     var dl=new Date(o.deadline), soon=dl-Date.now()<=3600*1000, pct=o.price?Math.round((1-o.offer/o.price)*100):0;
     return '<div class="cmc'+(o.done?' done':'')+'">'+cmTop(o)+
       '<div class="cmof"><span class="big">'+yen(o.offer)+'</span><span class="off">の希望（今 '+yen(o.price)+(pct>0?'・'+pct+'%引き':'')+'）</span></div>'+
       '<div class="cmdl'+(soon?' soon':'')+'">回答期限 '+cmWhen(o.deadline)+'（'+cmLeft(o.deadline)+'）</div>'+
+      (!o.done&&cmOcId(o)?'<div class="cmlab" style="margin-top:10px">「売る」で希望額にした後のコメント（直せます）</div><textarea class="cmr" data-oct="'+esc(o.id)+'">'+esc(OCTPL.replace('{名前}',o.who?String(o.who).replace(/(さん|様)$/,''):''))+'</textarea>'
+        +'<div class="cmbtns"><button type="button" class="pri wide" data-ocm="'+esc(o.id)+'">💬 Mac にこのコメントを書いてもらう</button><button type="button" class="wide" data-ocp="'+esc(o.id)+'">📋 コピー</button></div>'
+        +'<div class="cmhd" style="margin-top:2px">Mac は、メルカリの値段が '+yen(o.offer)+' になっているのを確かめてから書きます（まだなら書きません）。</div>':'')+
       '<div class="cmhd" style="margin-top:4px">'+(o.alarmAt?'🔔 残り1時間の通知を送りました':'🔔 期限の1時間前にスマホへ通知します（Mac が起きている時）')+'</div>'+
       '<div class="cmbtns">'+cmoLink(o.url,true)+
       '<button type="button" class="wide" data-dn="'+esc(o.id)+'" data-v="'+(o.done?'0':'1')+'">'+(o.done?'戻す':'✅ 決めた（通知不要）')+'</button></div></div>';
@@ -1115,6 +1121,20 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       var ok=function(){ b.textContent='✅ コピーしました'; setTimeout(function(){ b.textContent='📋 返事をコピー'; },1800); };
       var fb=function(){ ta.focus(); ta.select(); try{ document.execCommand('copy'); ok(); }catch(e){ b.textContent='長押しでコピーしてください'; } };
       try{ navigator.clipboard.writeText(ta.value).then(ok,fb); }catch(e){ fb(); }
+    }; });
+    [].forEach.call($('cmoBox').querySelectorAll('[data-ocp]'),function(b){ b.onclick=function(){
+      var ta=$('cmoBox').querySelector('textarea[data-oct="'+b.getAttribute('data-ocp')+'"]'); if(!ta) return;
+      var ok=function(){ b.textContent='✅ コピーしました'; setTimeout(function(){ b.textContent='📋 コピー'; },1800); };
+      var fb=function(){ ta.focus(); ta.select(); try{ document.execCommand('copy'); ok(); }catch(e){ b.textContent='長押しでコピーしてください'; } };
+      try{ navigator.clipboard.writeText(ta.value).then(ok,fb); }catch(e){ fb(); }
+    }; });
+    [].forEach.call($('cmoBox').querySelectorAll('[data-ocm]'),function(b){ b.onclick=function(){
+      var oid=b.getAttribute('data-ocm'), o=(CM.offers||[]).filter(function(x){ return x.id===oid; })[0], ta=$('cmoBox').querySelector('textarea[data-oct="'+oid+'"]');
+      if(!o||!ta||!ta.value.trim()) return;
+      if(b.getAttribute('data-sure')!=='1'){ b.setAttribute('data-sure','1'); b.textContent='もう一度押すと予約します（「売る」は済みましたか？）'; return; }
+      b.disabled=true; b.textContent='予約しています…';
+      api('POST',{action:'reserve',kind:'comment',offer:true,comment:ta.value.trim(),items:[{id:cmOcId(o),title:o.title||'',price:o.offer}]})
+        .then(function(){ b.textContent='✅ 予約しました（数分で Mac が書きます。結果タブに出ます）'; },function(e){ b.disabled=false; b.removeAttribute('data-sure'); b.textContent='💬 Mac にこのコメントを書いてもらう'; alertMsg(e); });
     }; });
     [].forEach.call($('cmoBox').querySelectorAll('[data-dn]'),function(b){ b.onclick=function(){
       b.disabled=true; api('POST',{action:'cmdone',id:b.getAttribute('data-dn'),done:b.getAttribute('data-v')==='1'}).then(function(){ return cmLoad(); },function(e){ b.disabled=false; alertMsg(e); });

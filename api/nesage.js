@@ -495,11 +495,17 @@ export default async function handler(req, res) {
           }
         } catch (e) { /* 点数が読めない時は、Mac 側の確かめに任せる */ }
       }
+      // 希望額のお礼コメント（2026-12-16 ユーザー「希望額まで値下げした後に、コメントを打ちたい」）：コメント・希望額の画面のボタンから、1点だけ。
+      // Mac は今の値段が希望額（items[0].price）になっている時だけ書く。時刻の重なりは見ない・前のコメントは消さない
+      const isOc = b.kind === 'comment' && b.offer === true && Array.isArray(items) && items.length === 1;
+      if (b.kind === 'comment' && b.offer === true && !isOc) return res.status(400).json({ ok: false, error: '商品が読めません' });
+      if (isOc && d.reservations.some(r => r.offer && (r.status === 'waiting' || r.status === 'running') && (r.items || []).some(x => x.id === items[0].id)))
+        return res.status(409).json({ ok: false, error: 'この商品のコメントは、もう予約に入っています' });
       const count = items ? items.length : Math.round(Number(b.count));
-      const at = ((isRk || isYh || isYn || isMr || isRn) && !b.at) ? new Date() : new Date(b.at);
+      const at = ((isRk || isYh || isYn || isMr || isRn || isOc) && !b.at) ? new Date() : new Date(b.at);
       if (!(count >= 1 && count <= MAX_COUNT)) return res.status(400).json({ ok: false, error: `点数は1〜${MAX_COUNT}` });
       if (isNaN(at.getTime())) return res.status(400).json({ ok: false, error: '時刻が読めません' });
-      if (!isRk && !isYh && !isYn && !isMr && !isRn && d.reservations.some(r => !PICK_KINDS.includes(r.kind) && r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
+      if (!isRk && !isYh && !isYn && !isMr && !isRn && !isOc && d.reservations.some(r => !PICK_KINDS.includes(r.kind) && r.status === 'waiting' && Math.abs(new Date(r.at) - at) < 10 * 60 * 1000))
         return res.status(409).json({ ok: false, error: '同じ時間帯にもう予約があります' });
       const r = { id: 'r' + Date.now().toString(36), at: at.toISOString(), count, status: 'waiting', createdAt: nowIso() };
       if (items) { r.mode = 'pick'; r.items = items; }
@@ -512,6 +518,7 @@ export default async function handler(req, res) {
       if (b.kind === 'comment') {
         if (!r.comment || !r.comment.trim()) return res.status(400).json({ ok: false, error: 'コメントの文を入れてください' });
         r.kind = 'comment';
+        if (isOc) { r.offer = true; r.delOld = false; }
       }
       // kind='del'：値下げもコメントもせず、前に書いた自分のコメント（候補の文と同じ・似ている物）だけ消す
       if (b.kind === 'del') { r.kind = 'del'; r.comment = ''; }
