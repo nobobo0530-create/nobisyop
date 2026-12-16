@@ -1885,6 +1885,21 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); rnCmShow(); },function(){});
   load();
   stLoad();
+  // 画面そのものの新しさ（2026-12-16。iPhone がアプリを開いたままにして古い画面を使い続け、ヤフオク新規出品の結果が「5%値下げ・下がりませんでした」と出た）。
+  // 戻った時に画面の版（etag）だけを軽く見る（中身は読まない）。変わっていたら、10分以上離れていた時は自動で読み直し、そうでなければ上に知らせを出す（選びかけの物を消さないため）
+  var PGV=null, PGH=0, PGC=0;
+  function pgVer(){ return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){ return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):''; },function(){ return ''; }); }
+  pgVer().then(function(v){ PGV=v; });
+  function pgCheck(away){
+    if(!PGV||Date.now()-PGC<60000) return; PGC=Date.now();
+    pgVer().then(function(v){ if(!v||v===PGV) return;
+      if(away>10*60000){ location.reload(); return; }
+      if($('pgNew')) return;
+      var b=document.createElement('button'); b.id='pgNew'; b.className='bell'; b.style.cssText='display:block;margin:6px 0 8px;white-space:normal;text-align:left';
+      b.textContent='🆕 アプリが新しくなりました。押すと読み込み直します'; b.onclick=function(){ location.reload(); };
+      var m=$('rfAllMsg'); m.parentNode.insertBefore(b,m); });
+  }
+  document.addEventListener('visibilitychange',function(){ if(document.hidden){ PGH=Date.now(); } else { pgCheck(PGH?Date.now()-PGH:0); } });
   document.addEventListener('visibilitychange',function(){ if(!document.hidden){ load(); stLoad(); if(tab==='new'||tab==='rk'||tab==='mr') loadItems(); if(tab==='yh') yhShow(); if(tab==='rn') rnLoad(); } });
   setInterval(function(){ if(!document.hidden) load(); },60000);
 })();
