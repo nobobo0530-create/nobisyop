@@ -209,12 +209,15 @@ def _norm_mgmt(m):
 
 
 _ACT = None
+_ACT_ALL = None
 _SALES = None
+_LV = {}
+_SV = {}
 
 
 def _load_guard():
     """在庫・売上（クラウド。10分使い回し）と、メルカリ・ラクマの出品中の控えを読む"""
-    global _INV, _ACT, _SALES
+    global _INV, _ACT, _ACT_ALL, _SALES
     if _INV is not None:
         return
     sys.path.insert(0, HERE)
@@ -230,6 +233,7 @@ def _load_guard():
     except (OSError, ValueError):
         rak = []
     _ACT = [x for x in mer + rak if x.get('mgmt')]
+    _ACT_ALL = mer + rak  # 管理番号が無い出品も（写真だけで照らす用。2026-12-16）
 
 
 YLIMIT = 100  # ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
@@ -282,6 +286,79 @@ def _pdist(a, b):
     return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
 
 
+def _listing_vec(L):
+    u = L.get('url') or ''
+    if u not in _LV:
+        _LV[u] = _lphoto(L)
+    return _LV[u]
+
+
+def _sale_vec(x):
+    """売上の写真（取れなければ None）。売上のphotoUrl／メルカリの商品ID／ラクマは出品の控えから題名で借りる。ヤフオクは公開の画像"""
+    k = str(x.get('id'))
+    if k in _SV:
+        return _SV[k]
+    v = None
+    try:
+        from PIL import Image
+        import io
+        pf, pid = x.get('platform'), str(x.get('platformId') or '')
+        u = x.get('photoUrl') or ''
+        if u.startswith('http'):
+            p = D + 'sthumb/' + k[:60] + '.jpg'
+            if not os.path.exists(p):
+                os.makedirs(D + 'sthumb', exist_ok=True)
+                b = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=15).read()
+                Image.open(io.BytesIO(b)).convert('RGB').save(p)
+            v = Image.open(p).convert('RGB').resize((24, 24))
+        elif pf == 'メルカリ' and pid.startswith('m'):
+            import rakuma_list as RL
+            v = RL.thumb_vec(pid)
+        elif pf == 'ラクマ':
+            import photo_match as PM
+            ph = PM.rakuma_photo_by_title(x.get('mailTitle') or x.get('productName') or '', 0.9)
+            if ph and isinstance(ph[0], tuple):
+                v = Image.open(ph[0][1]).convert('RGB').resize((24, 24))
+        elif pf == 'ヤフオク' and pid:
+            import photo_match as PM
+            uu = PM.yahoo_image_url(pid)
+            if uu:
+                b = urllib.request.urlopen(urllib.request.Request(uu, headers={'User-Agent': 'Mozilla/5.0'}), timeout=15).read()
+                v = Image.open(io.BytesIO(b)).convert('RGB').resize((24, 24))
+    except Exception:  # noqa: BLE001
+        v = None
+    _SV[k] = v
+    return v
+
+
+def _photo_sold(title, aid, yv, LA):
+    """題名が少しでも似た売上（上位6件）のうち、写真が同じ物があれば返す（2026-12-16：売れていないか確かめ直した41点のうち38点は、
+    売上の写真が一覧の写真と同じ（差0〜2）だった。管理番号が日付だけの物は、在庫では売れたと分からない）"""
+    if yv is None:
+        return None
+    cand = sorted(((LA.title_sim(title, x.get('mailTitle') or x.get('productName') or ''), x) for x in _SALES
+                   if str(x.get('platformId') or '') != aid), key=lambda t: -t[0])[:6]
+    for sc, x in cand:
+        if sc < 0.45:
+            break
+        if _pdist(yv, _sale_vec(x)) < PHOTO_SAME:
+            return x
+    return None
+
+
+def _photo_only_listing(title, yv, LA):
+    """管理番号では確かめられない時の道具（2026-12-16）。今メルカリ・ラクマに出ている物で、1枚目の写真が同じ（差 PHOTO_SAME 未満）で、
+    題名も似ている（0.5以上）物。見つかれば (出品, 写真の差) を返す。迷う物（写真が違う・題名が違う）は返さない"""
+    if yv is None:
+        return None
+    best = None
+    for L in _ACT_ALL:
+        d = _pdist(yv, _listing_vec(L))
+        if d < PHOTO_SAME and LA.title_sim(title, L['title']) >= 0.5 and (best is None or d < best[1]):
+            best = (L, d)
+    return best
+
+
 def stock_state(mgmt, title='', aid=''):
     """売れていない物かを見る → ('ok'|'sold'|'amb'|'unk', 説明, 見に行く出品のURL か None)
     ok にするのは次のどちらかだけ：
@@ -320,8 +397,27 @@ def stock_state(mgmt, title='', aid=''):
             seen_photo = True
             if not why:
                 why = '%sに同じ管理番号・同じ写真で出品中です' % same[0][2]['platform']
+    yv0 = _yphoto(aid)
     if not why:
-        return 'unk', '売れていないか確かめられません（在庫にも、メルカリ・ラクマの出品中にも、同じ管理番号の物が見つからない）', None
+        # 2026-12-16：管理番号で確かめられない物は、写真と題名が同じ出品が今メルカリ・ラクマに出ているかで見る。
+        # 売れた跡（売上の写真が同じ・題名がよく似た売上）が少しでもあれば出さない
+        po = _photo_only_listing(title, yv0, LA)
+        if not po:
+            return 'unk', '売れていないか確かめられません（在庫にも、メルカリ・ラクマの出品中にも、同じ管理番号・同じ写真の物が見つからない）', None
+        L, d = po
+        sx = _photo_sold(title, aid, yv0, LA)
+        if sx:
+            return 'sold', '売上に同じ写真の物があります（%s %s）' % (sx.get('platform'), sx.get('saleDate')), None
+        for x in _SALES:
+            if str(x.get('platformId') or '') == aid:
+                continue
+            nm = x.get('mailTitle') or x.get('productName') or ''
+            if LA.title_sim(title, nm) >= 0.6:
+                return 'amb', '題名がよく似た売上があります（%s %s「%s」）' % (x.get('platform'), x.get('saleDate'), nm[:24]), None
+        return 'ok', '%sに同じ写真・似た題名で出品中です（管理番号では確かめられず、写真で確認）' % L['platform'], L['url']
+    sx = _photo_sold(title, aid, yv0, LA)
+    if sx:
+        return 'sold', '売上に同じ写真の物があります（%s %s）' % (sx.get('platform'), sx.get('saleDate')), None
     ids = {i['id'] for i in cand}
     since = ('20%s-%s-%s' % (pm['pdate'][:2], pm['pdate'][2:4], pm['pdate'][4:6])) if pm and pm.get('pdate') else ''
     for x in _SALES:
