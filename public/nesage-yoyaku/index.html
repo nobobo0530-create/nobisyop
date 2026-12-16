@@ -312,6 +312,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 .pl.rnpl{display:flex;align-items:center;flex-wrap:wrap;min-height:40px;margin-top:6px}
 .rkr .tx{min-width:0;flex:1}
 .rkr .nm{font-size:13.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rkr .mt .ynmp{font-size:15px;font-weight:800;color:var(--ink)}
 .rkr .mt{font-size:12.5px;color:var(--sub);margin-top:3px;font-variant-numeric:tabular-nums}
 .rkin{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;font-weight:700}
 .rkin.yb{flex-wrap:wrap;gap:6px 10px}.rkin.yb label{display:flex;align-items:center;gap:4px;white-space:nowrap}.rkin.yb input{width:92px}
@@ -495,7 +496,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     <div class="yhbox"><div class="yl">まとめて：選んだ物ぜんぶの出し方</div>
       <div class="seg three" id="ynAll" style="margin-top:8px"><button data-m="auction">オークション</button><button data-m="buynow" class="on">定額</button><button data-m="both">両方</button></div>
       <p class="hint" style="margin:6px 0 0">オークション＝即決なし／定額＝即決価格だけ／両方＝オークション＋即決。金額は物ごとに直せます（最初はメルカリの値段）。</p></div>
-    <input type="search" class="yhq" id="ynQ" placeholder="題名・管理番号でしぼる" enterkeyhint="search">
+    <div class="tools"><input type="search" id="ynQ" placeholder="キーワード・管理番号でしぼる" enterkeyhint="search"><select id="ynSort" aria-label="並び順"><option value="hi">高い順</option><option value="lo">安い順</option><option value="new">新しい順</option></select></div>
     <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="ynAdds"></div><button class="link" id="ynClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値引き（メルカリの値段から）</span></div>
     <div class="adds disc" id="ynDisc"><button class="undo" id="ynUndo">メルカリの値段に戻す</button></div>
@@ -1683,7 +1684,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function ynBuyBad(x){ if(ynMd(x)!=='both') return false; var v=ynBuy(x); return !(yhOk(v)&&v>ynPrice(x)); }
   function ynFormTxt(md,p,b){ return md==='auction'?'オークション 開始 '+yen(p||0):md==='buynow'?'定額 '+yen(p||0):md==='both'?'オークション 開始 '+yen(p||0)+'・即決 '+(b>0?yen(b):'—'):''; }
   function ynList(){ return YN.filter(function(x){return x.st===0&&!HIDE.yn[x.id];}); }
-  function ynVisible(){ var ws=ynQs.toLowerCase().split(/\s+/).filter(function(w){return w;}); return ynList().filter(function(x){ var t=(String(x.title)+' '+(x.mgmt||'')+' '+(x.cat||'')).toLowerCase(); return ws.every(function(w){ return t.indexOf(w)>=0; }); }); }
+  function ynVisible(){ var ws=ynQs.toLowerCase().split(/\s+/).filter(function(w){return w;}), so=$('ynSort').value; var a=ynList().filter(function(x){ var t=(String(x.title)+' '+(x.mgmt||'')+' '+(x.cat||'')).toLowerCase(); return ws.every(function(w){ return t.indexOf(w)>=0; }); });
+    // 並び（2026-12-16 ユーザー「高い順、キーワードでしぼれるといい」）。新しい順＝Mac が送った順（メルカリの一覧の順）
+    if(so==='hi') a=a.slice().sort(function(p,q){ return (q.price||0)-(p.price||0); }); else if(so==='lo') a=a.slice().sort(function(p,q){ return (p.price||0)-(q.price||0); });
+    return a; }
   function ynPicked(){ return ynList().filter(function(x){return YNSEL[x.id];}); }
   function ynRoom(){ if(YLIVE==null) return 9999; return Math.max(0,YLIM-YLIVE-YNWAIT); }
   // 選んだ物に、送れない理由があればその文を返す（下のバーと、送る直前の両方で同じ物を使う）
@@ -1702,7 +1706,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   }
   function ynRow(x){ var s=!!YNSEL[x.id], md=ynMd(x), pr=ynPrice(x), M=['auction','buynow','both'];
     return rowHead(x,s,'https://jp.mercari.com/item/')
-      +'<div class="mt">メルカリ '+yen(x.price)+(x.mgmt?'　'+esc(x.mgmt):'')+(x.cat?'　'+esc(x.cat):'')+'</div>'
+      +'<div class="mt">メルカリで販売中 <b class="ynmp">'+yen(x.price)+'</b>'+(x.mgmt?'　'+esc(x.mgmt):'')+(x.cat?'　'+esc(x.cat):'')+'</div>'
       +(!s?'<div class="plr"><div class="pl">'+esc(ynFormTxt(md,pr,ynBuy(x)))+'</div>'+HB+'</div>'
         :'<div class="ynm">'+M.map(function(m){ return '<button type="button" data-m="'+m+'"'+(md===m?' class="on"':'')+'>'+YNN[m]+'</button>'; }).join('')+'</div>'
         +(md==='both'?'<div class="rkin yb"><label>開始 ¥<input type="text" inputmode="numeric" pattern="[0-9]*" value="'+pr+'" aria-label="開始価格"></label><label>即決 ¥<input type="text" class="yb2" inputmode="numeric" pattern="[0-9]*" placeholder="即決" value="'+esc(ynBuyStr(x))+'" aria-label="即決価格"></label></div>'
@@ -1735,6 +1739,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     ynSummary();
   }
   function ynLoad(){ return api('GET',null,'?ynitems=1').then(function(j){ YN=j.items||[]; YNAT=j.at||null; YNWAIT=j.wait||0; YNLIVEAT=j.liveAt||null; YLIVE=(typeof j.live==='number')?j.live:null; YLIM=j.limit||100; setHide('yn',j.hide); ynRender(); },function(e){ $('ynList').hidden=false; $('ynList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
+  $('ynSort').onchange=function(){ ynShown=30; ynRender(); };
   $('ynQ').oninput=function(){ ynQs=$('ynQ').value||''; ynShown=30; $('ynQmsg').textContent=''; ynRender(); };
   bulkBar({k:'yn',ns:[5,10,20,30],max:YNMAX,sel:YNSEL,vis:ynVisible,pk:ynPicked,min:function(x){return ynMd(x)==='buynow'?1:YLOW;},base:function(x){return x.price;},setP:function(x,v){ YNP[x.id]=v; },resetP:function(x){ delete YNP[x.id]; delete YNB[x.id]; },undoT:'メルカリの値段',np:function(){return ynPicked().length;},grow:function(i){ if(i>=ynShown) ynShown=Math.ceil((i+1)/30)*30; },render:function(){ ynRender(); }});
   // まとめて：選んだ物ぜんぶに同じ出し方を付ける（これから選ぶ物の初めの形にもなる）
