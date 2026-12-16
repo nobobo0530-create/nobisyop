@@ -14,7 +14,7 @@ function readKey() {
 function yen(n) { return '¥' + Number(n || 0).toLocaleString('ja-JP'); }
 
 // 結果の数え方は、この関数1つ（2026-12-13）。アプリの画面（index.html の tally）と一字一句同じ物を置く。ok＝できた点数、ng＝できなかった点数
-function tally(r){ var res=r.results||[], k=r.kind, n=res.length, ok=res.filter(function(x){ return (k==='comment'||k==='del')?!!x.comment:k==='rnesage'?(r.conly?!!(x.ok&&x.comment):!!x.ok):(k==='rakuma'||k==='yahoo'||k==='mrelist'||k==='stop')?!!x.ok:(x.after>0&&x.after<x.before); }).length; return {n:n,ok:ok,ng:k==='del'?0:n-ok}; }
+function tally(r){ var res=r.results||[], k=r.kind, n=res.length, ok=res.filter(function(x){ return (k==='comment'||k==='del')?!!x.comment:k==='rnesage'?(r.conly?!!(x.ok&&x.comment):!!x.ok):(k==='rakuma'||k==='yahoo'||k==='ynew'||k==='mrelist'||k==='stop')?!!x.ok:(x.after>0&&x.after<x.before); }).length; return {n:n,ok:ok,ng:k==='del'?0:n-ok}; }
 
 function describe(r) {
   var res = r.results || [], T = tally(r);
@@ -28,6 +28,11 @@ function describe(r) {
     var mok = res.filter(function (x) { return x.ok; }), mng = T.ng;
     if (!mok.length) return { title: 'メルカリ出し直し：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: 'メルカリ：' + mok.length + '点 止めて下書きに入れました', body: mok[0].title.slice(0, 24) + ' ' + yen(mok[0].after) + (mok.length > 1 ? ' ほか' : '') + (mng ? '（入れられず ' + mng + '点）' : '') };
+  }
+  if (r.kind === 'ynew') { // ヤフオク新規出品の予約（2026-12-16）
+    var nok = res.filter(function (x) { return x.ok; }), nng = T.ng;
+    if (!nok.length) return { title: 'ヤフオク新規出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
+    return { title: 'ヤフオクに ' + nok.length + '点 新規出品しました', body: nok[0].title.slice(0, 24) + ' ' + yen(nok[0].price) + (nok.length > 1 ? ' ほか' : '') + (nng ? '（出せず ' + nng + '点）' : '') };
   }
   if (r.kind === 'yahoo') { // ヤフオク再出品の予約
     var yok = res.filter(function (x) { return x.ok; }), yng = T.ng;

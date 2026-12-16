@@ -10,13 +10,17 @@
       ラクマ値下げの予約なら {"kind":"rnesage","mode":"pick","items":[{"id":"<ラクマ32桁>","title","price","nprice"}]}（手順は scheduled-tasks/mercari-nesage-poll/rakuma_nesage.md）。
       出品停止の予約なら {"kind":"stop","mode":"pick","items":[{"id":"rakuma:<hash>","site","lid","title","price","url","mgmt"}]}（停止候補タブで押した物だけ。手順は scheduled-tasks/mercari-nesage-poll/stop.md）。
       ヤフオク再出品の予約なら {"kind":"yahoo","mode":"pick","items":[{"id","title","price","nprice","mode","nbuy"}],"ymd":"2026-12-13","hour":22}（nprice＝再出品の値段＝オークションの現在価格／定額の即決価格。nbuy＝オークションの即決価格、0＝なし。mode＝"auction"か"buynow"か""。終了日と時刻は全部同じ）。
-      予約が無く、アプリで「ヤフオクの一覧を新しくする」が押されていれば YREFRESH（ヤフオクの一覧は python3 nesage_queue.py の代わりに POST {"action":"yitems","items":[{"id","title","price","end","thumb","mode","start","buy"}]} で送る）。
+      ヤフオク新規出品（メルカリの物をヤフオクへ）の予約なら {"kind":"ynew","mode":"pick","items":[{"id":"m…","title","price","mode","nprice","nbuy"}],"ymd":"2026-12-17","hour":22}（id＝メルカリの商品番号、price＝メルカリの今の値段。mode＝"auction"（オークション・即決なし。nprice＝開始価格）／"buynow"（定額。nprice＝即決価格）／"both"（オークション＋即決。nprice＝開始価格、nbuy＝即決価格）。終了日と時刻は全部同じ。手順は scheduled-tasks/mercari-nesage-poll/yahoo_new.md）。
+      予約が無く、アプリで「ヤフオクの一覧を新しくする」が押されていれば YREFRESH（YREFRESH の時は、再出品の一覧と新規出品の一覧（ynitems）の両方を作り直す。再出品の一覧は python3 nesage_queue.py の代わりに POST {"action":"yitems","items":[{"id","title","price","end","thumb","mode","start","buy"}]} で送る）。
       予約が無く、アプリから「一覧を新しくする」が押されていれば REFRESH と出す。メルカリ下書きアプリに依頼があれば DRAFT。
       それも無く、メルカリのコメント・希望額を前に見てから1時間たっていれば CMCHECK（2026-12-15 試し。comments.md）。無ければ NONE。どちらでも「Mac が見に来た時刻」が記録される。
   python3 nesage_queue.py finish <予約id> <結果のJSONファイル>
       結果ファイル: {"status":"done"|"failed","note":"...","results":[{"title","before","after","comment":true,"top":false}]}
   python3 nesage_queue.py items <一覧のJSONファイル>
       Chrome で読んだ出品一覧を予約アプリへ送る（選んで値下げする時の候補になる）。
+  python3 nesage_queue.py ynitems <一覧のJSONファイル>
+      ヤフオク新規出品の候補（メルカリに出している物）を予約アプリへ送る。ファイル: [{"id":"m…","title","price"(メルカリの今の値段),"thumb"(画像URL),"mgmt"(管理番号),"cat"(短い分類)}]。前の一覧はまるごと置き換わる。
+      YREFRESH の時は、これを先に送り、そのあとで再出品の一覧（yitems）を送る（yitems を送ると「一覧を新しくする」の依頼が消えて、アプリが読み直すため）。
   python3 nesage_queue.py show
       予約の一覧を見る（読むだけ）。
   python3 nesage_queue.py usage 5h=4@<resetsAt> week=31@<resetsAt> fable=38@<resetsAt>
@@ -130,7 +134,7 @@ if cmd == 'claim':
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
         if 'comment' in x:
             out['comment'] = x['comment']  # 空文字＝コメントをつけない。{値段} を新しい値段（3桁区切り）に置き換える
-        if x.get('kind') in ('comment', 'del', 'rakuma', 'yahoo', 'mrelist', 'stop', 'rnesage'):
+        if x.get('kind') in ('comment', 'del', 'rakuma', 'yahoo', 'ynew', 'mrelist', 'stop', 'rnesage'):
             out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ / rakuma＝メルカリの出品をラクマへ出す（items に rprice）
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
@@ -138,7 +142,7 @@ if cmd == 'claim':
             out['gpt'] = True  # 1枚目の写真を ChatGPT で白抜きにする（実験。mrelist.md の 3a → gptphoto.md）
         if x.get('conly'):
             out['conly'] = True  # ラクマのコメントだけ（値段は変えない。rakuma_nesage.md の「コメントだけ」）
-        if x.get('kind') == 'yahoo':
+        if x.get('kind') in ('yahoo', 'ynew'):
             out['ymd'] = x.get('ymd'); out['hour'] = x.get('hour')
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
         if x.get('kind') in ('rakuma', 'mrelist', 'stop') or (x.get('kind') == 'rnesage' and not (x.get('delOld') and x.get('comment'))):  # stop＝停止候補タブで押された出品停止（stop.md）
@@ -191,6 +195,10 @@ elif cmd == 'usage':
         w.append({'label': names.get(k, 'Weekly · ' + k.capitalize()), 'pct': float(pct), 'resetsAt': reset})
     r = call('POST', {'action': 'usage', 'windows': w})
     print('OK', len(w)) if r.get('ok') else print(r)
+elif cmd == 'ynitems':
+    # ヤフオク新規出品の候補を送る。ファイル: [{"id":"m…","title","price","thumb","mgmt","cat"}]
+    r = call('POST', {'action': 'ynitems', 'items': json.load(open(sys.argv[2]))})
+    print('OK', r.get('n')) if r.get('ok') else print(r)
 elif cmd == 'items':
     # 出品一覧を予約アプリへ送る。ファイル: [{"id","title","price","updated","created","thumb","tag"}]
     r = call('POST', {'action': 'items', 'items': json.load(open(sys.argv[2]))})
