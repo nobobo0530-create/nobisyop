@@ -19,6 +19,8 @@
       Chrome で読んだ出品一覧を予約アプリへ送る（選んで値下げする時の候補になる）。
   python3 nesage_queue.py show
       予約の一覧を見る（読むだけ）。
+  python3 nesage_queue.py usage 5h=4@<resetsAt> week=31@<resetsAt> fable=38@<resetsAt>
+      Claude の利用上限（get_usage の値）を値下げ&出品アプリの一番上に出す。
 
 合言葉は ~/Documents/nobushop_mail/nesage/key.txt（リポジトリには入れない）。
 """
@@ -176,6 +178,19 @@ elif cmd == 'finish':
             print(nesage_push.send_all())
         except Exception as e:
             print('通知は送れませんでした:', e)
+elif cmd == 'usage':
+    # Claude の利用上限をスマホのアプリへ送る（2026-12-16）。引数は 5h=4@2026-12-16T05:59:59Z week=31@... fable=38@...
+    # （見回りが get_usage の percentUsed と resetsAt をそのまま入れる。アプリの一番上に出る）
+    names = {'5h': '5-hour limit', 'week': 'Weekly · all models'}
+    w = []
+    for a in sys.argv[2:]:
+        k, _, rest = a.partition('=')
+        pct, _, reset = rest.partition('@')
+        if not k or not pct:
+            continue
+        w.append({'label': names.get(k, 'Weekly · ' + k.capitalize()), 'pct': float(pct), 'resetsAt': reset})
+    r = call('POST', {'action': 'usage', 'windows': w})
+    print('OK', len(w)) if r.get('ok') else print(r)
 elif cmd == 'items':
     # 出品一覧を予約アプリへ送る。ファイル: [{"id","title","price","updated","created","thumb","tag"}]
     r = call('POST', {'action': 'items', 'items': json.load(open(sys.argv[2]))})

@@ -220,6 +220,14 @@ button.go:disabled,.bar button.go:disabled{opacity:1;background:var(--line);colo
 .bar:has(button.go:disabled) .sum{color:var(--sub)}
 
 /* 予約と結果 */
+.cu{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:6px;font-size:12.5px;color:var(--sub);line-height:1.5}
+.cu b{font-weight:800;color:var(--ink)}
+.cu .hi b{color:var(--warn)}
+.cu .max b{color:var(--red)}
+.cu .bar{display:inline-block;width:46px;height:6px;border-radius:3px;background:var(--seg);vertical-align:middle;margin-left:4px;overflow:hidden}
+.cu .bar i{display:block;height:100%;background:var(--sub)}
+.cu .hi .bar i{background:var(--warn)}
+.cu .max .bar i{background:var(--red)}
 .mac{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);margin-top:12px}
 .dot{width:9px;height:9px;border-radius:5px;background:var(--faint);flex:none}
 .dot.live{background:var(--ok)}
@@ -346,6 +354,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 <body>
 <header><div class="wrap">
   <div class="h1row"><h1>値下げ&amp;出品</h1><span class="hbtns"><button id="refreshAll" class="rfb">↻ 更新</button><button id="gear" class="gear" aria-label="設定" aria-expanded="false">⚙︎</button></span></div>
+  <div id="cu" class="cu" hidden></div>
   <div id="hpanel" class="hpanel" hidden><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></div>
   <div id="bellMsg" class="bellmsg" hidden></div>
 </div></header>
@@ -896,7 +905,21 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   }
   // 結果タブを最後に見た時刻（まだ見ていない「できなかった物」があれば、結果のバッジを赤い「!」にする）
   try{ SEEN=+localStorage.getItem('nesageSeen')||0; if(!SEEN){ SEEN=Date.now(); localStorage.setItem('nesageSeen',String(SEEN)); } }catch(e){ SEEN=Date.now(); }
+  // Claude の利用上限（2026-12-16 ユーザー「スマホからだと利用上限が見づらい。特に1週間」）。Mac の見回りが10分おきに送る
+  function cuRender(u){
+    var el=$('cu'); if(!el) return;
+    if(!u||!u.windows||!u.windows.length){ el.hidden=true; return; }
+    var W=['日','月','火','水','木','金','土'];
+    function when(iso){ var t=new Date(iso); if(isNaN(t)) return ''; var h=t.getHours(), m=t.getMinutes(); if(m>=59){ t=new Date(t.getTime()+60000); h=t.getHours(); m=0; }
+      var hm=h+'時'+(m?m+'分':''); return (t.toDateString()===new Date().toDateString()?'今日':(t.getMonth()+1)+'/'+t.getDate()+'('+W[t.getDay()]+')')+hm; }
+    function name(l){ return /5-hour/i.test(l)?'5時間':/weekly/i.test(l)?(/all/i.test(l)?'1週間':'1週間（'+l.replace(/.*·\s*/,'')+'）'):l; }
+    var h=u.windows.map(function(w){ var p=Math.round(w.pct), c=p>=90?'max':p>=70?'hi':'';
+      return '<span class="'+c+'">'+esc(name(w.label))+' <b>'+p+'%</b><span class="bar"><i style="width:'+p+'%"></i></span>'+(w.resetsAt?' '+esc(when(w.resetsAt))+'に戻る':'')+'</span>'; }).join('');
+    el.innerHTML='<span>Claude</span>'+h+(u.at?'<span>（'+ago(u.at)+'）</span>':'');
+    el.hidden=false;
+  }
   function render(d){
+    try{ cuRender(d.usage); }catch(e){}
     BOOKED={}; RETRIED={}; var rs=d.reservations||[]; LASTRS=rs; RSBY={}; rs.forEach(function(r){ RSBY[r.id]=r; });
     rs.forEach(function(r){ if(r.retryOf) RETRIED[r.retryOf]=1; });
     rs.forEach(function(r){ if((r.status==='waiting'||r.status==='running')&&r.items&&r.kind!=='rakuma'&&r.kind!=='yahoo'&&r.kind!=='mrelist'&&r.kind!=='stop'&&r.kind!=='rnesage') r.items.forEach(function(x){ BOOKED[x.id]=1; }); });

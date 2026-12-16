@@ -48,6 +48,7 @@ const saveCm = d => sb('app_settings', { method: 'POST', headers: { Prefer: 'res
 const cmStr = (v, n) => String(v == null ? '' : v).slice(0, n);
 const cmUrl = u => /^https:\/\/jp\.mercari\.com\/item\/m\d{6,14}(\/desired_price)?$/.test(String(u || '')) ? String(u) : '';
 const NOTE_ROW = 'claudeNote'; // Claude（Mac）からスマホへの一言（許可待ち・終わった）。通知はこのアプリの宛先へ送り、sw.js がここを読んで出す（2026-12-07）
+const USAGE_ROW = 'claudeUsage'; // Claude の利用上限（5時間・1週間）。Mac の見回りが get_usage を読んで送る。スマホで見づらいため（2026-12-16 ユーザー要望）
 const PUSH_ROW = 'nesagePush'; // スマホの通知の宛先（ホーム画面の値下げ予約アプリが登録する）。送るのは Mac（nesage_queue.py finish）
 const KEEP = 40;       // 残す予約の数
 const MAX_COUNT = 100;  // 1回の予約の上限
@@ -255,7 +256,9 @@ export default async function handler(req, res) {
         const hd = await loadHide();
         return res.status(200).json({ ok: true, items, paused, likesAt, pausedAt, at: it.at || null, rkAt: it.rkAt || null, hide: { mr: hd.mr, rk: hd.rk } });
       }
-      return res.status(200).json({ ok: true, ...(await load()), now: nowIso() });
+      let usage = null;
+      try { const r = await sb(`app_settings?select=data&id=eq.${USAGE_ROW}`); usage = (Array.isArray(r) && r[0] && r[0].data) || null; } catch (e) { /* 読めなくても予約は出す */ }
+      return res.status(200).json({ ok: true, ...(await load()), usage, now: nowIso() });
     }
     if (req.method !== 'POST') return res.status(405).json({ ok: false });
     const b = req.body || {};
@@ -269,6 +272,12 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
     // 通知の宛先を登録・削除（2026-12-05 ユーザー「このアプリだけ通知知りたい」）
+    if (b.action === 'usage') {
+      const w = (Array.isArray(b.windows) ? b.windows : []).slice(0, 6).map(x => ({ label: String(x.label || '').slice(0, 40), pct: Math.max(0, Math.min(100, Number(x.pct) || 0)), resetsAt: String(x.resetsAt || '').slice(0, 30) }));
+      if (!w.length) return res.status(400).json({ ok: false, error: '中身がありません' });
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: USAGE_ROW, data: { windows: w, at: new Date().toISOString() } }]) });
+      return res.status(200).json({ ok: true });
+    }
     if (b.action === 'note') {
       const note = { title: String(b.title || '').slice(0, 60), body: String(b.body || '').slice(0, 160), at: new Date().toISOString() };
       if (!note.title) return res.status(400).json({ ok: false, error: '題がありません' });
