@@ -326,6 +326,8 @@ if cmd == 'claim':
     j = r.get('job')
     if j:
         out = {k: j.get(k) for k in ('id', 'count', 'memo', 'price')}
+        if j.get('few'):   # 写真が足りない・1枚だけと分かってスマホで送った（2026-12-17）
+            out['few'] = 1
         if j.get('measure'):   # スマホで入れた実寸（2026-12-15）。text が出品文に入れ、link が在庫にも残す。目安は測らない
             out['measure'] = j['measure']
         if j.get('replaceOf'):   # 写真の入れ替え（手順書 1-2。在庫は探さない）
