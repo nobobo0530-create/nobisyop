@@ -2305,12 +2305,13 @@ const mgmtNoDedupe = (no, item, inventory, extra = null) => {
 const isLotItem = (item) => !!(item && item.lotNo && Number(item.lotBranch) > 0);
 // 2026-12-06 ユーザー依頼「まとめ購入・同梱で一括仕入れした物を、在庫のタブで見たい（分けて、もれが無いように）」
 // まだ1点ずつに分けていないまとめ：切り出しの残り（lotNo があって枝番が無い）、または題名・メモが複数点の物。「分けずに売る」を押した物（lotKeep）は出さない
-const UNSPLIT_LOT_RE = /まとめ(?!1点のみ)|福袋|ロット|([2-9２-９]|[1-9][0-9]|二|三|四|五|六|七|八|九|十)\s*(点|着|枚|個|本|足)|セット(?!アップ)/;
+const UNSPLIT_LOT_RE = /まとめ(?!1点のみ)|福袋|ロット|([2-9２-９]|[1-9][0-9]|二|三|四|五|六|七|八|九|十)\s*(点|着|枚|個|本|足)|(?<!上下)セット(?!アップ)/;
 const isUnsplitLot = (item) => {
   if (!item || item.status === 'sold' || item.lotKeep) return false;
   if (Number(item.lotBranch) > 0) return false;
   if (item.lotNo) return true;
-  if (item.splitOrigin || item.bundleGroup) return false;
+  // 2026-12-17 同梱（別々の落札を一緒に送ってもらった組＝bundleType 'individual'）の中のまとめは出す。前は同梱の組に入っているだけで外れていた
+  if (item.splitOrigin || (item.bundleGroup && item.bundleType !== 'individual')) return false;
   return UNSPLIT_LOT_RE.test(item.productName || '') || /1件で登録/.test(item.notes || '');
 };
 const lotMgmtNo = (item, divisor = 100) => {
