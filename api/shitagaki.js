@@ -290,11 +290,15 @@ export default async function handler(req, res) {
       const count = Number(b.count);
       if (!okRid(b.rid) || !(count >= 1 && count <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の枚数が違います' });
       if (find(b.rid)) return res.status(409).json({ ok: false, error: 'もう受け付けています' });
+      // 写真1枚だけの下書きは、スマホで「このまま送る」を押した時（few）だけ受け付ける。
+      // スマホが写真を受け取りそこねて、1枚だけの下書きが2回できた（2026-12-13、2026-12-17）
+      if (count === 1 && !b.few && !b.replaceOf) return res.status(400).json({ ok: false, error: '写真が1枚しか届いていません。下書き作成の画面に戻って「下書きに保存」をもう一度押してください' });
       const j = { id: b.rid, count, status: 'waiting', createdAt: nowIso(),
         memo: String(b.memo || '').slice(0, 200), price: Math.max(0, Math.round(Number(b.price) || 0)) || null };
       // 売る写真の1枚目（小さい控え）。一覧で仕入れの写真と見比べるため（2026-12-10 ユーザー「販売する方の画像の一枚目も見せて」）
       const th = okThumb(b.thumb); if (th) j.thumb = th;
       if (b.ref) j.ref = 1;   // 白抜き前の写真（番号0）を添えた
+      if (b.few) j.few = 1;   // 写真が足りないのを分かって送った
       // 実寸（2026-12-15 ユーザー「洋服・バッグ・小物でタッチすると総丈などが出てきて、数字だけ入れれる形に」）。
       // 形は売上管理アプリの item.measure と同じ（type と数字の文字列）。Mac が出品文の採寸に入れ、在庫にも残す
       if (b.measure && typeof b.measure === 'object') {

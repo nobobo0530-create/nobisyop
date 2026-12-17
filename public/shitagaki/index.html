@@ -365,7 +365,7 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
 
   // ---- 出品の写真の箱 ----
   var tray=[]; // {base:canvas, adj:{b,c,s,t}, rot, thumb:dataURL}
-  var busy=false;
+  var busy=false, goConfirm=-1;   // 写真1枚だけの時の「もう一度押す」の確かめ（2026-12-17）
   function refreshThumb(it){ it.thumb=render(it,360).toDataURL('image/jpeg',0.8); }
   var sentAt=0;
   function draw(){
@@ -628,6 +628,14 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       try{ $('price').scrollIntoView({block:'center'}); }catch(e){}
       return;
     }
+    // 写真が1枚だけの時は、もう一度押してもらってから送る（2026-12-17 写真1枚だけの下書きが2回できたため）
+    var warn=(!rep&&tray.length===1)?'写真が1枚だけです':'';
+    if(warn&&goConfirm!==tray.length){
+      goConfirm=tray.length;
+      msgBox(warn+'。ほかの写真も入れる時は「📷 写真を足す」で足してください。');
+      $('go').textContent='⚠️ '+warn+'。もう一度押すと、このまま送ります';
+      return;
+    }
     var memo=rep?'':$('memo').value.trim();
     msgBox('');   // 前の知らせ（値段の直しなど）を消す
     busy=true; $('go').disabled=true; draw();
@@ -639,10 +647,11 @@ input.t{width:100%;padding:12px;border-radius:12px;border:1.5px solid var(--line
       var th=''; try{ [[200,0.6],[200,0.45],[160,0.45],[120,0.4]].some(function(z){ th=render(tray[0],z[0]).toDataURL('image/jpeg',z[1]); return th.length<=20000; }); if(th.length>20000) th=''; }catch(e){ th=''; }
       var body={action:'submit',rid:rid,count:n,memo:memo,price:pr.value,thumb:th};
       if(rep&&target) body.replaceOf=target;
+      if(warn) body.few=1;   // 1枚だけと分かって送った印（無いとサーバーが受け付けない）
       if(!rep){ var ms=msRead(); if(ms) body.measure=ms; }
       return api('POST',body);
     }).then(function(){
-      tray=[]; $('memo').value=''; $('price').value=''; msType=''; msVal={}; msDraw(); repForget(); setMode(false);
+      tray=[]; goConfirm=-1; $('memo').value=''; $('price').value=''; msType=''; msVal={}; msDraw(); repForget(); setMode(false);
       busy=false; sentAt=Date.now(); drawPrice(); draw(); $('go').textContent='✅ 受け付けました'; setTimeout(draw,2500);
       load();
     }).catch(function(e){
