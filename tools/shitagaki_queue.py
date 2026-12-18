@@ -306,7 +306,9 @@ if cmd == 'wait':
     # 下書き専用の見回り（2026-12-15 ユーザー「はい」＝値下げと同時に下書きを作る）。
     # 待ちの依頼（下書き・スマホで仕入れが選ばれた）が出るまで15秒おきに見る。出たら DRAFT、時間切れなら NONE
     import time
-    limit = float(sys.argv[2]) if len(sys.argv) > 2 else 540
+    # 既定は7分（2026-12-18）。9分だと見回り1回が10分近くかかり、次の予定時刻に前の回がまだ動いていて、
+    # 毎回「実行されませんでした。現在実行中です」と画面に出ていた
+    limit = float(sys.argv[2]) if len(sys.argv) > 2 else 420
     end = time.time() + limit
     while True:
         try:
