@@ -15339,6 +15339,15 @@ const SalesTab = () => {
     const p = s.platform || 'その他';
     salesByMonth[m].platforms[p] = (salesByMonth[m].platforms[p] || 0) + 1;
   });
+  // 2026-12-19 月次サマリーに「仕入れ額」：在庫の仕入れ日（YYYY-MM-DD）がその月の物の仕入れ値の合計（削除済みは在庫から消えているので数えない）
+  const buyByMonth = {};
+  (data.inventory || []).forEach(i => {
+    const m = String(i.purchaseDate || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(m)) return;
+    const b = buyByMonth[m] || (buyByMonth[m] = { amt: 0, n: 0 });
+    b.amt += Number(i.purchasePrice) || 0;
+    b.n++;
+  });
   const months = Object.keys(salesByMonth).sort().reverse();
   // 2026-12-05 今月のまとめ・最近登録した売上（ほんとうに入ったかをすぐ確かめられるように）
   const _nowD = new Date();
@@ -15546,6 +15555,9 @@ const SalesTab = () => {
                           {mData.pcount > 0 ? '¥' + formatMoney(Math.round(mData.profit / mData.pcount)) : '−'}
                         </div>
                       </div>
+                    </div>
+                    <div style={{fontSize:12,color:'#555',fontWeight:700,marginBottom:8}}>
+                      仕入れ ¥{formatMoney((buyByMonth[m] || {amt:0}).amt)}<span style={{fontSize:10,color:'#9ca3af',fontWeight:600,marginLeft:4}}>（{(buyByMonth[m] || {n:0}).n}点）</span>
                     </div>
                     {mData.ucount > 0 && (
                       <div style={{fontSize:11,color:'#2563eb',fontWeight:700,marginBottom:8}}>
