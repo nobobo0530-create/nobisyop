@@ -13902,6 +13902,14 @@ const soldListingPhotoUrl = (sale) => {
   const sid = String(sale.platformId || '').trim(), plat = String(sale.platform || '');
   return sale.photoUrl || (sid && /メルカリ/.test(plat) && /^m\d+$/.test(sid) ? `https://static.mercdn.net/item/detail/orig/photos/${sid}_1.jpg` : '');
 };
+// 一覧用の小さい版（2026-12-19）：メルカリは幅240の縮小画像、ラクマは /m/ サイズ。ほかは元のURL
+const soldListingThumbUrl = (sale) => {
+  const u = soldListingPhotoUrl(sale);
+  if (!u) return '';
+  const mm = u.match(/^https:\/\/static\.mercdn\.net\/item\/detail\/orig\/photos\/(m\d+_\d+\.jpg)/);
+  if (mm) return 'https://static.mercdn.net/c!/w=240/thumb/photos/' + mm[1];
+  return u.replace(/^(https:\/\/img\.fril\.jp\/img\/\d+)\/l\//, '$1/m/');
+};
 // ★ 「いま紐付いている売上」ボックス：売却済み／紐付け済みの在庫が、どの売上に紐付いているかを見せ、付け替えボタンを出す
 //   item: 候補の在庫  newSale: これから紐付けたい売上（無ければ付け替えボタンなし）  onSwap(oldSale|null)
 const LinkedSaleBox = ({ data, item, newSale, busy = false, onSwap }) => {
@@ -15681,7 +15689,10 @@ const SalesTab = () => {
                 <div key={s.id} className="card" style={{padding:'10px 12px',marginBottom:8,display:'flex',gap:10,alignItems:'center',cursor:'pointer',
                   borderLeft: incomplete ? '3px solid #f59e0b' : (roOnly ? '3px solid #2563eb' : 'none')}}
                   onClick={() => { if (s.shippingUnknown && salesView === 'noship') setShipEdit(s); else if (roOnly) setSalesView('unlinked'); else openEdit(s); }}>
-                  <ItemThumbnail thumbId={item?.photos?.[0]?.thumbId} thumbDataUrl={item?.photos?.[0]?.thumbDataUrl} size={46} fallback="💰" />
+                  {/* 2026-12-19 在庫に写真が無い（未紐付けなど）時は、売れた出品の写真（小さい版）を出す */}
+                  {(!item?.photos?.[0]?.thumbId && !item?.photos?.[0]?.thumbDataUrl && soldListingThumbUrl(s))
+                    ? <img src={soldListingThumbUrl(s)} loading="lazy" alt="" style={{width:46,height:46,objectFit:'cover',borderRadius:8,flexShrink:0,background:'#f3f4f6'}} />
+                    : <ItemThumbnail thumbId={item?.photos?.[0]?.thumbId} thumbDataUrl={item?.photos?.[0]?.thumbDataUrl} size={46} fallback="💰" />}
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontWeight:700,fontSize:13,lineHeight:1.35,color:'#111',marginBottom:3,overflow:'hidden',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical'}}>
                       {item?.productName || s.productName || s.mailTitle || s.memo || '商品'}
