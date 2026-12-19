@@ -485,7 +485,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 
   <section id="pRk" hidden>
     <div class="rkhead" id="rkHead"></div>
-    <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">メルカリに出したばかりの物が無い時は → <button id="rkRefresh" class="bell" style="font-size:12.5px">🔄 Mac に読み直してもらう（5〜15分）</button><span id="rkRefMsg"></span></div>
+    <div style="margin-top:8px;font-size:12.5px;color:var(--sub);line-height:1.6">メルカリに出したばかりの物が無い時は → <button id="rkRefresh" class="bell" style="font-size:12.5px">🔄 Mac に読み直してもらう（3〜5分）</button><span id="rkRefMsg"></span></div>
     <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="rkAdds"></div><button class="link" id="rkClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>選んだ物をまとめて値下げ（メルカリの値段から）</span></div>
     <div class="adds disc" id="rkDisc"><button class="undo" id="rkUndo">最初の値段に戻す</button></div>
@@ -825,6 +825,14 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       // ヤフオク：新規出品の一覧は先に届く（約3〜5分）。届いた時点で入れ替えて知らせる（再出品の一覧はそのあと）
       if(k==='y'&&j[RF[k].want]&&j.ynAt&&new Date(j.ynAt).getTime()>t0Ms(k)&&!RF[k].ynDone){ RF[k].ynDone=1; ynLoad().then(function(){ rfSay(k,'✅ 新規出品の一覧が新しくなりました（'+YN.length+'点）。再出品の一覧は、まだ読んでいます。','ok'); }); return; }
       if(!j[RF[k].want]){
+        // メルカリの一覧は届いたが、ラクマとの照らし合わせ（rkAt）はその1〜2分あと。届くまで見張りを続ける
+        // （2026-12-20 ユーザー「メルカリに新規出品したものが反映されるまでに時間がかかりすぎ」：一覧だけ入れ替えて見張りを止め、ラクマのタブが古いままだった）
+        if(k==='m'&&!RF[k].rkWait){ RF[k].rkWait=Date.now(); }
+        if(k==='m'&&(!RKAT||new Date(RKAT).getTime()<t0)&&Date.now()-RF[k].rkWait<10*60000){
+          loadItems().then(function(){ if(RKAT&&new Date(RKAT).getTime()>=t0){ rfTick(k); } else rfSay(k,'⏳ メルカリの一覧は新しくなりました（'+ITEMS.length+'点）。いまラクマの出品と照らしています（1〜2分）。'); });
+          return;
+        }
+        RF[k].rkWait=0;
         // Mac が一覧を送り終えた → 一覧を入れ替える
         var n0=RF[k].n0; rfSet(k,0); rfStop(k);
         Promise.resolve(k==='y'?Promise.all([yhLoad(),ynLoad(),ydLoad()]):loadItems()).then(function(){ var n=rfCount(k); rfSay(k,'✅ 新しくなりました（'+n+'点'+(n0!=null&&n0!==n?'。前は'+n0+'点':(n0!=null?'。点数は前と同じ':''))+'）','ok'); rfBtns(k,false); });
@@ -840,8 +848,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function rfWatch(k){ rfStop(k); rfBtns(k,true); rfTick(k); RF[k].timer=setInterval(function(){ rfTick(k); },30000); }
   function rfAsk(k){
     rfBtns(k,true); RF[k].n0=rfCount(k);
-    RF[k].ynDone=0;
-    api('POST',k==='y'?{action:'refresh',what:'yahoo'}:{action:'refresh'}).then(function(){ rfSet(k,Date.now()); rfSay(k,k==='y'?'⏳ 頼みました。新規出品の一覧はだいたい5分、再出品の一覧は10〜15分で新しくなります（Mac が別の予約を動かしている時は、その後）。':'⏳ 頼みました。だいたい5〜10分で新しくなります（Mac が別の予約を動かしている時は、その後）。終わると、ここが自動で新しくなります。'); rfWatch(k); },
+    RF[k].ynDone=0; RF[k].rkWait=0;
+    api('POST',k==='y'?{action:'refresh',what:'yahoo'}:{action:'refresh'}).then(function(){ rfSet(k,Date.now()); rfSay(k,k==='y'?'⏳ 頼みました。新規出品の一覧はだいたい5分、再出品の一覧は10〜15分で新しくなります（Mac が別の予約を動かしている時は、その後）。':'⏳ 頼みました。ふだんは3〜5分で新しくなります（Mac が別の予約を動かしている時は、その後）。終わると、ここが自動で新しくなります。'); rfWatch(k); },
       function(e){ rfBtns(k,false); rfSay(k,e.message,'ng'); });
   }
   (function(){ var b=$('refresh'); if(b&&b.parentNode&&!$('rfMsgNew')){ var sp=document.createElement('div'); sp.id='rfMsgNew'; sp.style.cssText='font-size:12.5px;line-height:1.6;margin-top:4px'; b.parentNode.parentNode.insertBefore(sp,b.parentNode.nextSibling); } })();
