@@ -14,7 +14,7 @@ function readKey() {
 function yen(n) { return '¥' + Number(n || 0).toLocaleString('ja-JP'); }
 
 // 結果の数え方は、この関数1つ（2026-12-13）。アプリの画面（index.html の tally）と一字一句同じ物を置く。ok＝できた点数、ng＝できなかった点数
-function tally(r){ var res=r.results||[], k=r.kind, n=res.length, ok=res.filter(function(x){ return (k==='comment'||k==='del')?!!x.comment:k==='rnesage'?(r.conly?!!(x.ok&&x.comment):!!x.ok):(k==='rakuma'||k==='yahoo'||k==='ynew'||k==='mrelist'||k==='stop')?!!x.ok:(x.after>0&&x.after<x.before); }).length; return {n:n,ok:ok,ng:k==='del'?0:n-ok}; }
+function tally(r){ var res=r.results||[], k=r.kind, n=res.length, ok=res.filter(function(x){ return (k==='comment'||k==='del')?!!x.comment:k==='rnesage'?(r.conly?!!(x.ok&&x.comment):!!x.ok):(k==='rakuma'||k==='yahoo'||k==='ynew'||k==='mrelist'||k==='stop'||k==='ynesage')?!!x.ok:(x.after>0&&x.after<x.before); }).length; return {n:n,ok:ok,ng:k==='del'?0:n-ok}; }
 
 function describe(r) {
   var res = r.results || [], T = tally(r);
@@ -33,6 +33,11 @@ function describe(r) {
     var nok = res.filter(function (x) { return x.ok; }), nng = T.ng;
     if (!nok.length) return { title: 'ヤフオク新規出品：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
     return { title: 'ヤフオクに ' + nok.length + '点 新規出品しました', body: nok[0].title.slice(0, 24) + ' ' + yen(nok[0].price) + (nok.length > 1 ? ' ほか' : '') + (nng ? '（出せず ' + nng + '点）' : '') };
+  }
+  if (r.kind === 'ynesage') { // ヤフオク値下げの予約（2026-12-19）
+    var dok = res.filter(function (x) { return x.ok; }), dng = T.ng;
+    if (!dok.length) return { title: 'ヤフオク値下げ：うまくいきませんでした', body: ((res[0] && res[0].why) || r.note || '予約と結果を見てください').slice(0, 120) };
+    return { title: (r.status === 'failed' ? 'ヤフオク値下げ：途中で止まりました（' + dok.length + '点は値下げ済み）' : 'ヤフオク値下げ完了 ' + dok.length + '点'), body: String(dok[0].title).slice(0, 24) + ' ' + yen(dok[0].before) + '→' + yen(dok[0].after) + (dok.length > 1 ? ' ほか' : '') + (dng ? '（できず ' + dng + '点）' : '') };
   }
   if (r.kind === 'yahoo') { // ヤフオク再出品の予約
     var yok = res.filter(function (x) { return x.ok; }), yng = T.ng;

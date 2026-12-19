@@ -8,6 +8,7 @@
       ラクマへ出す予約なら "kind":"rakuma" が付き、items は {"id","title","price","rprice"}（rprice＝ラクマの値段）。
       メルカリ再出品の予約なら "kind":"mrelist" が付き、items は {"id","title","price","ntitle","nprice"}（ntitle＝新しい題名、nprice＝新しい値段）。
       ラクマ値下げの予約なら {"kind":"rnesage","mode":"pick","items":[{"id":"<ラクマ32桁>","title","price","nprice"}]}（手順は scheduled-tasks/mercari-nesage-poll/rakuma_nesage.md）。
+      ヤフオク値下げの予約なら {"kind":"ynesage","mode":"pick","items":[{"id":"<オークションID>","title","mode":"auction"|"buynow","price"(予約の時の値段：オークションは現在価格・定額は即決価格),"buy"(予約の時の即決価格。定額・なしは0),"nprice"(新しい値段),"nbuy"(新しい即決価格。定額・なしは0),"end","mid","mprice"}]}（手順は scheduled-tasks/mercari-nesage-poll/yahoo_nesage.md。2026-12-19）。
       出品停止の予約なら {"kind":"stop","mode":"pick","items":[{"id":"rakuma:<hash>","site","lid","title","price","url","mgmt"}]}（停止候補タブで押した物だけ。手順は scheduled-tasks/mercari-nesage-poll/stop.md）。
       ヤフオク再出品の予約なら {"kind":"yahoo","mode":"pick","items":[{"id","title","price","nprice","mode","nbuy"}],"ymd":"2026-12-13","hour":22}（nprice＝再出品の値段＝オークションの現在価格／定額の即決価格。nbuy＝オークションの即決価格、0＝なし。mode＝"auction"か"buynow"か""。終了日と時刻は全部同じ）。
       ヤフオク新規出品（メルカリの物をヤフオクへ）の予約なら {"kind":"ynew","mode":"pick","items":[{"id":"m…","title","price","mode","nprice","nbuy"}],"ymd":"2026-12-17","hour":22}（id＝メルカリの商品番号、price＝メルカリの今の値段。mode＝"auction"（オークション・即決なし。nprice＝開始価格）／"buynow"（定額。nprice＝即決価格）／"both"（オークション＋即決。nprice＝開始価格、nbuy＝即決価格）。終了日と時刻は全部同じ。手順は scheduled-tasks/mercari-nesage-poll/yahoo_new.md）。
@@ -134,7 +135,7 @@ if cmd == 'claim':
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}
         if 'comment' in x:
             out['comment'] = x['comment']  # 空文字＝コメントをつけない。{値段} を新しい値段（3桁区切り）に置き換える
-        if x.get('kind') in ('comment', 'del', 'rakuma', 'yahoo', 'ynew', 'mrelist', 'stop', 'rnesage'):
+        if x.get('kind') in ('comment', 'del', 'rakuma', 'yahoo', 'ynew', 'mrelist', 'stop', 'rnesage', 'ynesage'):
             out['kind'] = x['kind']  # comment＝値下げせずコメントだけ書く / del＝前のコメントを消すだけ / rakuma＝メルカリの出品をラクマへ出す（items に rprice）
         if x.get('items'):
             out['mode'] = 'pick'; out['items'] = x['items']
@@ -145,7 +146,7 @@ if cmd == 'claim':
         if x.get('kind') in ('yahoo', 'ynew'):
             out['ymd'] = x.get('ymd'); out['hour'] = x.get('hour')
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
-        if x.get('kind') in ('rakuma', 'mrelist', 'stop') or (x.get('kind') == 'rnesage' and not (x.get('delOld') and x.get('comment'))):  # stop＝停止候補タブで押された出品停止（stop.md）
+        if x.get('kind') in ('rakuma', 'mrelist', 'stop', 'ynesage') or (x.get('kind') == 'rnesage' and not (x.get('delOld') and x.get('comment'))):  # stop＝停止候補タブで押された出品停止（stop.md）
             # ラクマへ出す予約は、コメントの見分け用の文は要らない
             print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
         # 前に書いた自分のコメントを消す時の見分け用：保存してある候補の文（値下げ用・コメントだけ用）と既定の文
