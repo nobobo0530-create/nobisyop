@@ -10445,7 +10445,7 @@ const InventoryTab = () => {
                 const cands = pr.candidates || [];
                 const _sid = String((curSale && curSale.platformId) || sl.platformId || '').trim();
                 const _plat = String(sl.platform || (curSale && curSale.platform) || '');
-                const salePurl = sl.photoUrl || (_sid && /メルカリ/.test(_plat) && /^m\d+$/.test(_sid) ? `https://static.mercdn.net/item/detail/orig/photos/${_sid}_1.jpg` : '');
+                const salePurl = sl.photoUrl || (curSale && curSale.photoUrl) || (_sid && /メルカリ/.test(_plat) && /^m\d+$/.test(_sid) ? `https://static.mercdn.net/item/detail/orig/photos/${_sid}_1.jpg` : '');  // 2026-12-19 確認待ちを作った後に売上へ入れた写真も使う
                 const hasCandPair = cands.some(c => propInvMap.has(c.itemId));
                 const cmpSize = Math.max(96, Math.min(150, Math.floor(((typeof window !== 'undefined' ? window.innerWidth : 375) - 96) / 2)));
                 const otherOpen = cands.length === 0 || !!otherWayOpen[pr.id] || findLinkPrId === pr.id || storeReg?.prId === pr.id;
