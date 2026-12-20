@@ -547,6 +547,52 @@ def ended_watch(items, path, limit=70):
     print('  ウォッチ数：%d点を読みました（読めず %d点・残り %d点は次の回）' % (n, bad, max(0, len(todo) - limit)))
 
 
+def page_states(ids):
+    """ヤフオクの公開ページで、今の状態を読む → {商品ID: 'open'|'closed'|'cancelled'}（読めなかった物は入れない）。
+    2026-12-20 ユーザー「再出品のタブに入ってるけど、今出品されてるから、これは値下げだね。再出品は、以前出品してたけど、今出品されてないもの」
+    → 一覧を作る時と送る前に、今出品中（open）・取り消し（cancelled）の物を外す。出してよいのは closed（落札者なしで終わった）だけ。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(aid):
+        st, body = _page('https://auctions.yahoo.co.jp/jp/auction/' + aid)
+        m = re.search(r'"status"\s*:\s*"(open|closed|cancelled)"', body or '')
+        return aid, (m.group(1) if m else None)
+    res = {}
+    with ThreadPoolExecutor(4) as ex:
+        for aid, v in ex.map(one, list(ids)):
+            if v:
+                res[aid] = v
+    return res
+
+
+def cmd_prune(dry=False):
+    """送ってある一覧から、今出品中・取り消しの物を外して送り直す（一覧そのものは作り直さない）"""
+    j = load(D + 'items.json', {})
+    items = j.get('items') or []
+    stv = page_states([x['id'] for x in items])
+    gone = [x for x in items if stv.get(x['id']) in ('open', 'cancelled')]
+    keep = [x for x in items if stv.get(x['id']) not in ('open', 'cancelled')]
+    out = j.get('out') or {}
+    out.setdefault('今ヤフオクに出品中', [])
+    out.setdefault('出品を取り消した物', [])
+    for x in gone:
+        k = '今ヤフオクに出品中' if stv[x['id']] == 'open' else '出品を取り消した物'
+        out[k].append({'id': x['id'], 'title': x['title'], 'mgmt': x.get('mgmt')})
+    print('一覧 %d点のうち、今出品中 %d点・取り消し %d点・読めず %d点 → 残り %d点' % (
+        len(items), sum(1 for x in gone if stv[x['id']] == 'open'), sum(1 for x in gone if stv[x['id']] == 'cancelled'),
+        sum(1 for x in items if x['id'] not in stv), len(keep)))
+    for x in gone:
+        print('  外す：%s  %s' % (stv[x['id']], x['title'][:40]))
+    if dry or not gone:
+        return
+    j['items'], j['out'] = keep, out
+    json.dump(j, open(D + 'items.json', 'w'), ensure_ascii=False, indent=1)
+    total = len((j.get('all') or {})) or len(items)
+    cnt = api('POST', {'action': 'yitems', 'items': keep,
+                       'sum': {'total': total, 'out': {k: len(v) for k, v in out.items() if v}}}).get('count')
+    print('予約アプリへ %s点を送り直しました' % cnt)
+
+
 def cmd_list(dry=False):
     pages = sorted(f for f in os.listdir(RECV) if f.startswith('page_')) if os.path.isdir(RECV) else []
     if not pages:
@@ -602,6 +648,20 @@ def cmd_list(dry=False):
             out['他サイトで売り切れ'].append(byid[x['id']])
         elif v == 'gone':
             out['売れていないか確かめられない'].append(byid[x['id']])
+        else:
+            keep.append(x)
+    items = keep
+    # 今ヤフオクに出ている物・取り消した物は外す（2026-12-20。出品中の控え yahoo_seen は古いことがある）
+    stv = page_states([x['id'] for x in items])
+    for k in ('今ヤフオクに出品中', '出品を取り消した物'):
+        out.setdefault(k, [])
+    keep = []
+    for x in items:
+        v = stv.get(x['id'])
+        if v == 'open':
+            out['今ヤフオクに出品中'].append(byid[x['id']])
+        elif v == 'cancelled':
+            out['出品を取り消した物'].append(byid[x['id']])
         else:
             keep.append(x)
     items = keep
@@ -687,6 +747,9 @@ def cmd_check(aid, mgmt):
     """出す直前の確かめ。題名は一覧の控えから取る。管理番号は、再出品の画面から読んだ物（無ければ控え）"""
     if still_relisted(load(D + 'relisted.json', {}), aid, ((load(D + 'items.json', {}).get('all') or {}).get(aid) or {}).get('end')):
         print('STOP もう再出品した物です'); return
+    _st = page_states([aid]).get(aid)
+    if _st in ('open', 'cancelled'):
+        print('STOP %s' % ('今ヤフオクに出品中です（値下げの方で扱う物）' if _st == 'open' else '出品を取り消した物です')); return
     lv = load(D + 'live.json', {})
     if not lv or time.time() - (lv.get('at') or 0) > 3 * 3600:
         print('STOP 出品中の点数を先に数えてください（ヤフオクの「出品中」の画面の「○件」を読み、YR live <点数>）'); return
@@ -742,6 +805,8 @@ if __name__ == '__main__':
         print("sessionStorage.setItem('nbY',%s);await eval(sessionStorage.getItem('nbY'))" % json.dumps(LISTJS, ensure_ascii=False))
     elif cmd == 'list':
         cmd_list(dry='--dry' in sys.argv)
+    elif cmd == 'prune':
+        cmd_prune(dry='--dry' in sys.argv)
     elif cmd == 'fill':
         cmd_fill(*sys.argv[2:7])
     elif cmd == 'check':
