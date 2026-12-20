@@ -68,7 +68,9 @@ async function sb(path, options = {}) {
 async function load() {
   const r = await sb(`app_settings?select=data&id=eq.${ROW}`);
   const d = (Array.isArray(r) && r[0] && r[0].data) || {};
-  return { reservations: Array.isArray(d.reservations) ? d.reservations : [], macSeenAt: d.macSeenAt || null, refreshWanted: d.refreshWanted || null, yrefreshWanted: d.yrefreshWanted || null };
+  return { reservations: Array.isArray(d.reservations) ? d.reservations : [], macSeenAt: d.macSeenAt || null, refreshWanted: d.refreshWanted || null, yrefreshWanted: d.yrefreshWanted || null,
+    // 一覧を作った時刻も残す（2026-12-20：yAt を落としていたため、見回りのたびに YREFRESH が出続けた）
+    itemsAt: d.itemsAt || null, yAt: d.yAt || null, ynAt: d.ynAt || null };
 }
 async function save(d) {
   d.reservations = d.reservations.slice(0, KEEP);
