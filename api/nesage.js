@@ -765,7 +765,7 @@ export default async function handler(req, res) {
       }
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YITEMS_ROW, data: { items, at: nowIso(), ...(sum ? { sum } : {}), ...(typeof itL.live === 'number' ? { live: itL.live, liveAt: itL.liveAt || null } : {}) } }]) });
       d.yrefreshWanted = null;
-      d.yAt = nowIso();
+      if (!b.partial) d.yAt = nowIso();  // prune（外すだけの送り直し）は作り直しに数えない
       await save(d);
       return res.status(200).json({ ok: true, count: items.length });
     }
@@ -825,6 +825,8 @@ export default async function handler(req, res) {
     if (b.action === 'claim') {
       d.macSeenAt = nowIso();
       const now = Date.now();
+      // ヤフオク再出品の一覧が12時間より古ければ、Mac に作り直しを頼む（2026-12-20 ユーザー「今後はならないようにね」：12/16 の一覧のままで、12/18 に終わった物が入っていなかった）
+      if (!d.yrefreshWanted && (!d.yAt || now - new Date(d.yAt).getTime() > 12 * 3600 * 1000)) d.yrefreshWanted = nowIso();
       // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時
       d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
       // 予定より30分以上遅れた予約は動かさない（Mac が眠っていた時に、思わぬ時間に始まらないように）

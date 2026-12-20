@@ -588,7 +588,7 @@ def cmd_prune(dry=False):
     j['items'], j['out'] = keep, out
     json.dump(j, open(D + 'items.json', 'w'), ensure_ascii=False, indent=1)
     total = len((j.get('all') or {})) or len(items)
-    cnt = api('POST', {'action': 'yitems', 'items': keep,
+    cnt = api('POST', {'action': 'yitems', 'items': keep, 'partial': True,
                        'sum': {'total': total, 'out': {k: len(v) for k, v in out.items() if v}}}).get('count')
     print('予約アプリへ %s点を送り直しました' % cnt)
 
