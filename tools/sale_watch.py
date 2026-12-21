@@ -213,7 +213,8 @@ def yahoo_listings():
     if 'yahoo' not in _cache:
         out, b, total = [], 1, None
         while True:
-            page = rs.http(f'{YAHOO_SHOP}?fixed=0&b={b}&n=50&select=23&mode=3')
+            import listings_audit as LA
+            page = LA.http(f'{YAHOO_SHOP}?fixed=0&b={b}&n=50&select=23&mode=3')  # 出品0点の時は 404 で本文が来る（2026-12-21）
             m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', page, re.S)
             L = json.loads(m.group(1))['props']['pageProps']['initialState']['search']['items']['listing']
             items = L.get('items') or []

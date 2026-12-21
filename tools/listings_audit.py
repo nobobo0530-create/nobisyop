@@ -45,7 +45,7 @@
   (B) 仕入れが無い出品: 日付+価格が完全な管理番号なのに在庫に該当が無い／日付だけで在庫にその仕入れ日が無い。
       価格だけ違う（同じ日の在庫はある）は B2 に分けて弱い扱いにする。管理番号が無い・読めない出品は「判定不能」に数だけ出す。
 """
-import argparse, difflib, html, json, os, re, subprocess, sys, time, unicodedata, urllib.request
+import argparse, difflib, html, json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.request
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
@@ -68,6 +68,20 @@ MGMT_RE = re.compile(r'管理番号\s*[：:】]*\s*[Dd]?([0-9][0-9A-Za-z\-]*)')
 
 
 # ---------- 共通部品 ----------
+def body_of_404(e):
+    """ヤフオクは、出品が0点の出品者ページと、終わった商品のページを 404 で返すが、本文（__NEXT_DATA__）は来ている。
+    2026-12-21：12/20 夜に出品65点が全部終わり、出品者ページが 404（0点）になって、売上の見張り・棚卸し・値下げ一覧が全部止まった。
+    また終わった商品のページを「404＝取り消し」と取り違え、落札の有無を見ていなかった（見落としは無かった）。
+    本文に __NEXT_DATA__ があればその本文を返す。無ければ None（本当にページが無い）。"""
+    if getattr(e, 'code', None) != 404:
+        return None
+    try:
+        data = e.read().decode('utf-8', 'replace')
+    except Exception:  # noqa: BLE001
+        return None
+    return data if '__NEXT_DATA__' in data else None
+
+
 def http(url, retries=3, sleep=1.0):
     last = None
     for i in range(retries):
@@ -77,6 +91,15 @@ def http(url, retries=3, sleep=1.0):
                 data = r.read().decode('utf-8', 'replace')
             time.sleep(sleep)
             return data
+        except urllib.error.HTTPError as e:
+            data = body_of_404(e)
+            if data is not None:
+                time.sleep(sleep)
+                return data
+            last = e
+            if e.code == 404:
+                break
+            time.sleep(3 * (i + 1))
         except Exception as e:  # noqa: BLE001
             last = e
             time.sleep(3 * (i + 1))

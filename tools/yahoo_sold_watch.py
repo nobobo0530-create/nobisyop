@@ -34,8 +34,14 @@ SEEN = os.path.join(LA.LDIR, 'yahoo_seen.json')
 
 
 def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': LA.UA}), timeout=30) as r:
-        data = r.read().decode('utf-8', 'replace')
+    """404 でも本文（__NEXT_DATA__）があれば返す（出品0点の出品者ページ・終わった商品のページ。LA.body_of_404 の説明）"""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': LA.UA}), timeout=30) as r:
+            data = r.read().decode('utf-8', 'replace')
+    except urllib.error.HTTPError as e:
+        data = LA.body_of_404(e)
+        if data is None:
+            raise
     time.sleep(1)
     return data
 
@@ -102,6 +108,9 @@ def main():
             continue
         except Exception as e:  # noqa: BLE001
             print('取得できず（次の回に見る）', aid, e)
+            continue
+        if it.get('status') == 'cancelled':
+            s.update(state='gone', checkedAt=now)
             continue
         if it.get('status') != 'closed':
             continue  # 一覧に出ていないだけで、まだ出品中
