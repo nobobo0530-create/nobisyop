@@ -755,6 +755,8 @@ export default async function handler(req, res) {
         end: String(x.end || '').slice(0, 20),
         thumb: (typeof x.thumb === 'string' && x.thumb.startsWith('https://')) ? x.thumb.slice(0, 400) : '',
         ...((x.watch !== undefined && x.watch !== null && Number.isInteger(Number(x.watch)) && Number(x.watch) >= 0 && Number(x.watch) < 100000) ? { watch: Number(x.watch), watchAt: String(x.watchAt || '').slice(0, 16) } : {}),
+        // 同じ物のメルカリの今の値段（2026-12-21 ユーザー「メルカリの現価格もわかるようにして欲しい。比較して出品したい」）
+        ...((/^[A-Za-z0-9]{6,40}$/.test(String(x.mid || '')) && Number.isInteger(Number(x.mprice)) && Number(x.mprice) > 0) ? { mid: String(x.mid), mprice: Number(x.mprice) } : {}),
       })).filter(x => Number.isInteger(x.price) && x.price >= 0);
       const rL = await sb(`app_settings?select=data&id=eq.${YITEMS_ROW}`);
       const itL = (Array.isArray(rL) && rL[0] && rL[0].data) || {};

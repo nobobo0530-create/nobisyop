@@ -680,6 +680,23 @@ def cmd_list(dry=False):
                 x['watch'] = w['n']; x['watchAt'] = w.get('at') or ''
     except Exception as e:  # noqa: BLE001
         print('（ウォッチ数は付けられませんでした：%s）' % e)
+    # 同じ物のメルカリの今の値段（2026-12-21 ユーザー「メルカリの現価格もわかるようにして欲しい。比較して出品したい」）。
+    # 値下げタブと同じ照らし方（yahoo_nesage.match_all：管理番号・写真・題名）。1つに決められない物は付けない（アプリでは「不明」）
+    try:
+        import rakuma_list as RL
+        import yahoo_nesage as YN
+        mitems = RL.api('GET', None, '?items=1').get('items') or []
+        if len(mitems) < 50:
+            raise RuntimeError('メルカリの出品一覧が少なすぎます（%d点）' % len(mitems))
+        M = YN.match_all([{'id': x['id'], 'title': x['title'], 'thumb': x['thumb'], 'mgmt': byid[x['id']].get('mgmt')} for x in items],
+                         mitems, RL.mercari_mgmt())
+        for x in items:
+            r = M.get(x['id']) or {}
+            if r.get('id'):
+                x['mid'], x['mprice'] = r['id'], int(r['price'])
+        print('メルカリの値段が付いた物 %d点／%d点' % (sum(1 for x in items if x.get('mid')), len(items)))
+    except Exception as e:  # noqa: BLE001  付けられなくても一覧は送る
+        print('（メルカリの値段は付けられませんでした：%s）' % e)
     items.sort(key=lambda x: x['end'], reverse=True)
     os.makedirs(D, exist_ok=True)
     json.dump({'at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'items': items,

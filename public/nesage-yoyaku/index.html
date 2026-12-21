@@ -1800,9 +1800,18 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     $('yhSum').innerHTML=pb?'<span style="color:var(--red)">'+pb+'</span>':(n?'選んだ '+n+' 点':'再出品する商品を選んでください');
     $('yhGo').disabled=!n||!!pb||YHBUSY; $('yhGo').textContent='選んだ '+n+' 点をヤフオクに再出品する';
   }
+  // 同じ物のメルカリの今の値段（2026-12-21 ユーザー「メルカリの現価格もわかるようにして欲しい。比較して出品したい」）。
+  // Mac が一覧を作る時に、値下げタブと同じ照らし方で付ける。1つに決められない物は「不明」。比べる値段は値下げタブと同じ（定額＝その値段、オークション＝即決があれば即決、無ければ現在価格）
+  function yhMerc(x){
+    if(!YITEMS.some(function(y){ return y.mid; })) return '';
+    var b=yhBuy(x), v=ydCmpV(x,yhPrice(x),b), L='今回 '+ydCmpL(x,b);
+    if(!x.mid) return '<div class="ydc"><span class="un">メルカリ：不明</span></div>';
+    var g=v-x.mprice, ml='<a href="https://jp.mercari.com/item/'+esc(x.mid)+'" target="_blank" rel="noopener">メルカリ 今 '+yen(x.mprice)+'</a>';
+    return '<div class="ydc">'+ml+'（'+L+'と比べて '+(g>0?'<span class="hi">+'+yen(g)+'・ヤフオクが高い</span>':g<0?'<span class="lo">−'+yen(-g)+'・ヤフオクが安い</span>':'同じ')+'）</div>'; }
   function yhRow(x){ var s=!!YSEL[x.id], au=x.mode==='auction';
     return rowHead(x,s,'https://auctions.yahoo.co.jp/jp/auction/')
       +'<div class="mt">'+esc(yhMeta(x))+'　'+esc(yhEnd(x.end))+(typeof x.watch==='number'?'　<b style="color:'+(x.watch>0?'#b45309':'#9ca3af')+'">👀 ウォッチ '+x.watch+'</b>'+(x.watchAt?'<span style="color:#9ca3af">（'+(+x.watchAt.slice(5,7))+'/'+(+x.watchAt.slice(8,10))+' 時点）</span>':''):'')+'</div>'
+      +yhMerc(x)
       +(!s?'<div class="plr"><div class="pl">今回 '+(au?'現在 <b>'+yen(yhPrice(x))+'</b>・'+(yhBuy(x)>0?'即決 <b>'+yen(yhBuy(x))+'</b>':'即決なし'):(x.mode==='buynow'?'即決 ':'')+'<b>'+yen(yhPrice(x))+'</b>')+'</div>'+HB+'</div>'
         :(au?'<div class="rkin yb"><label>現在 ¥<input type="text" inputmode="numeric" pattern="[0-9]*" value="'+yhPrice(x)+'" aria-label="現在価格"></label><label>即決 ¥<input type="text" class="yb2" inputmode="numeric" pattern="[0-9]*" placeholder="なし" value="'+yhBuyStr(x)+'" aria-label="即決価格"></label></div>'
         :'<div class="rkin">'+(x.mode==='buynow'?'即決':'再出品')+' ¥<input type="text" inputmode="numeric" pattern="[0-9]*" value="'+yhPrice(x)+'" aria-label="'+(x.mode==='buynow'?'即決価格':'再出品の値段')+'"></div>')+HB)
@@ -1810,8 +1819,9 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   var YHHO={sel:YSEL,render:function(){ yhRender(); }};
   function yhBind(el){ var id=el.getAttribute('data-id'), inp=el.querySelector('input:not(.yb2)'), inb=el.querySelector('input.yb2');
     el.onclick=function(e){ if(e.target.closest&&e.target.closest('a,input,label,button')) return; yhToggle(id,el); };
-    if(inp) bindNum(inp,function(d){ var v=parseInt(d,10); YP[id]=isNaN(v)?0:v; yhSummary(); });
-    if(inb) bindNum(inb,function(d){ YB[id]=d; yhSummary(); });
+    var mu=function(){ var c=el.querySelector('.ydc'); if(c) c.outerHTML=yhMerc(byId(YITEMS,id)); };   // 値段を打つたびにメルカリとの差を出し直す
+    if(inp) bindNum(inp,function(d){ var v=parseInt(d,10); YP[id]=isNaN(v)?0:v; mu(); yhSummary(); });
+    if(inb) bindNum(inb,function(d){ YB[id]=d; mu(); yhSummary(); });
     hideBind('yh',el,YHHO); }
   function yhToggle(id,el){
     $('yhMsg').textContent='';
@@ -1847,7 +1857,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     $('yhCL').innerHTML=confRows(p.map(function(x){ var r=yhPrice(x), pv=yhPrev(x), au=x.mode==='auction', nb=yhBuy(x), w=[], B=function(t){ return '<b style="color:var(--ink,inherit)">'+t+'</b>'; };
       if(pv>0&&r<pv*0.7) w.push('前回より'+pctT(pv,r)+'%安い値段です。合っていればそのまま進めてください'); else if(pv>0&&r>pv) w.push('前回より高い値段です');
       if(au&&x.buy>0&&nb>0&&pct10(x.buy,nb)>=300) w.push('即決が前回より'+pctT(x.buy,nb)+'%安い値段です。合っていればそのまま進めてください');
-      return {w:w,h:'<span class="t">'+esc(x.title)+'</span><div class="p">'+(au?'現在 ':'')+yen(pv)+' → '+B(yen(r))+(au?(x.buy>0?'<br>即決 前回 '+yen(x.buy)+' → 今回 '+B(nb>0?yen(nb):'なし'):(nb>0?'（即決 '+yen(nb)+'）':'（即決なし）')):'')+'</div>'}; }));
+      if(x.mid&&ydCmpV(x,r,nb)<x.mprice) w.push('メルカリ（'+yen(x.mprice)+'）より安い値段です');
+      return {w:w,h:'<span class="t">'+esc(x.title)+'</span><div class="p">'+(au?'現在 ':'')+yen(pv)+' → '+B(yen(r))+(au?(x.buy>0?'<br>即決 前回 '+yen(x.buy)+' → 今回 '+B(nb>0?yen(nb):'なし'):(nb>0?'（即決 '+yen(nb)+'）':'（即決なし）')):'')+(x.mid?'<br>メルカリ '+yen(x.mprice):'')+'</div>'}; }));
     confOpen('yh');
   };
   $('yhNo').onclick=function(){ $('yhConf').hidden=true; };
