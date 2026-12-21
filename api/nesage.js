@@ -38,6 +38,7 @@ async function addStopDone(list) { // list: [{id, how}]
 const PICK_KINDS = ['rakuma', 'yahoo', 'ynew', 'mrelist', 'stop', 'rnesage', 'ynesage']; // 商品を選んで入れる予約（時刻の重なりを見ない・6時間まで待つ）
 const HIDE_ROW = 'nesageHide'; // 出品の一覧から外した物（タブごとの商品ID）。2026-12-07 ユーザー「一覧から削除もできるようにしたい」
 const YLIMIT = 100; // ヤフオクに同時に出せる上限（2026-12-07 ユーザー「出品は100点までしかできない」）
+const YNSHIP = ['b60', 'b80', 'b100', 'b120', 'b140', 'b160', 'bs', 'bn', 'by', 'fn', 'fy', 'fp', 'fs', 'fl'];  // ヤフオク新規出品の送料（b＝落札者負担・f＝送料無料。画面の YNSHB/YNSHF・tools/yahoo_new.py の SHIP と同じ。2026-12-22）
 const YLOW = 1000;  // ヤフオク：これより安く始まるオークション（1円スタートなど）は、このアプリからは出さない（2026-12-07 ユーザー「1円スタートのものは自分で判断して出品する。間違えて出品しないように」）
 // メルカリのコメントの返事案と、希望額（値下げ依頼）の一覧（2026-12-15 ユーザー「コメントが来たら返事用の内容を考える機能」「希望額の期限の残り1時間で通知」。試し）。
 // Mac が読んで入れる（cmadd）。スマホは見る（?cm=1）・「返事した／済み」にする（cmdone）だけ。メルカリへの送信・希望額の「売る」は Mac もアプリもしない
@@ -495,7 +496,7 @@ export default async function handler(req, res) {
       const isRn = b.kind === 'rnesage';
       const isRc = isRn && b.conly === true;  // ラクマのコメントだけ（値段は変えない。2026-12-08 ユーザー「メルカリと一緒で、コメントのみも作って」）
       const items = Array.isArray(b.items) ? b.items.filter(x => (isYh ? YID : isRn ? RID : /^m\d{6,}$/).test(String(x.id || ''))).slice(0, MAX_COUNT)
-        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(isRn ? { nprice: isRc ? Number(x.price) || 0 : Number(x.nprice) } : {}), ...(b.kind === 'mrelist' ? { ntitle: String(x.ntitle || '').trim(), nprice: Number(x.nprice) } : {}), ...(isYn ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow' || x.mode === 'both') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}), ...(isYh ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}) })) : null;
+        .map(x => ({ id: String(x.id), title: String(x.title || '').slice(0, isYh ? 200 : 80), price: Number(x.price) || 0, ...(b.kind === 'rakuma' ? { rprice: Number(x.rprice) } : {}), ...(isRn ? { nprice: isRc ? Number(x.price) || 0 : Number(x.nprice) } : {}), ...(b.kind === 'mrelist' ? { ntitle: String(x.ntitle || '').trim(), nprice: Number(x.nprice) } : {}), ...(isYn ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow' || x.mode === 'both') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy), ship: x.ship === undefined ? 'b120' : (YNSHIP.includes(x.ship) ? x.ship : '') } : {}), ...(isYh ? { nprice: Number(x.nprice), mode: (x.mode === 'auction' || x.mode === 'buynow') ? x.mode : '', nbuy: (x.nbuy === undefined || x.nbuy === null || x.nbuy === '') ? 0 : Number(x.nbuy) } : {}) })) : null;
       if (Array.isArray(b.items) && !(items && items.length)) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
       const isRk = b.kind === 'rakuma';
       if (isRk) {
@@ -553,6 +554,7 @@ export default async function handler(req, res) {
         if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
         if (items.length > 30) return res.status(400).json({ ok: false, error: 'ヤフオクへは1回に30点までです' });
         if (new Set(items.map(x => x.id)).size !== items.length) return res.status(400).json({ ok: false, error: '同じ商品が2回入っています' });
+        if (items.some(x => !x.ship)) return res.status(400).json({ ok: false, error: '送料を選び直してください' });
         if (items.some(x => !x.mode)) return res.status(400).json({ ok: false, error: '出し方（オークション・定額・両方）を選んでください' });
         if (items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 1 && x.nprice <= 9999999))) return res.status(400).json({ ok: false, error: '金額を確かめてください（1〜9,999,999円。空や0は出せません）' });
         if (items.some(x => x.mode === 'both' && !(Number.isInteger(x.nbuy) && x.nbuy >= 1 && x.nbuy <= 9999999))) return res.status(400).json({ ok: false, error: '即決価格を確かめてください（1〜9,999,999円）' });

@@ -14,7 +14,7 @@
   python3 yahoo_new.py readjs
       メルカリの商品ページで動かす JavaScript。題名・説明文（#の言葉は消した物）・写真の枚数・カテゴリ・状態・ブランド・サイズ・売り切れかの要約が戻り、
       1秒後に同じタブがヤフオクの出品画面（#nb=… 付き）へ移る（説明文は Claude を通さずに運ぶ）。
-  python3 yahoo_new.py prep <メルカリid> <ヤフオクの題名> <auction|buynow|both> <開始or即決価格> <即決価格(both のみ。他は0)> <終了日 YYYY-MM-DD> <終了の時 0-23> [カテゴリID]
+  python3 yahoo_new.py prep <メルカリid> <ヤフオクの題名> <auction|buynow|both> <開始or即決価格> <即決価格(both のみ。他は0)> <終了日 YYYY-MM-DD> <終了の時 0-23> [カテゴリID] [--ship=b120 など送料の記号（SHIP）]
       m.json（readjs の戻り値を Write で保存した物）を読み、写真を ~/Documents/nobushop_mail/yahoo_new/<id>/ に保存し、ヤフオクの画面に入れる JavaScript（fill.js）を出す。
   python3 yahoo_new.py done <メルカリid> <ヤフオクの商品ID>   出せた物を控える（次の一覧から外す）
 """
@@ -368,7 +368,22 @@ STATUS = {'新品、未使用': 'new', '未使用に近い': 'used10', '目立�
           '傷や汚れあり': 'used60', '全体的に状態が悪い': 'used80'}
 
 
-def cmd_prep(mid, title, mode, p1, p2, ymd, hour, catid=''):
+# 送料（2026-12-22 ユーザー「基本相手負担でサイズを選べる。送料無料ならネコポス・ゆうパケットなど」）。
+# 記号 → (負担, 配送のチェックの末尾, その hidden の name, itemsize)。画面のつくりは yahoo_new/shipping_form_1222.md
+_L, _S, _N, _Y, _P = 'is_yahuneko_taqbin_ship', 'is_yahuneko_taqbin_compact_ship', 'is_yahuneko_nekoposu_ship', 'is_jp_yupacket_official_ship', 'is_jp_yupacket_plus_official_ship'
+SHIP = {'b60': ('buyer', 'l', _L, '1'), 'b80': ('buyer', 'l', _L, '3'), 'b100': ('buyer', 'l', _L, '4'), 'b120': ('buyer', 'l', _L, '5'),
+        'b140': ('buyer', 'l', _L, '7'), 'b160': ('buyer', 'l', _L, '8'), 'bs': ('buyer', 's', _S, ''), 'bn': ('buyer', 'n', _N, ''), 'by': ('buyer', 'yupacket', _Y, ''),
+        'fn': ('seller', 'n', _N, ''), 'fy': ('seller', 'yupacket', _Y, ''), 'fp': ('seller', 'yupacket_plus', _P, ''), 'fs': ('seller', 's', _S, ''), 'fl': ('seller', 'l', _L, '')}
+SHIPJS = ("out.ship=await (async()=>{const S=%s;const sh=document.querySelector('#auc_shipping_who');if(!sh)return 'NG 送料負担の欄がない';"
+          "sh.value=S[0];sh.dispatchEvent(new Event('change',{bubbles:true}));await sl(700);"
+          "for(const e of document.querySelectorAll('input[id^=ship_delivery_][type=checkbox]'))if(e.checked&&!e.disabled&&e.id!=='ship_delivery_'+S[1]){e.click();await sl(150)}"
+          "const c=document.getElementById('ship_delivery_'+S[1]);if(!c||c.disabled)return 'NG 配送方法が選べない';if(!c.checked)c.click();await sl(500);"
+          "if(S[3])for(const [k,v] of [['size',S[3]],['weight','1']]){const e=document.getElementById('ship_delivery_'+S[1]+'_'+k+'_select');if(!e||!e.offsetParent)return 'NG サイズの欄がない';e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));await sl(300)}"
+          "const v=n=>(document.querySelector('[name=\"'+n+'\"]')||{}).value||'';const on=[...document.querySelectorAll('input[type=hidden]')].filter(e=>/^is_.*_ship$/.test(e.name)&&e.value==='yes').map(e=>e.name);"
+          "return (v('shipping')===S[0]&&on.length===1&&on[0]===S[2]&&(!S[3]||v('itemsize')===S[3]))?'OK':'NG '+JSON.stringify([v('shipping'),on,v('itemsize')])})();")
+
+
+def cmd_prep(mid, title, mode, p1, p2, ymd, hour, catid='', ship=''):
     d = D + mid + '/'
     os.makedirs(d, exist_ok=True)
     m = load(d + 'm.json', None)
@@ -379,6 +394,10 @@ def cmd_prep(mid, title, mode, p1, p2, ymd, hour, catid=''):
     title = unicodedata.normalize('NFKC', title).strip() if False else title.strip()
     if '#' in title or '＃' in title:
         sys.exit('ERROR 題名に # は入れません')
+    if ship and ship not in SHIP:
+        sys.exit('ERROR 送料の記号が読めません（%s）' % ship)
+    if (ship or 'b').startswith('b') and re.search(r'送料\s*(無料|込)', title):
+        sys.exit('ERROR 落札者負担なので、題名に「送料無料・送料込み」は入れません')
     if len(title) > TITLE_MAX:
         sys.exit('ERROR 題名が %d字です（65字まで）' % len(title))
     assert mode in ('auction', 'buynow', 'both')
@@ -416,16 +435,22 @@ def cmd_prep(mid, title, mode, p1, p2, ymd, hour, catid=''):
           "const Y=q('ClosingYMD'),Tm=q('ClosingTime');if(![...Y.options].some(o=>o.value===YMD))return JSON.stringify({error:'NODATE 終了日 '+YMD+' が選べません。選べるのは '+Y.options[0].value+'〜'+Y.options[Y.options.length-1].value});"
           "set(Y,YMD);set(Tm,H);"
           "const sm=[...document.querySelectorAll('[name=salesmode]')].find(e=>e.value===MODE);if(sm&&!sm.checked){sm.click();await sl(500);set(q('StartPrice'),SP);set(q('BidOrBuyPrice'),SB?SB:'');}"
+          "/*SHIP*/"
+          "const fw=nb.d.match(/送料\\s*(無料|込)[^\\n]{0,20}/);if(fw)out.freeWord=fw[0];"
           "const g=n=>{const e=q(n);return e?e.value:''};"
           "return JSON.stringify({title:g('Title')===T,titleLen:T.length,status:g('istatus'),mode:(document.querySelector('[name=salesmode]:checked')||{}).value,start:g('StartPrice'),buynow:g('BidOrBuyPrice'),ymd:g('ClosingYMD'),hour:g('ClosingTime'),"
           "photos:[...document.querySelectorAll('[name^=ImageFullPath]')].filter(e=>e.value).length,category:g('category'),...out,dialog:!!document.querySelector('[role=dialog]')})})()"
           ) % (J(mid), J(title), J(st), J(sm), sp, sb, J(ymd), J(str(hour)))
+    js = js.replace('/*SHIP*/', SHIPJS % J(list(SHIP[ship])) if ship else '')
     open(d + 'fill.js', 'w').write(js)
     json.dump({'id': mid, 'title': title, 'titleLen': len(title), 'mode': mode, 'p1': p1, 'p2': p2, 'ymd': ymd, 'hour': hour, 'photos': paths,
-               'cat': m.get('cat'), 'status': st, 'brand': m.get('brand'), 'size': m.get('size'), 'categoryId': catid},
+               'cat': m.get('cat'), 'status': st, 'brand': m.get('brand'), 'size': m.get('size'), 'categoryId': catid, 'ship': ship},
               open(d + 'plan.json', 'w'), ensure_ascii=False, indent=1)
     print(J({'title': title, 'len': len(title), 'mode': mode, 'start/buy': [sp, sb], 'end': '%s %d時台' % (ymd, hour), 'photos': paths,
              'mercariCat': ' > '.join(m.get('cat') or []), 'status': st, 'brand': m.get('brand'), 'size': m.get('size')}))
+    if ship:
+        w, _, h, z = SHIP[ship]
+        print('送料 %s：確認画面で shipping=%s・配送は %s だけ%s' % (ship, w, h, '・itemsize=%s・itemweight=1' % z if z else '（itemsize は見なくてよい）'))
     print('--- 下の JavaScript を、写真・カテゴリ・配送を入れた後のヤフオク出品画面で1回動かす（%sfill.js にも保存）---' % d)
     print(js)
 
@@ -452,7 +477,8 @@ if __name__ == '__main__':
     elif cmd == 'readjs':
         print(READJS)
     elif cmd == 'prep':
-        cmd_prep(*sys.argv[2:10])
+        a = [x for x in sys.argv[2:] if not x.startswith('--ship=')]
+        cmd_prep(*a[:8], **{'ship': x[7:] for x in sys.argv[2:] if x.startswith('--ship=')})
     elif cmd == 'done':
         cmd_done(sys.argv[2], sys.argv[3])
     else:

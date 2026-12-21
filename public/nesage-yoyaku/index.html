@@ -341,6 +341,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 .yhbox select{flex:1;min-width:0;font-size:16px;font-weight:700;padding:8px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 .ynm{display:flex;gap:4px;margin-top:6px}.ynm button{flex:1;min-width:0;min-height:36px;font-size:11px;white-space:nowrap;font-weight:800;padding:0;border:1.5px solid var(--line);border-radius:9px;background:var(--card);color:var(--sub)}.ynm button.on{background:var(--tab);border-color:var(--tab);color:var(--on)}
 #ynAll button{font-size:13px;padding:0 2px}
+.ynsh{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;font-weight:800}.ynsh select{flex:1;min-width:0;font-size:16px;font-weight:700;padding:8px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 .ynlim{margin-top:8px;font-size:13.5px;line-height:1.5;padding:8px 10px;border-radius:10px;background:var(--seg)}
 .yhq{width:100%;margin-top:10px;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
 /* ヤフオク値下げ（2026-12-19）：メルカリの値段との比べ、入札あり・終了まぎわで変えられない行 */
@@ -524,7 +525,9 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       <div class="yr"><select id="ynYmd" aria-label="終了日"></select><select id="ynHour" aria-label="終了の時刻"></select></div></div>
     <div class="yhbox"><div class="yl">まとめて：選んだ物ぜんぶの出し方</div>
       <div class="seg three" id="ynAll" style="margin-top:8px"><button data-m="auction">オークション</button><button data-m="buynow" class="on">定額</button><button data-m="both">両方</button></div>
-      <p class="hint" style="margin:6px 0 0">オークション＝即決なし／定額＝即決価格だけ／両方＝オークション＋即決。金額は物ごとに直せます（最初はメルカリの値段）。</p></div>
+      <p class="hint" style="margin:6px 0 0">オークション＝即決なし／定額＝即決価格だけ／両方＝オークション＋即決。金額は物ごとに直せます（最初はメルカリの値段）。</p>
+      <label class="ynsh" style="margin-top:12px">送料 <select id="ynShAll" aria-label="送料（まとめて）"></select></label>
+      <p class="hint" style="margin:6px 0 0">落札者負担＝値段とは別に、買う人が送料を払います／送料無料＝こちらが払います。物ごとにも選べます。</p></div>
     <div class="tools"><input type="search" id="ynQ" placeholder="キーワード・管理番号でしぼる" enterkeyhint="search"><select id="ynSort" aria-label="並び順"><option value="hi">高い順</option><option value="lo">安い順</option><option value="new">新しい順</option></select></div>
     <div class="bulk"><span>上から順に選ぶ</span><div class="adds" id="ynAdds"></div><button class="link" id="ynClr" hidden>全部はずす</button></div>
     <div class="dischead"><span>出す値段をまとめて変える（メルカリの値段から）</span></div>
@@ -966,7 +969,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       if(res.length) h+='<div class="rsum">'+T.ok+'点をヤフオクに出品しました'+ngs('出せなかった物')+'</div>'+resBlock(res.map(function(x){
           var it=nit[x.id]||{}, u=(x.url&&/^https:\/\/auctions\.yahoo\.co\.jp\/jp\/auction\//.test(x.url))?x.url:(x.aid?'https://auctions.yahoo.co.jp/jp/auction/'+x.aid:''), ul=u?' <a href="'+esc(u)+'" target="_blank" rel="noopener">ヤフオクで見る</a>':'';
           return '<li>'+nl(x)+'<div class="p">'+(it.price?'メルカリ '+yen(it.price)+' → ':'')+esc(nf(x))+'　'+(x.ok?'<span class="okt">✓ 出品しました</span>'+ul:'<span class="ngt">✗ '+esc(x.why||'出品できませんでした')+'</span>')+'</div></li>'; }),res.map(noOk));
-      else h+=pend('ヤフオクに出す物',function(x){ return '<li><span class="t">'+esc(x.title)+'</span><div class="p">'+(x.price?'メルカリ '+yen(x.price)+' → ':'')+esc(ynFormTxt(x.mode,x.nprice,x.nbuy))+'</div></li>'; });
+      else h+=pend('ヤフオクに出す物',function(x){ return '<li><span class="t">'+esc(x.title)+'</span><div class="p">'+(x.price?'メルカリ '+yen(x.price)+' → ':'')+esc(ynFormTxt(x.mode,x.nprice,x.nbuy))+(x.ship?'<br>'+esc(ynShTxt(x.ship)):'')+'</div></li>'; });
     }
     else if(yhm){
       if(res.length) h+='<div class="rsum">'+T.ok+'点をヤフオクに再出品しました'+ngs('出せなかった物')+'</div>'+resBlock(res.map(function(x){
@@ -1904,6 +1907,13 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function ynBuy(x){ if(ynMd(x)!=='both') return 0; var v=parseInt(digits(ynBuyStr(x)),10); return v>0?v:0; }
   function ynBuyBad(x){ if(ynMd(x)!=='both') return false; var v=ynBuy(x); return !(yhOk(v)&&v>ynPrice(x)); }
   function ynFormTxt(md,p,b){ return md==='auction'?'オークション 開始 '+yen(p||0):md==='buynow'?'定額 '+yen(p||0):md==='both'?'オークション 開始 '+yen(p||0)+'・即決 '+(b>0?yen(b):'—'):''; }
+  // 送料（2026-12-22 ユーザー「基本相手負担で、サイズ選べるように。送料無料の場合は、ネコポスかゆうパケットとか選べるように」）。記号は api/nesage.js の YNSHIP・tools/yahoo_new.py の SHIP と同じ
+  var YNSH={}, YNSHDEF='b120', YNSHB=[['b60','宅急便 60サイズ'],['b80','宅急便 80サイズ'],['b100','宅急便 100サイズ'],['b120','宅急便 120サイズ'],['b140','宅急便 140サイズ'],['b160','宅急便 160サイズ'],['bs','宅急便コンパクト（専用箱）'],['bn','ネコポス（厚さ3cmまで）'],['by','ゆうパケット（厚さ3cmまで）']],
+    YNSHF=[['fn','ネコポス（厚さ3cmまで）'],['fy','ゆうパケット（厚さ3cmまで）'],['fp','ゆうパケットプラス（専用箱）'],['fs','宅急便コンパクト（専用箱）'],['fl','宅急便 60〜160サイズ']];
+  function ynSh(x){ return YNSH[x.id]||YNSHDEF; }
+  function ynShOpt(v){ var o=function(a,p){ return a.map(function(k){ return '<option value="'+k[0]+'"'+(k[0]===v?' selected':'')+'>'+p+k[1]+'</option>'; }).join(''); };
+    return '<optgroup label="落札者負担（買う人が払う）">'+o(YNSHB,'落札者負担・')+'</optgroup><optgroup label="送料無料（こちらが払う）">'+o(YNSHF,'送料無料・')+'</optgroup>'; }
+  function ynShTxt(v){ var t=''; YNSHB.forEach(function(k){ if(k[0]===v) t='落札者負担・'+k[1]; }); YNSHF.forEach(function(k){ if(k[0]===v) t='送料無料・'+k[1]; }); return t; }
   function ynList(){ return YN.filter(function(x){return x.st===0&&!HIDE.yn[x.id];}); }
   function ynVisible(){ var ws=ynQs.toLowerCase().split(/\s+/).filter(function(w){return w;}), so=$('ynSort').value; var a=ynList().filter(function(x){ var t=(String(x.title)+' '+(x.mgmt||'')+' '+(x.cat||'')).toLowerCase(); return ws.every(function(w){ return t.indexOf(w)>=0; }); });
     // 並び（2026-12-16 ユーザー「高い順、キーワードでしぼれるといい」）。新しい順＝Mac が送った順（メルカリの一覧の順）
@@ -1931,11 +1941,13 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       +(!s?'<div class="plr"><div class="pl">'+esc(ynFormTxt(md,pr,ynBuy(x)))+'</div>'+HB+'</div>'
         :'<div class="ynm">'+M.map(function(m){ return '<button type="button" data-m="'+m+'"'+(md===m?' class="on"':'')+'>'+YNN[m]+'</button>'; }).join('')+'</div>'
         +(md==='both'?'<div class="rkin yb"><label>開始 ¥<input type="text" inputmode="numeric" pattern="[0-9]*" value="'+pr+'" aria-label="開始価格"></label><label>即決 ¥<input type="text" class="yb2" inputmode="numeric" pattern="[0-9]*" placeholder="即決" value="'+esc(ynBuyStr(x))+'" aria-label="即決価格"></label></div>'
-          :'<div class="rkin">'+(md==='buynow'?'即決':'開始')+' ¥<input type="text" inputmode="numeric" pattern="[0-9]*" value="'+pr+'" aria-label="'+(md==='buynow'?'即決価格':'開始価格')+'"></div>')+HB)
+          :'<div class="rkin">'+(md==='buynow'?'即決':'開始')+' ¥<input type="text" inputmode="numeric" pattern="[0-9]*" value="'+pr+'" aria-label="'+(md==='buynow'?'即決価格':'開始価格')+'"></div>')
+        +'<label class="ynsh">送料 <select aria-label="送料">'+ynShOpt(ynSh(x))+'</select></label>'+HB)
       +ROWEND; }
   var YNHO={sel:YNSEL,render:function(){ ynRender(); }};
-  function ynBind(el){ var id=el.getAttribute('data-id'), inp=el.querySelector('input:not(.yb2)'), inb=el.querySelector('input.yb2');
-    el.onclick=function(e){ if(e.target.closest&&e.target.closest('a,input,label,button')) return; ynToggle(id,el); };
+  function ynBind(el){ var id=el.getAttribute('data-id'), inp=el.querySelector('input:not(.yb2)'), inb=el.querySelector('input.yb2'), shs=el.querySelector('.ynsh select');
+    el.onclick=function(e){ if(e.target.closest&&e.target.closest('a,input,label,button,select')) return; ynToggle(id,el); };
+    if(shs) shs.onchange=function(){ YNSH[id]=shs.value; };
     if(inp) bindNum(inp,function(d){ var v=parseInt(d,10); YNP[id]=isNaN(v)?0:v; ynSummary(); });
     if(inb) bindNum(inb,function(d){ YNB[id]=d; ynSummary(); });
     [].forEach.call(el.querySelectorAll('.ynm button'),function(b){ b.onclick=function(e){ e.stopPropagation(); YNM[id]=b.getAttribute('data-m'); swapRow(el,ynRow(byId(YN,id)),ynBind); ynSummary(); }; });
@@ -1965,6 +1977,8 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   bulkBar({k:'yn',ns:[5,10,20,30],max:YNMAX,sel:YNSEL,vis:ynVisible,pk:ynPicked,min:function(x){return ynMd(x)==='buynow'?1:YLOW;},base:function(x){return x.price;},setP:function(x,v){ YNP[x.id]=v; },resetP:function(x){ delete YNP[x.id]; delete YNB[x.id]; },undoT:'メルカリの値段',np:function(){return ynPicked().length;},grow:function(i){ if(i>=ynShown) ynShown=Math.ceil((i+1)/30)*30; },render:function(){ ynRender(); }});
   // まとめて：選んだ物ぜんぶに同じ出し方を付ける（これから選ぶ物の初めの形にもなる）
   [].forEach.call($('ynAll').children,function(b){ b.onclick=function(){ var m=b.getAttribute('data-m'); YNDEF=m; var p=ynPicked(); p.forEach(function(x){ YNM[x.id]=m; }); onOnly($('ynAll'),b); $('ynQmsg').textContent=p.length?'選んだ '+p.length+'点を「'+YNN[m]+'」にしました。':'これから選ぶ物は「'+YNN[m]+'」で始まります。'; ynRender(); }; });
+  $('ynShAll').innerHTML=ynShOpt(YNSHDEF);
+  $('ynShAll').onchange=function(){ var v=$('ynShAll').value, p=ynPicked(); YNSHDEF=v; p.forEach(function(x){ YNSH[x.id]=v; }); $('ynQmsg').textContent=p.length?'選んだ '+p.length+'点の送料を「'+ynShTxt(v)+'」にしました。':'これから選ぶ物は「'+ynShTxt(v)+'」で始まります。'; ynRender(); };
   $('ynYmd').onchange=function(){ ynDays=$('ynYmd').selectedIndex+1; };
   $('ynHour').onchange=function(){ ynHr=+$('ynHour').value; };
   // 確認は、ページの中の小窓（confirm() は使わない）
@@ -1973,11 +1987,11 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     if(ynStale()) ynBuildDates();
     var cnt={auction:0,buynow:0,both:0}; p.forEach(function(x){ cnt[ynMd(x)]++; });
     $('ynCT').textContent=p.length+' 点をヤフオクに新しく出品します。終了は '+ynWhen()+'。よいですか？';
-    $('ynCS').innerHTML='<div><span>点数</span><b>'+p.length+'点</b></div><div><span>出し方</span><b>'+['auction','buynow','both'].filter(function(m){return cnt[m];}).map(function(m){ return YNN[m]+' '+cnt[m]+'点'; }).join('・')+'</b></div><div><span>終了</span><b>'+esc(ynWhen())+'</b></div>';
+    $('ynCS').innerHTML='<div><span>点数</span><b>'+p.length+'点</b></div><div><span>出し方</span><b>'+['auction','buynow','both'].filter(function(m){return cnt[m];}).map(function(m){ return YNN[m]+' '+cnt[m]+'点'; }).join('・')+'</b></div><div><span>送料</span><b>'+(function(){ var f=p.filter(function(x){ return ynSh(x).charAt(0)==='f'; }).length; return (p.length-f?'落札者負担 '+(p.length-f)+'点':'')+(f&&p.length-f?'・':'')+(f?'送料無料 '+f+'点':''); })()+'</b></div><div><span>終了</span><b>'+esc(ynWhen())+'</b></div>';
     $('ynCL').innerHTML=confRows(p.map(function(x){ var md=ynMd(x), pr=ynPrice(x), nb=ynBuy(x), w=[], B=function(t){ return '<b style="color:var(--ink,inherit)">'+t+'</b>'; };
       if(md==='buynow'){ if(pr<x.price*0.7) w.push('メルカリより'+pctT(x.price,pr)+'%安い値段です。合っていればそのまま進めてください'); else if(pr>x.price) w.push('メルカリより高い値段です'); }
       else { if(pr>x.price) w.push('開始価格がメルカリの値段より高いです'); if(md==='both'&&nb>0&&nb<x.price*0.7) w.push('即決がメルカリより'+pctT(x.price,nb)+'%安い値段です。合っていればそのまま進めてください'); }
-      return {w:w,h:'<span class="t">'+esc(x.title)+'</span><div class="p">メルカリ '+yen(x.price)+' → '+B(esc(ynFormTxt(md,pr,nb)))+'</div>'}; }));
+      return {w:w,h:'<span class="t">'+esc(x.title)+'</span><div class="p">メルカリ '+yen(x.price)+' → '+B(esc(ynFormTxt(md,pr,nb)))+'<br>'+esc(ynShTxt(ynSh(x)))+'</div>'}; }));
     confOpen('yn');
   };
   $('ynNo').onclick=function(){ $('ynConf').hidden=true; };
@@ -1985,13 +1999,13 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   $('ynYes').onclick=function(){
     var p=ynPicked(); if(!p.length||YNBUSY) return;
     if(ynProblem(p)){ $('ynConf').hidden=true; ynSummary(); return; }   // 送る直前にも、下のバーと同じ検査
-    var items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,nprice:ynPrice(x),mode:ynMd(x),nbuy:ynBuy(x)}; });
+    var items=p.map(function(x){ return {id:x.id,title:x.title,price:x.price,nprice:ynPrice(x),mode:ynMd(x),nbuy:ynBuy(x),ship:ynSh(x)}; });
     var days=$('ynYmd').selectedIndex+1, hour=+$('ynHour').value;
     YNBUSY=true; $('ynYes').disabled=true; $('ynMsg').textContent='';
     api('POST',{action:'reserve',kind:'ynew',items:items,ymd:$('ynYmd').value,hour:hour}).then(function(){
       try{ localStorage.setItem('nesageYn',JSON.stringify({days:days,hour:hour})); }catch(e){}
       ynDays=days; ynHr=hour;
-      items.forEach(function(x){ delete YNSEL[x.id]; delete YNP[x.id]; delete YNB[x.id]; delete YNM[x.id]; });
+      items.forEach(function(x){ delete YNSEL[x.id]; delete YNP[x.id]; delete YNB[x.id]; delete YNM[x.id]; delete YNSH[x.id]; });
       YNBUSY=false; $('ynYes').disabled=false; $('ynConf').hidden=true;
       $('doneMsg').textContent=items.length+'点のヤフオク新規出品を予約しました。'+startNote(); $('doneMsg').hidden=false;
       ynLoad(); setTab('list');
