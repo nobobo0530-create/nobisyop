@@ -48,6 +48,12 @@ def get_cloud(retries=3, timeout=120, wait=20, max_age=0):
     raise SystemExit('クラウドから取得できませんでした')
 
 
+def recent_only(rows):
+    """2026-12-22 に Seller Book から移した昔の取引（2023〜2025年に終わった物）を除く。
+    題名が短く、今の出品と「似ている」と当たりやすいので、売れ残り・二重売れ・相場の照らし合わせでは使わない"""
+    return [x for x in rows or [] if x.get('importBatch') != 'sb1222']
+
+
 def invalidate():
     global _cache
     _cache = None

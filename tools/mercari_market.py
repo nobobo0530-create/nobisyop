@@ -131,7 +131,7 @@ def main():
     import cloud_get
     c = cloud_get.get_cloud(max_age=600)
     sales = []
-    for s in c.get('sales') or []:
+    for s in cloud_get.recent_only(c.get('sales')):
         t = s.get('mailTitle') or s.get('productName')
         if t and s.get('salePrice'):
             sales.append({'t': t, 'p': int(s['salePrice']), 'pl': s.get('platform') or ''})

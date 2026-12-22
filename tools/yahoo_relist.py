@@ -224,9 +224,9 @@ def _load_guard():
     import cloud_get
     import listings_audit as LA
     c = cloud_get.get_cloud(max_age=600)
-    _INV = c['inventory']
+    _INV = cloud_get.recent_only(c['inventory'])
     bad = ('cancel', 'cancelled', 'canceled', 'returned')
-    _SALES = [x for x in c['sales'] if str(x.get('mailStatus') or '').lower() not in bad]
+    _SALES = [x for x in cloud_get.recent_only(c['sales']) if str(x.get('mailStatus') or '').lower() not in bad]
     mer, _at = LA.load_mercari()
     try:
         rak = LA.load_rakuma(False)

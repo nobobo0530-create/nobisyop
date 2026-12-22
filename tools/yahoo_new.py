@@ -155,8 +155,8 @@ def guard():
     import cloud_get
     c = cloud_get.get_cloud(max_age=600)
     bad = ('cancel', 'cancelled', 'canceled', 'returned')
-    sales = [x for x in c['sales'] if str(x.get('mailStatus') or '').lower() not in bad]
-    return c['inventory'], sales
+    sales = [x for x in cloud_get.recent_only(c['sales']) if str(x.get('mailStatus') or '').lower() not in bad]
+    return cloud_get.recent_only(c['inventory']), sales
 
 
 def stock_verdict(mid, mgmt, title, inv, sales):

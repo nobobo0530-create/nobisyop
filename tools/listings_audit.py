@@ -302,8 +302,8 @@ def main():
     args = ap.parse_args()
 
     d = cloud_get.get_cloud(max_age=600)
-    inv = [x for x in d['inventory'] if x.get('userId') != 'girlfriend']
-    sales = [x for x in d['sales'] if x.get('userId') != 'girlfriend']
+    inv = [x for x in cloud_get.recent_only(d['inventory']) if x.get('userId') != 'girlfriend']
+    sales = [x for x in cloud_get.recent_only(d['sales']) if x.get('userId') != 'girlfriend']
     today = date.today()
     cutoff = (today - timedelta(days=SALE_WINDOW_DAYS)).isoformat()
 

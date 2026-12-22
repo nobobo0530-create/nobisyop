@@ -184,6 +184,8 @@ def build_sales(d):
     out = []
     inv = {i.get('id'): i for i in d.get('inventory', [])}
     for s in d.get('sales', []):
+        if s.get('importBatch') == 'sb1222':  # Seller Book から移した昔の取引は相場に使わない
+            continue
         price = s.get('salePrice')
         if not isinstance(price, (int, float)) or price <= 0:
             continue
