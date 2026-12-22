@@ -14099,7 +14099,8 @@ const LinkPhotoZoom = ({ url, photo, onClose }) => {
   );
 };
 
-const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
+// focusId：売上一覧などで押した1件だけを出す（2026-12-22 押した物と違う、一覧の先頭の売上に飛んでいたのを直した）
+const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBack, onShowAll }) => {
   const [limit, setLimit] = React.useState(MAIL_LINK_PAGE);
   const [queries, setQueries] = React.useState({});
   const [showNoStock, setShowNoStock] = React.useState(false);
@@ -14118,7 +14119,9 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
     [pending, plat, saleQ]);
   const pendingTotal = filtered.reduce((a, s) => a + saleRev(s), 0);
   const isFiltering = plat !== 'all' || saleToks.length > 0;
-  const shown = filtered.slice(0, limit);
+  const focusSale = focusId ? (data.sales || []).find(s => s.id === focusId) : null;
+  const focusPending = !!(focusSale && focusSale.needsLink && !focusSale.inventoryId);
+  const shown = focusId ? (focusPending ? [focusSale] : []) : filtered.slice(0, limit);
 
   const candMap = React.useMemo(() => {
     const m = {};
@@ -14230,11 +14233,31 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
 
   return (
     <div>
-      <div style={{background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:12,padding:'10px 12px',marginBottom:12,fontSize:12,color:'#1e3a8a',lineHeight:1.6}}>
+      {focusId && (
+        <div style={{display:'flex',gap:8,marginBottom:12}}>
+          <button type="button" onClick={onBack} style={{flex:1,minHeight:44,borderRadius:12,border:'1.5px solid #2563eb',background:'#2563eb',color:'#fff',fontWeight:800,fontSize:14,cursor:'pointer',touchAction:'manipulation'}}>← 元の画面に戻る</button>
+          <button type="button" onClick={onShowAll} style={{flex:1,minHeight:44,borderRadius:12,border:'1px solid #d1d5db',background:'#fff',color:'#444',fontWeight:700,fontSize:13,cursor:'pointer',touchAction:'manipulation'}}>未紐付けを全部見る（{pending.length}件）</button>
+        </div>
+      )}
+      {focusId && !focusPending && (
+        <div className="card" style={{padding:'14px 12px',marginBottom:12}}>
+          {!focusSale ? <div style={{fontSize:13,color:'#6b7280'}}>この売上は見つかりません（消えたか、別の端末で変わりました）。</div> : (<>
+            <div style={{fontSize:11,color:'#6b7280',fontWeight:700}}>{focusSale.saleDate}・{focusSale.platform}・¥{formatMoney(focusSale.salePrice)}</div>
+            <div style={{fontSize:13,fontWeight:700,color:'#111',lineHeight:1.4,marginTop:4}}>{focusSale.mailTitle || focusSale.productName || '（タイトルなし）'}</div>
+            {focusSale.inventoryId
+              ? <div style={{fontSize:14,fontWeight:800,color:'#16a34a',marginTop:10}}>✅ 在庫と紐付け済みです</div>
+              : <>
+                  <div style={{fontSize:13,fontWeight:700,color:'#475569',marginTop:10}}>「在庫なし（記録だけ）」になっています。売上には含まれ、利益は計算しません。</div>
+                  <button type="button" onClick={() => backToPending(focusSale)} style={{width:'100%',marginTop:10,minHeight:42,borderRadius:10,border:'1px solid #bfdbfe',background:'#dbeafe',color:'#1e40af',fontWeight:800,fontSize:13,cursor:'pointer'}}>紐付け待ちに戻して、仕入れを選ぶ</button>
+                </>}
+          </>)}
+        </div>
+      )}
+      {!focusId && <div style={{background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:12,padding:'10px 12px',marginBottom:12,fontSize:12,color:'#1e3a8a',lineHeight:1.6}}>
         🔗 未紐付け <b>{isFiltering ? `${filtered.length}件 / 全${pending.length}件` : `${pending.length}件`}</b>・¥{formatMoney(pendingTotal)}<br/>
         売上には含まれています。紐付けると仕入れ値から利益が計算され、在庫が「売却済み」になります。
-      </div>
-      {pending.length > 0 && (
+      </div>}
+      {!focusId && pending.length > 0 && (
         <div style={{marginBottom:10}}>
           <input type="search" className="input-field" placeholder="🔍 売上を探す（商品名・ブランド・金額・日付）" value={saleQ}
             onChange={e => { setSaleQ(e.target.value); setLimit(MAIL_LINK_PAGE); }} style={{width:'100%',fontSize:14}} />
@@ -14250,7 +14273,7 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
           {isFiltering && <div style={{fontSize:11,color:'#6b7280',marginTop:6}}>{filtered.length}件ヒット{filtered.length === 0 ? '（条件を変えてください）' : ''}</div>}
         </div>
       )}
-      {pending.length === 0 && (
+      {!focusId && pending.length === 0 && (
         <div style={{textAlign:'center',color:'#16a34a',fontWeight:700,padding:'30px 0',fontSize:14}}>🎉 未紐付けの売上はありません</div>
       )}
       {shown.map(s => {
@@ -14313,13 +14336,13 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping }) => {
           </div>
         );
       })}
-      {filtered.length > limit && (
+      {!focusId && filtered.length > limit && (
         <button type="button" onClick={() => setLimit(l => l + MAIL_LINK_PAGE)}
           style={{width:'100%',padding:12,borderRadius:12,border:'1px solid #d1d5db',background:'#fff',fontWeight:700,fontSize:13,marginBottom:12}}>
           さらに表示（残り{filtered.length - limit}件）
         </button>
       )}
-      {noStock.length > 0 && (
+      {!focusId && noStock.length > 0 && (
         <div style={{marginTop:8}}>
           <div onClick={() => setShowNoStock(v => !v)} style={{fontSize:12,fontWeight:700,color:'#6b7280',cursor:'pointer',padding:'8px 0'}}>
             {showNoStock ? '▼' : '▶'} 在庫なしで記録した売上 {noStock.length}件（売上には含む）
@@ -14359,6 +14382,8 @@ const SalesTab = () => {
   const [monthDetail, setMonthDetail] = React.useState(null); // 月次詳細モーダル用 "YYYY-MM"
   const [salesView, setSalesView] = React.useState(() => { const v = window.__salesViewPreset; window.__salesViewPreset = null; return v || 'all'; }); // 'all' | 'unlinked'(🔗未紐付け) | 'noship'(送料未入力)
   const [shipEdit, setShipEdit] = React.useState(null);    // 送料入力モーダル対象の売上
+  const [unlinkFocus, setUnlinkFocus] = React.useState(null);  // 未紐付け画面で、この1件だけを出す売上のid
+  const unlinkBackRef = React.useRef(null);
   const emptyForm = { inventoryId: '', platform: 'メルカリ', salePrice: '', feeRate: 0.10, shipping: CONFIG.ESTIMATED_SHIPPING.toString(), saleDate: today(), listDate: '', platformId: '', purchasePrice: '', purchaseDate: '', purchaseStore: '' };
   const [form, setForm] = React.useState(emptyForm);
   const [ssReading, setSsReading] = React.useState(false);
@@ -15377,7 +15402,20 @@ const SalesTab = () => {
   };
   const _shortD = (d) => { if (!d) return '−'; const [y, m, dd] = String(d).split('-'); return (y == _nowD.getFullYear() ? '' : y + '/') + Number(m) + '/' + Number(dd); };
   const _saleTitle = (x, it) => it?.productName || x.productName || x.mailTitle || x.memo || '商品';
-  const _openSale = (x) => { if (isRevenueOnlySale(x)) setSalesView('unlinked'); else openEdit(x); };
+  // 2026-12-22 未紐付けの売上を押したら、その1件だけの紐付け画面を開く（前は一覧の先頭＝別の商品に飛んでいた）。戻る時は、元の表示と位置に戻す
+  const openUnlinked = (x) => {
+    unlinkBackRef.current = { view: salesView === 'unlinked' ? 'all' : salesView, y: window.scrollY, month: monthDetail };
+    setMonthDetail(null); setUnlinkFocus(x.id); setSalesView('unlinked');
+    setTimeout(() => { try { window.scrollTo(0, 0); } catch (e) {} }, 0);
+  };
+  const closeUnlinked = () => {
+    const b = unlinkBackRef.current || { view: 'all', y: 0, month: null };
+    unlinkBackRef.current = null;
+    setUnlinkFocus(null); setSalesView(b.view); if (b.month) setMonthDetail(b.month);
+    [0, 80].forEach(ms => setTimeout(() => { try { window.scrollTo(0, b.y || 0); } catch (e) {} }, ms));
+  };
+  const changeSalesView = (v) => { unlinkBackRef.current = null; setUnlinkFocus(null); setSalesView(v); };
+  const _openSale = (x) => { if (isRevenueOnlySale(x)) openUnlinked(x); else openEdit(x); };
 
   return (
     <div className="fade-in">
@@ -15386,7 +15424,7 @@ const SalesTab = () => {
       </IosLargeTitle>
       <IosSearch value={salesSearch} onChange={setSalesSearch} placeholder="商品名・ブランド・販路で検索" />
       {(unlinkedPending.length > 0 || noShipSales.length > 0 || noStockSales.length > 0 || tradingSales.length > 0) && (
-        <IosSegmented value={salesView} onChange={setSalesView}
+        <IosSegmented value={salesView} onChange={changeSalesView}
           options={[
             { value:'all', label:'全て' },
             { value:'unlinked', label:'未紐付け', count: unlinkedPending.length },
@@ -15397,7 +15435,8 @@ const SalesTab = () => {
 
       <div style={{padding:'4px 16px 12px'}}>
         {salesView === 'unlinked' && (
-          <UnlinkedSalesView data={data} setData={setData} toast={toast} onEditShipping={setShipEdit} />
+          <UnlinkedSalesView key={unlinkFocus || 'all'} data={data} setData={setData} toast={toast} onEditShipping={setShipEdit}
+            focusId={unlinkFocus} onBack={closeUnlinked} onShowAll={() => { changeSalesView('unlinked'); try { window.scrollTo(0, 0); } catch (e) {} }} />
         )}
         {salesView !== 'unlinked' && (<>
         {/* 今月のまとめ（2026-12-05 見やすく整理。数字の出し方は月次サマリーと同じ） */}
@@ -15421,7 +15460,7 @@ const SalesTab = () => {
             </div>
             <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:10}}>
               {unlinkedPending.length > 0 && (
-                <span onClick={() => setSalesView('unlinked')} style={{fontSize:11,background:'#eff6ff',color:'#1d4ed8',borderRadius:99,padding:'4px 10px',fontWeight:700,border:'1px solid #bfdbfe',cursor:'pointer'}}>
+                <span onClick={() => changeSalesView('unlinked')} style={{fontSize:11,background:'#eff6ff',color:'#1d4ed8',borderRadius:99,padding:'4px 10px',fontWeight:700,border:'1px solid #bfdbfe',cursor:'pointer'}}>
                   🔗 未紐付け（全期間）{unlinkedPending.length}件 →
                 </span>
               )}
@@ -15688,7 +15727,7 @@ const SalesTab = () => {
               return (
                 <div key={s.id} className="card" style={{padding:'10px 12px',marginBottom:8,display:'flex',gap:10,alignItems:'center',cursor:'pointer',
                   borderLeft: incomplete ? '3px solid #f59e0b' : (roOnly ? '3px solid #2563eb' : 'none')}}
-                  onClick={() => { if (s.shippingUnknown && salesView === 'noship') setShipEdit(s); else if (roOnly) setSalesView('unlinked'); else openEdit(s); }}>
+                  onClick={() => { if (s.shippingUnknown && salesView === 'noship') setShipEdit(s); else _openSale(s); }}>
                   {/* 2026-12-19 在庫に写真が無い（未紐付けなど）時は、売れた出品の写真（小さい版）を出す */}
                   {(!item?.photos?.[0]?.thumbId && !item?.photos?.[0]?.thumbDataUrl && soldListingThumbUrl(s))
                     ? <img src={soldListingThumbUrl(s)} loading="lazy" alt="" style={{width:46,height:46,objectFit:'cover',borderRadius:8,flexShrink:0,background:'#f3f4f6'}} />
@@ -15824,7 +15863,7 @@ const SalesTab = () => {
                       borderLeft: mdIncomplete ? '3px solid #f59e0b' : '3px solid transparent',
                       paddingLeft: 6,
                       WebkitTapHighlightColor:'rgba(0,0,0,0.04)'}}
-                      onClick={() => { setMonthDetail(null); if (mdRo) setSalesView('unlinked'); else openEdit(s); }}>
+                      onClick={() => { if (mdRo) openUnlinked(s); else { setMonthDetail(null); openEdit(s); } }}>
                       {/* サムネイル */}
                       <div style={{flexShrink:0}}>
                         <ItemThumbnail
