@@ -8206,6 +8206,7 @@ const InventoryTab = () => {
     if (f.sort === 'conf') return [...list].sort((a, b) => rank[propConfKey(a)] - rank[propConfKey(b)] || String(b.sale?.date || '').localeCompare(String(a.sale?.date || '')) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
     return list;
   })();
+  const rkUrlMap = useRakumaUrlMap(true);   // ラクマの写真の番号→商品ページ（確認待ちの「売れた出品を見る」）
   const [restIn, setRestIn] = React.useState({});   // 確認待ちカードの「残りの中身」をその場で入力した値 { '<提案id>:<行>': {name, brand, category} }
   const [propEdit, setPropEdit] = React.useState(null);   // 「修正して登録」中の提案 {id, items:[{name,brand,category,price}]}
   // ★ 自己修復：実際には登録済みなのに 'open' のまま残った提案を、状態から判断して承認済みにして保存し直す
@@ -10466,7 +10467,8 @@ const InventoryTab = () => {
                           // ラクマの売上の番号はメールの「オーダーID」で、商品ページの番号ではない（2026-12-10 ユーザー「ラクマだけ見れない」）。
                           // 商品ページの住所が記録にあればそれを、無ければ題名で「売り切れ」を検索する
                           const rkRec = curSale || sl;
-                          const rkUrl = /ラクマ/.test(plat) ? ((String((rkRec && rkRec.photoUrl) || '') + ' ' + String((rkRec && rkRec.listingNote) || '') + ' ' + String((rkRec && rkRec.itemUrl) || '')).match(/https:\/\/item\.fril\.jp\/[0-9a-f]{32}/) || [''])[0] : '';
+                          const rkPg = /ラクマ/.test(plat) ? soldListingPageOf({ platform: plat, photoUrl: (rkRec && rkRec.photoUrl) || sl.photoUrl, listingNote: rkRec && rkRec.listingNote, itemUrl: rkRec && rkRec.itemUrl }, rkUrlMap) : null;
+                          const rkUrl = rkPg ? rkPg.url : '';
                           const rkTitle = String((sl.mailTitle || pr.title || (curSale && curSale.mailTitle) || '')).replace(/\s+/g, ' ').trim().slice(0, 40);
                           const surl = /ラクマ/.test(plat) ? (rkUrl || (rkTitle ? `https://fril.jp/s?query=${encodeURIComponent(rkTitle)}&transaction=soldout` : ''))
                             : !sid ? '' : /メルカリ/.test(plat) ? `https://jp.mercari.com/item/${sid}` : /ヤフオク|Yahoo/i.test(plat) ? `https://page.auctions.yahoo.co.jp/jp/auction/${sid}` : '';
@@ -13902,6 +13904,45 @@ const soldListingPhotoUrl = (sale) => {
   const sid = String(sale.platformId || '').trim(), plat = String(sale.platform || '');
   return sale.photoUrl || (sid && /メルカリ/.test(plat) && /^m\d+$/.test(sid) ? `https://static.mercdn.net/item/detail/orig/photos/${sid}_1.jpg` : '');
 };
+// 売れた商品ページの住所（2026-12-22 ユーザー「売れた商品画面に飛ぶタブは作れない？」）。
+// ラクマの売上の番号は注文番号で商品ページの番号ではないので、写真の番号→商品ページの表（/rakuma_urls.json。tools/rakuma_urls.py が作る）で引く。表に無ければ題名で「売り切れ」を検索
+let _rkUrlMap = null, _rkUrlReq = null;
+const loadRakumaUrlMap = () => {
+  if (_rkUrlMap) return Promise.resolve(_rkUrlMap);
+  if (!_rkUrlReq) _rkUrlReq = fetch('/rakuma_urls.json').then(r => r.ok ? r.json() : {}).then(j => (_rkUrlMap = j || {})).catch(() => { _rkUrlReq = null; return {}; });
+  return _rkUrlReq;
+};
+const soldListingPageOf = (sale, rkMap) => {   // { url, search } 。search=true は商品ページではなく検索
+  if (!sale) return null;
+  const sid = String(sale.platformId || '').trim(), plat = String(sale.platform || '');
+  if (/^m\d+$/.test(sid)) return { url: `https://jp.mercari.com/item/${sid}` };
+  if (/ヤフオク|Yahoo/i.test(plat)) return /^[a-z]?\d{8,12}$/.test(sid) ? { url: `https://page.auctions.yahoo.co.jp/jp/auction/${sid}` } : null;
+  if (!/ラクマ/.test(plat)) return null;
+  const rec = [sale.photoUrl, sale.listingNote, sale.itemUrl].join(' ');
+  const direct = rec.match(/https:\/\/item\.fril\.jp\/[0-9a-f]{32}/);
+  if (direct) return { url: direct[0] };
+  const im = rec.match(/img\.fril\.jp\/img\/(\d+)\//), h = im && rkMap && rkMap[im[1]];
+  if (h) return { url: 'https://item.fril.jp/' + h };
+  const t = String(sale.mailTitle || sale.productName || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return t ? { url: `https://fril.jp/s?query=${encodeURIComponent(t)}&transaction=soldout`, search: true } : null;
+};
+const useRakumaUrlMap = (need) => {
+  const [m, setM] = React.useState(_rkUrlMap);
+  React.useEffect(() => { let on = true; if (need && !m) loadRakumaUrlMap().then(x => { if (on) setM(x); }); return () => { on = false; }; }, [need]);
+  return m;
+};
+const SoldPageLink = ({ sale, style }) => {
+  const rk = useRakumaUrlMap(/ラクマ/.test(String((sale && sale.platform) || '')));
+  const pg = soldListingPageOf(sale, rk);
+  if (!pg) return null;
+  const site = /mercari/.test(pg.url) ? 'メルカリ' : /yahoo/.test(pg.url) ? 'ヤフオク' : 'ラクマ';
+  return (
+    <a href={pg.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+      style={{display:'flex',alignItems:'center',justifyContent:'center',minHeight:40,borderRadius:10,border:'1.5px solid #2563eb',background:'#fff',color:'#1d4ed8',fontWeight:800,fontSize:13,textDecoration:'none',touchAction:'manipulation',...(style || {})}}>
+      {pg.search ? `🔍 ${site}で売れた商品を探す` : `🔗 売れた商品ページを見る（${site}）`}
+    </a>
+  );
+};
 // 一覧用の小さい版（2026-12-19）：メルカリは幅240の縮小画像、ラクマは /m/ サイズ。ほかは元のURL
 const soldListingThumbUrl = (sale) => {
   const u = soldListingPhotoUrl(sale);
@@ -14244,6 +14285,7 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
           {!focusSale ? <div style={{fontSize:13,color:'#6b7280'}}>この売上は見つかりません（消えたか、別の端末で変わりました）。</div> : (<>
             <div style={{fontSize:11,color:'#6b7280',fontWeight:700}}>{focusSale.saleDate}・{focusSale.platform}・¥{formatMoney(focusSale.salePrice)}</div>
             <div style={{fontSize:13,fontWeight:700,color:'#111',lineHeight:1.4,marginTop:4}}>{focusSale.mailTitle || focusSale.productName || '（タイトルなし）'}</div>
+            <SoldPageLink sale={focusSale} style={{marginTop:10}} />
             {focusSale.inventoryId
               ? <div style={{fontSize:14,fontWeight:800,color:'#16a34a',marginTop:10}}>✅ 在庫と紐付け済みです</div>
               : <>
@@ -14310,6 +14352,7 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
               </div>
               <div style={{fontWeight:800,fontSize:16,color:'#111',flexShrink:0}}>¥{formatMoney(s.salePrice)}</div>
             </div>
+            <SoldPageLink sale={s} style={{marginTop:10}} />
             <div style={{fontSize:11,fontWeight:700,color:'#475569',marginTop:10}}>候補の在庫（タップで紐付け）</div>
             {cands.length === 0 && <div style={{fontSize:11,color:'#9ca3af',marginTop:4}}>近い在庫が見つかりません。下の検索で探してください。</div>}
             {cands.map(c => renderItemRow(s, c.item,
@@ -16295,6 +16338,8 @@ const SalesTab = () => {
               <div style={{fontWeight:700,fontSize:17}}>{editingSale ? '✏️ 売上を編集' : '売上登録'}</div>
               <button onClick={closeForm} style={{background:'none',border:'none',fontSize:22,cursor:'pointer',color:'#666'}}>×</button>
             </div>
+
+            {editingSale && <SoldPageLink sale={editingSale} style={{marginBottom:14}} />}
 
             {/* 下書き復元バナー */}
             {saleDraftBanner && !editingSale && (
