@@ -2388,6 +2388,11 @@ const netProfitOf = (sale, pp) => {
   const n = Number(sale && sale.netAmount);
   return (isFinite(n) && n > 0) ? Math.round(n - (Number(pp) || 0)) : null;
 };
+// 一覧の日付。今年は「04-15」のまま、前の年の物は「2023-06-19」と年も出す（2026-12-22 昔の売上814件を入れて、年が分からなくなったため）
+const shortDate = (d) => { const s = String(d || ''); return s.slice(0, 4) === String(new Date().getFullYear()) ? s.slice(5) : s; };
+// 並べ替え用の日付。仕入れ日の記録が無い物は、売れた日・出品日で代わりに並べる
+const sortDateOf = (i) => (i && (i.purchaseDate || i.soldDate || i.listDate)) || '';
+
 const calcProfit = (listPrice, purchasePrice, feeRate, shipping) => {
   if (!listPrice || !purchasePrice) return 0;
   return Math.round(listPrice * (1 - feeRate) - purchasePrice - (shipping || CONFIG.ESTIMATED_SHIPPING));
@@ -8972,8 +8977,11 @@ const InventoryTab = () => {
       if (sa !== sb) return sa - sb;
       return (Number(a.auditCheck?.no) || 9999) - (Number(b.auditCheck?.no) || 9999);
     }
-    if (sort === 'new')    return (b.purchaseDate||'') > (a.purchaseDate||'') ? 1 : -1;
-    if (sort === 'old')    return (a.purchaseDate||'') > (b.purchaseDate||'') ? 1 : -1;
+    if (sort === 'new' || sort === 'old') {
+      const da = sortDateOf(a), db = sortDateOf(b);
+      if (da === db) return 0;
+      return (da < db ? -1 : 1) * (sort === 'old' ? 1 : -1);
+    }
     if (sort === 'mgmt') {
       const ka = mgmtSortKey(a), kb = mgmtSortKey(b);
       if (ka !== kb) return ka < kb ? -1 : 1;
@@ -11099,7 +11107,7 @@ const InventoryTab = () => {
                                     {mIsSold ? (
                                       <span style={{fontSize:9,fontWeight:700,borderRadius:5,padding:'1px 6px',
                                         background:'#ede9fe',color:'#6d28d9',border:'1px solid #ddd6fe'}}>
-                                        ✅ 売却済{sr?.saleDate ? ` ${sr.saleDate.slice(5)}` : ''}
+                                        ✅ 売却済{sr?.saleDate ? ` ${shortDate(sr.saleDate)}` : ''}
                                       </span>
                                     ) : (
                                       <span className={`tag ${statusClass[m.status] || 'tag-unlisted'}`}
@@ -11267,7 +11275,7 @@ const InventoryTab = () => {
                         {(item.brand || item.purchaseDate) && (
                           <span style={{maxWidth:'100%',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',fontWeight:700}}>
                             {item.brand ? <span style={{textTransform:'uppercase',display:'inline-block',maxWidth:84,overflow:'hidden',textOverflow:'ellipsis',verticalAlign:'bottom'}}>{item.brand}</span> : null}
-                            {item.brand && item.purchaseDate ? ' · ' : ''}{item.purchaseDate ? item.purchaseDate.slice(5).replace('-', '/') : ''}
+                            {item.brand && item.purchaseDate ? ' · ' : ''}{item.purchaseDate ? shortDate(item.purchaseDate).replace(/-/g, '/') : ''}
                           </span>
                         )}
                         {isDupOpen(item) && (
@@ -11287,7 +11295,7 @@ const InventoryTab = () => {
                         ) : null}
                         {isSold && (
                           <span style={{fontSize:9.5,fontWeight:700,borderRadius:5,padding:'0 5px',background:'#ede9fe',color:'#6d28d9'}}>
-                            ✅売却済{saleRecord?.saleDate ? ` ${saleRecord.saleDate.slice(5)}` : ''}
+                            ✅売却済{saleRecord?.saleDate ? ` ${shortDate(saleRecord.saleDate)}` : ''}
                           </span>
                         )}
                         {item.status === 'unlisted' && (() => {
@@ -11428,7 +11436,7 @@ const InventoryTab = () => {
                         {isSold && (
                           <span style={{fontSize:10,fontWeight:700,borderRadius:6,padding:'2px 7px',
                             background:'#ede9fe',color:'#6d28d9',border:'1px solid #ddd6fe'}}>
-                            ✅ 売却済{saleRecord?.saleDate ? ` ${saleRecord.saleDate.slice(5)}` : ''}
+                            ✅ 売却済{saleRecord?.saleDate ? ` ${shortDate(saleRecord.saleDate)}` : ''}
                           </span>
                         )}
                         {/* 出品準備度バッジ（未出品のみ） */}
