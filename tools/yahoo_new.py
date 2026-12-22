@@ -350,8 +350,8 @@ def cmd_check(mid):
 # 素材・動物の言葉（言いかえをまとめた組）。ヤフオクの題名に、メルカリの題名・説明文に無い素材を書かないため（2026-12-22 ナイロンのバッグの題名に「キャンバス」と入った）
 MATS = ['キャンバス|canvas', 'ナイロン|nylon', 'デニム|denim', 'ベルベット|ベロア|ビロード|velvet|velour', 'スエード|スウェード|suede', 'エナメル|パテント|patent', 'PVC|コーティング|coated',
         'ウール|wool', 'カシミヤ|カシミア|cashmere', 'シルク|silk', 'コットン|cotton', 'リネン|linen', 'ポリエステル|polyester', 'ジャージー|jersey', 'サテン|satin', 'ツイード|tweed',
-        'ムートン|シープ|ラム|mouton|shearling|lamb', 'カーフ|calf', 'パイソン|python', 'クロコ|croc', 'リザード|lizard', 'オーストリッチ|ostrich',
-        'ミンク|mink', 'フォックス|fox|狐', 'ラクーン|raccoon', 'ラビット|rabbit', 'チンチラ|chinchilla', 'セーブル|sable', 'ウィーゼル|weasel', 'リス|squirrel']
+        'ムートン|シープ|(?<![ァ-ヶー])ラム|mouton|shearling|lamb', '(?<!ス)カーフ|calf', 'パイソン|python', 'クロコ|croc', 'リザード|lizard', 'オーストリッチ|ostrich',
+        'ミンク|mink', 'フォックス|fox(?!ey)|狐', 'ラクーン|raccoon', 'ラビット|rabbit', 'チンチラ|chinchilla', 'セーブル|sable', 'ウィーゼル|weasel', '(?<![ァ-ヶー])リス|アンリス|squirrel']
 
 
 def mats_in(t):
@@ -411,7 +411,7 @@ def cmd_prep(mid, title, mode, p1, p2, ymd, hour, catid='', ship=''):
     if (ship or 'b').startswith('b') and re.search(r'送料\s*(無料|込)', title):
         sys.exit('ERROR 落札者負担なので、題名に「送料無料・送料込み」は入れません')
     if isinstance(m.get('mats'), list):  # 前の形の m.json（mats なし）は見ない
-        bad = [g.split('|')[0] for g in mats_in(title) if g not in m['mats'] and g not in mats_in(m.get('title'))]
+        bad = [re.sub(r'\(\?.*?\)', '', g).split('|')[0] for g in mats_in(title) if g not in m['mats'] and g not in mats_in(m.get('title'))]
         if bad:
             sys.exit('ERROR 題名の素材「%s」が、メルカリの題名・説明文に出てきません。書いてある素材に直す（写真の見た目で素材を決めない）' % '・'.join(bad))
     if len(title) > TITLE_MAX:
