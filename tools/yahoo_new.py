@@ -347,6 +347,17 @@ def cmd_check(mid):
     print('LOOK https://jp.mercari.com/item/' + mid)
 
 
+# 素材・動物の言葉（言いかえをまとめた組）。ヤフオクの題名に、メルカリの題名・説明文に無い素材を書かないため（2026-12-22 ナイロンのバッグの題名に「キャンバス」と入った）
+MATS = ['キャンバス|canvas', 'ナイロン|nylon', 'デニム|denim', 'ベルベット|ベロア|ビロード|velvet|velour', 'スエード|スウェード|suede', 'エナメル|パテント|patent', 'PVC|コーティング|coated',
+        'ウール|wool', 'カシミヤ|カシミア|cashmere', 'シルク|silk', 'コットン|cotton', 'リネン|linen', 'ポリエステル|polyester', 'ジャージー|jersey', 'サテン|satin', 'ツイード|tweed',
+        'ムートン|シープ|ラム|mouton|shearling|lamb', 'カーフ|calf', 'パイソン|python', 'クロコ|croc', 'リザード|lizard', 'オーストリッチ|ostrich',
+        'ミンク|mink', 'フォックス|fox|狐', 'ラクーン|raccoon', 'ラビット|rabbit', 'チンチラ|chinchilla', 'セーブル|sable', 'ウィーゼル|weasel', 'リス|squirrel']
+
+
+def mats_in(t):
+    return [g for g in MATS if re.search(g, t or '', re.I)]
+
+
 READJS = (r"""(()=>{const q=s=>document.querySelector(s);const tx=s=>((q(s)||{}).innerText||'').trim();"""
           r"""if(location.host!=='jp.mercari.com'||location.pathname.indexOf('/item/')!==0)return JSON.stringify({error:'PAGE メルカリの商品ページではありません'});"""
           r"""const id=location.pathname.split('/item/')[1];"""
@@ -358,10 +369,11 @@ READJS = (r"""(()=>{const q=s=>document.querySelector(s);const tx=s=>((q(s)||{})
           r"""photos:n,cat:[...document.querySelectorAll('[data-testid="item-detail-category"] a')].map(a=>a.innerText.trim()),"""
           r"""cond:tx('[data-testid="商品の状態"]').split('\n')[0],brand:tx('[data-testid="ブランド"]'),size:tx('[data-testid="商品のサイズ"]'),"""
           r"""sold:/売り切れ/.test(tx('[data-testid="checkout-button-container"]'))};"""
+          r"""const mats=@@MATS@@.filter(g=>new RegExp(g,'i').test(m.title+'\n'+d));"""
           r"""const ok=!!(m.title&&d&&n&&!m.sold);"""
           r"""if(ok)setTimeout(()=>{location.href='https://auctions.yahoo.co.jp/sell/jp/show/submit?category=0#nb='+encodeURIComponent(JSON.stringify({id:m.id,d:d}))},1200);"""
-          r"""return JSON.stringify({id:m.id,title:m.title,price:m.price,descLen:d.length,rawLen:raw.length,removedTags:tags,photos:n,cat:m.cat,cond:m.cond,brand:m.brand,size:m.size,sold:m.sold,"""
-          r"""mgmt:((d.match(/管理番号[：:\s]*([0-9A-Za-z\- 　]+)/)||[])[1]||'').trim(),head:d.slice(0,80),next:ok?'ヤフオクの出品画面へ移ります':'移りません'})})()""")
+          r"""return JSON.stringify({id:m.id,title:m.title,price:m.price,descLen:d.length,rawLen:raw.length,removedTags:tags,photos:n,cat:m.cat,cond:m.cond,brand:m.brand,size:m.size,sold:m.sold,mats,"""
+          r"""mgmt:((d.match(/管理番号[：:\s]*([0-9A-Za-z\- 　]+)/)||[])[1]||'').trim(),head:d.slice(0,80),next:ok?'ヤフオクの出品画面へ移ります':'移りません'})})()""").replace('@@MATS@@', json.dumps(MATS, ensure_ascii=False))
 
 # メルカリの状態 → ヤフオクの istatus
 STATUS = {'新品、未使用': 'new', '未使用に近い': 'used10', '目立った傷や汚れなし': 'used20', 'やや傷や汚れあり': 'used40',
@@ -398,6 +410,10 @@ def cmd_prep(mid, title, mode, p1, p2, ymd, hour, catid='', ship=''):
         sys.exit('ERROR 送料の記号が読めません（%s）' % ship)
     if (ship or 'b').startswith('b') and re.search(r'送料\s*(無料|込)', title):
         sys.exit('ERROR 落札者負担なので、題名に「送料無料・送料込み」は入れません')
+    if isinstance(m.get('mats'), list):  # 前の形の m.json（mats なし）は見ない
+        bad = [g.split('|')[0] for g in mats_in(title) if g not in m['mats'] and g not in mats_in(m.get('title'))]
+        if bad:
+            sys.exit('ERROR 題名の素材「%s」が、メルカリの題名・説明文に出てきません。書いてある素材に直す（写真の見た目で素材を決めない）' % '・'.join(bad))
     if len(title) > TITLE_MAX:
         sys.exit('ERROR 題名が %d字です（65字まで）' % len(title))
     assert mode in ('auction', 'buynow', 'both')
