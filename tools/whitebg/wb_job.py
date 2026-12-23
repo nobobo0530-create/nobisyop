@@ -11,6 +11,7 @@ import whitebg
 API = 'https://nobisyop.vercel.app/api/shitagaki'
 KEY = open(os.path.expanduser('~/Documents/nobushop_mail/nesage/key.txt')).read().strip()
 WORK = os.path.expanduser('~/Documents/nobushop_mail/whitebg_jobs/')
+KEEP_SRC = os.path.expanduser('~/Documents/nobushop_mail/whitebg_src/')
 
 
 def call(method, body=None, qs=''):
@@ -109,7 +110,19 @@ def run(j):
         except Exception:
             pass
         print('WB ERROR %s' % e)
-    # 写真は Mac にも残さない（スマホで見比べて使う。元はスマホにある）
+    # 白抜き前の写真は、採寸の控えとして2日だけ残す（2026-12-24。スマホから採寸用の写真が届かず、サイズが空の下書きができたため。
+    # shitagaki_queue.py photos が、採寸用が無い依頼の時に並べて見せる）。白くした方は残さない
+    try:
+        import shutil
+        os.makedirs(KEEP_SRC, exist_ok=True)
+        for f in os.listdir(KEEP_SRC):
+            if _t.time() - os.path.getmtime(KEEP_SRC + f) > 2 * 86400:
+                os.remove(KEEP_SRC + f)
+        for n in range(1, count + 1):
+            if os.path.exists(src(n)):
+                shutil.move(src(n), KEEP_SRC + '%s_%02d.jpg' % (wid, n))
+    except Exception as e:  # noqa: BLE001
+        print('採寸の控えを残せませんでした: %s' % e)
     for f in os.listdir(d):
         try: os.remove(d + f)
         except OSError: pass

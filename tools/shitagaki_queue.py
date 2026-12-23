@@ -369,6 +369,26 @@ elif cmd == 'photos':
             print('採寸用（白抜き前・出品には使わない）:', f)
         except SystemExit as e:
             print('採寸用の写真を取れませんでした:', e)
+    if not os.path.exists(os.path.join(d, 'ref.jpg')):
+        # スマホから採寸用が届かなかった時（2026-12-24）：Mac に2日だけ残した白抜き前の写真から、依頼の前3時間の物を並べる
+        import glob, time
+        try:
+            t = datetime.fromisoformat(j['createdAt'].replace('Z', '+00:00')).timestamp()
+        except Exception:
+            t = time.time()
+        ks = sorted(f for f in glob.glob(os.path.expanduser('~/Documents/nobushop_mail/whitebg_src/*.jpg')) if t - 3 * 3600 < os.path.getmtime(f) < t + 60)[-24:]
+        if ks:
+            from PIL import Image, ImageDraw
+            s = Image.new('RGB', (6 * 330, (len(ks) + 5) // 6 * 350), 'white'); dr = ImageDraw.Draw(s)
+            for i, f in enumerate(ks):
+                im = Image.open(f).convert('RGB'); im.thumbnail((320, 320)); x, y = i % 6 * 330, i // 6 * 350
+                s.paste(im, (x, y + 20)); dr.text((x + 4, y + 4), str(i + 1), fill='red')
+            o = os.path.join(d, 'floor.jpg'); s.save(o, quality=85)
+            print('採寸用が届いていません。白抜き前の控え（ほかの品物も混ざる。同じ品物の写真だけ使う）:', o)
+            for i, f in enumerate(ks):
+                print('  %d %s' % (i + 1, f))
+        else:
+            print('採寸用も、白抜き前の控えもありません')
 
 elif cmd == 'cands':
     rid = args[0]; d = jdir(rid); args = args[1:]
