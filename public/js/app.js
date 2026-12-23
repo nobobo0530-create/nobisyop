@@ -1025,10 +1025,15 @@ const requestThumbPull = (thumbId) => {
 };
 
 // ★ 通信が途中で止まったときに「同期中」のまま固まらないよう、一定時間で打ち切ってリトライに回す（2026-10-30）
-const fetchWithTimeout = (url, opts = {}, ms = 45000) => {
+// 2026-12-23 返事の先頭が届いた後も、本文が届き切るまでの期限（bodyMs）を付ける。
+//   以前は先頭が届いた時点で期限を外していたため、本文の途中で電波が切れると永久に待ち続け、
+//   確認待ちのボタンが灰色のまま押せなくなった。読み終わった後の abort は何も起きないので、タイマーは外さなくてよい。
+const fetchWithTimeout = (url, opts = {}, ms = 45000, bodyMs = 120000) => {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
-  return fetch(url, { ...opts, signal: ctl.signal }).finally(() => clearTimeout(t));
+  return fetch(url, { ...opts, signal: ctl.signal })
+    .then(resp => { setTimeout(() => ctl.abort(), bodyMs); return resp; })
+    .finally(() => clearTimeout(t));
 };
 
 // ── まとめ買い表紙サムネイルの端末キャッシュ（2026-10-30）──
@@ -1168,7 +1173,7 @@ const SIG_FORCE_FULL_MS = 24 * 3600 * 1000; // 署名が同じでも24時間に1
 const FULL_FETCH_MIN_MS = 10 * 60 * 1000;   // 全件取得の最小間隔（復帰時）
 const fetchCloudSig = async () => {
   try {
-    const resp = await fetchWithTimeout(`${_API_BASE}/api/data?sig=1`, { cache: 'no-store', headers: authHeaders() }, 20000);
+    const resp = await fetchWithTimeout(`${_API_BASE}/api/data?sig=1`, { cache: 'no-store', headers: authHeaders() }, 20000, 10000);
     const json = await resp.json();
     return (resp.ok && json && json.ok && typeof json.sig === 'string' && json.sig) ? json.sig : null;
   } catch(_) { return null; }
@@ -1181,7 +1186,7 @@ const fetchLinkCheck = async ({ saleIds = [], itemIds = [], proposalIds = [] }) 
   try {
     const q = [`check=1`, saleIds.length ? `saleIds=${encodeURIComponent(saleIds.join(','))}` : '', itemIds.length ? `itemIds=${encodeURIComponent(itemIds.join(','))}` : '',
       proposalIds.length ? `proposalIds=${encodeURIComponent(proposalIds.join(','))}` : ''].filter(Boolean).join('&');
-    const resp = await fetchWithTimeout(`${_API_BASE}/api/data?${q}`, { cache: 'no-store', headers: authHeaders() }, 15000);
+    const resp = await fetchWithTimeout(`${_API_BASE}/api/data?${q}`, { cache: 'no-store', headers: authHeaders() }, 15000, 8000);
     const json = await resp.json();
     if (!resp.ok || !json || !json.ok || !json.check) return { ok: false };
     return { ok: true, sales: json.sales || [], inventory: json.inventory || [], itemSales: json.itemSales, claudeProposals: json.claudeProposals || [] };
@@ -8524,6 +8529,7 @@ const InventoryTab = () => {
     } finally { setTimeout(() => setProposalBusy(false), 600); }
   };
   const rejectSaleLink = (pr) => {
+    if (proposalBusy) { toast('紐付けの確認中です。少し待ってください'); return; }   // 確認中に押すと、後から終わる紐付けに上書きされるため
     setData({ ...data, claudeProposals: proposalsAll.map(x => x.id !== pr.id ? x : markProposalDone(x, 'rejected', { rejectReason: 'どれでもない' })) });
     toast('❌ 「どれでもない」にしました');
   };
@@ -10583,7 +10589,7 @@ const InventoryTab = () => {
                           {!saleGone && (it.status === 'sold' || (data.sales || []).some(x => x.inventoryId === it.id)) && (
                             <LinkedSaleBox data={data} item={it} newSale={curSale} busy={proposalBusy} onSwap={() => doSwapLink(pr, it.id)} />
                           )}
-                          <button style={{...btn('#16a34a','white',!!prob || proposalBusy),flex:'none',width:'100%',marginTop:8}} disabled={!!prob || proposalBusy} onClick={() => approveSaleLink(pr, it.id)}>✅ これで紐付け</button>
+                          <button style={{...btn('#16a34a','white',!!prob || proposalBusy),flex:'none',width:'100%',marginTop:8}} disabled={!!prob || proposalBusy} onClick={() => approveSaleLink(pr, it.id)}>{proposalBusy ? '⏳ 確認中…' : '✅ これで紐付け'}</button>
                           {!prob && !saleGone && curSale && it.status !== 'sold' && (Number(it.purchasePrice) || 0) > 1 && carveKey !== `${pr.id}:${it.id}` && (
                             <button style={{...btn('#f1f5f9','#475569',proposalBusy),flex:'none',width:'100%',marginTop:6,minHeight:36,fontSize:12}} disabled={proposalBusy} onClick={() => setCarveKey(`${pr.id}:${it.id}`)}>📦 まとめの1点として紐付け</button>
                           )}
