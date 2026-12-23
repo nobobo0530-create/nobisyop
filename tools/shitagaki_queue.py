@@ -15,6 +15,7 @@
   python3 shitagaki_queue.py text <依頼id> <在庫id> [--color 黒系] [--size 13号] [--state a|b|c|d] [--note 気になる点] [--measure 総丈=80,身幅=50,肩幅=42,袖丈=58]
       売上管理アプリと同じ決まりで出品文と管理番号を作り、<依頼id>/text.txt に保存（読むだけ）。値段の目安も出す。
       --measure は写真から測った採寸の目安。空欄の項目だけ「約○cm」にして、目安の注意書きを1行足す（在庫には書かない）。
+      --tag は品質表示タグの毛皮の表記（例 兎毛皮）。毛皮は text・textfree とも「種名：○○」を自動で入れる。
   python3 shitagaki_queue.py textfree <依頼id> --name 品名 [--brand ブランド] [--reading 読み] [--cat 衣類|毛皮|バッグ|小物] [--gender レディース]
                                       [--color ベージュ系] [--size フリー] [--material 素材] [--state a|b|c|d] [--note 気になる点] [--measure 総丈=88,…]
       仕入れが見つからない時の出品文。管理番号は今日の日付だけ（例 261214）。在庫には書かない（2026-12-14 ユーザー指定）。
@@ -274,6 +275,41 @@ def fill_estimate(text, est):
         j += 1
     lines.insert(j + 1, EST_NOTE)
     return '\n'.join(lines)
+
+
+# 毛皮の「種名」（2026-12-24）。ラビットのジャケットが「種の保存法の登録が要る動物のおそれ」でメルカリに消され、24時間の利用制限になった。
+# 11/22 の削除（種類の無い「リアルファー」）と同じ理由。メルカリの案内は「商品説明等に種名を記載」。
+# 下の種類は、種の保存法施行令の別表（e-Gov、2026-12-24 に確認）に載っていない物だけ。チンチラ・ヤマネコ類などは載っているので自動では書かない。
+SPECIES = [(r'ラビット|RABBIT|レッキス|兎|ウサギ', 'ウサギ（ラビット）'), (r'ミンク|MINK', 'ミンク'),
+           (r'フォックス|FOX|狐|キツネ', 'キツネ（フォックス）'), (r'コリンスキー', 'シベリアイタチ（コリンスキー）'),
+           (r'ウィーゼル|WEASEL|イタチ', 'イタチ（ウィーゼル）'), (r'(?<!ク)リス(?!チャン|タル|マス|ト)', 'リス'),
+           (r'ラクーン|アライグマ', 'アライグマ（ラクーン）'), (r'タヌキ|狸', 'タヌキ'), (r'スカンク', 'スカンク'),
+           (r'セーブル(?!ミンク)', 'クロテン（セーブル）'),
+           (r'ムートン|(?<![ァ-ヶー])ラム(?![ァ-ヶー])|ベビーラム|アストラカン|カラクル|羊', 'ヒツジ')]
+SPECIES_STOP = r'チンチラ|キンキラ|オセロット|ヒョウ(?!柄)|レオパード(?!柄)|ジャガー|チーター|トラ(?=毛皮|皮)|オオカミ|ウルフ|リンクス|アザラシ|シール(?=ファー|スキン)|カワウソ|オッター|ビクーニャ'
+
+
+def add_species(text, it, tag=''):
+    """毛皮の出品文の品名の下に「種名：○○」を入れる。種類が分からない・登録が要るかもしれない動物は入れずに知らせる"""
+    src = ' '.join(str(it.get(k) or '') for k in ('productName', 'material')) + ' ' + (tag or '')
+    if '種名：' in text or re.search(r'フェイク|エコファー', src):
+        return text
+    if it.get('category') != '毛皮' and not re.search(r'ファー|毛皮|FUR', src, re.I):
+        return text
+    if re.search(SPECIES_STOP, src):
+        print('⚠️ 種の保存法の登録が要るかもしれない動物の名前があります。種名は入れていません。note の最初に「⚠️ 動物の種類の確認が要ります。まだ出品しないでください」と書く')
+        return text
+    names = [n for pat, n in SPECIES if re.search(pat, src, re.I)]
+    if not names:
+        print('⚠️ 毛皮の動物の種類が分かりません。note の最初に「⚠️ 動物の種類が分からないので、このまま出すと消されるおそれがあります」と書く')
+        return text
+    add = '種名：' + '、'.join(names) + (('\n品質表示タグの表記：' + tag) if tag else '') + '\n※種の保存法で登録が必要な種ではありません。'
+    m = re.search(r'\n+○状態', text)
+    if not m:
+        print('⚠️ 種名を入れる場所が見つかりません')
+        return text
+    print('種名を入れました:', '、'.join(names))
+    return text[:m.start()] + '\n\n' + add + text[m.start():]
 
 
 def with_job_measure(rid, d, it):
@@ -694,6 +730,7 @@ elif cmd == 'text':
     r = listing_text.build(it, data['inventory'], date.today().isoformat(), (data.get('settings') or {}).get('priceSplitDivisor') or 100, over, keep_existing=False)
     if est:
         r['text'] = fill_estimate(r['text'], est)
+    r['text'] = add_species(r['text'], it, opt(rest, '--tag') or '')
     open(os.path.join(d, 'text.txt'), 'w').write(r['text'])
     json.dump({'itemId': iid, 'mgmtNo': r['mgmtNo'], 'listDate': r['listDate'], 'kept': r['keptListDate']}, open(os.path.join(d, 'link.json'), 'w'), ensure_ascii=False)
     print('管理番号:', r['mgmtNo'], '／出品日:', r['listDate'], '（前からの出品日のまま）' if r['keptListDate'] else '')
@@ -771,6 +808,7 @@ elif cmd == 'textfree':
         t += '\n\n管理番号：' + mg
     if est:
         t = fill_estimate(t, est)
+    t = add_species(t, it, opt(rest, '--tag') or '')
     open(os.path.join(d, 'text.txt'), 'w').write(t)
     print('管理番号:', mg, '（仕入れ無し・今日の日付だけ。在庫には書いていません）')
     print('出品文:', os.path.join(d, 'text.txt'), '（%d 文字）' % len(t))
