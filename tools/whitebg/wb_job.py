@@ -26,7 +26,41 @@ def main():
     run(j)
 
 
+def run_ed(j):
+    """できた下書きの写真をスマホへ返す（2026-12-23。スマホで明るさなどを直して、同じ下書きに入れ直すため）。
+    写真は ~/Documents/nobushop_mail/shitagaki/<依頼id>/01.jpg … にある物をそのまま送る。1枚でも欠けたら failed（足りないまま入れ直すと下書きの写真が減るため）"""
+    from concurrent.futures import ThreadPoolExecutor
+    import re
+    import threading
+    wid, count, rid = j['id'], int(j['count']), str(j['ed'])
+    lock, sent = threading.Lock(), [0]
+    try:
+        if not re.fullmatch(r'd[0-9a-z]{6,14}', rid):
+            raise ValueError('依頼の番号が違います')
+        fs = [os.path.expanduser('~/Documents/nobushop_mail/shitagaki/%s/%02d.jpg' % (rid, n)) for n in range(1, count + 1)]
+        if not all(os.path.exists(f) and os.path.getsize(f) > 1000 for f in fs):
+            raise ValueError('Mac にこの下書きの写真が残っていません')
+
+        def send(n):
+            data = base64.b64encode(open(fs[n - 1], 'rb').read()).decode()
+            with lock:
+                sent[0] += 1; k = sent[0]
+            call('POST', {'action': 'wbresult', 'wid': wid, 'n': n, 'ok': 1, 'done': k, 'data': data})
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(send, range(1, count + 1)))
+        call('POST', {'action': 'wbfinish', 'wid': wid, 'status': 'done', 'none': [], 'note': '%d枚を返しました' % count})
+        print('ED %s %s %d枚' % (wid, rid, count))
+    except Exception as e:  # noqa: BLE001
+        try:
+            call('POST', {'action': 'wbfinish', 'wid': wid, 'status': 'failed', 'note': str(e)[:150]})
+        except Exception:
+            pass
+        print('ED ERROR %s' % e)
+
+
 def run(j):
+    if j.get('ed'):
+        return run_ed(j)
     global T0
     # 2026-12-07：受け取り・送り返しは4枚ずつ同時に、白くするのは1回の起動でまとめて（前は1枚ずつ順番で遅かった）
     from concurrent.futures import ThreadPoolExecutor

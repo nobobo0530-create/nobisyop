@@ -16,6 +16,8 @@
 //   Mac   ：POST wbclaim → GET ?wbsrc=1&wid=&n= → POST wbresult {wid,n,ok,data} → POST wbfinish {wid,status,note}
 //   ChatGPT で白抜き（実験。2026-12-14）：スマホが wbsubmit に gpt:true を付ける（3枚まで）→ その依頼は Mac の白抜き（Vision）は取らず、
 //   値下げの見回り（Claude）が wbclaim {gpt:true} で取り、ChatGPT に頼んだ絵を wbresult で返す。待ちの数は gptWaiting
+//   できた下書きの写真を呼び戻す（2026-12-23 ユーザー「作成後にも、写真の明るさとか編集できるように。編集して再保存」）：スマホが wbsubmit に ed:<下書きの依頼id> を付ける
+//   （写真は送らない）→ Mac が手元に残している写真をそのまま wbresult で返す → スマホで直して、写真の入れ替え（replaceOf）で送る
 //   行は app_settings 'whitebg'（依頼の一覧）と 'wbP_<wid>_<n>'（元の写真）・'wbR_<wid>_<n>'（白くした写真）。見終わったら消す
 
 import { createHash } from 'node:crypto';
@@ -239,12 +241,21 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true });
       }
       if (b.action === 'wbsubmit') {
-        const count = Number(b.count);
+        let count = Number(b.count), ed = '';
+        if (b.ed) {
+          // できた下書きの写真を Mac から呼び戻す。写真を入れ替えた下書きは、いちばん新しい入れ替えの写真
+          const js = (await load()).jobs, t = js.find(x => x.id === String(b.ed));
+          if (!t || t.status !== 'done' || t.replaceOf) return res.status(400).json({ ok: false, error: 'その下書きが見つかりません' });
+          const reps = js.filter(x => x.replaceOf === t.id);
+          if (reps.some(x => x.status === 'waiting' || x.status === 'running')) return res.status(409).json({ ok: false, error: 'いま写真を入れ替え中です。終わってからやり直してください' });
+          const src = reps.filter(x => x.status === 'done').sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1))[0] || t;
+          ed = src.id; count = Number(src.count);
+        }
         if (!okWid(b.wid) || !(count >= 1 && count <= MAX_PHOTOS)) return res.status(400).json({ ok: false, error: '写真の枚数が違います' });
         if (j) return res.status(409).json({ ok: false, error: 'もう受け付けています' });
-        const gpt = b.gpt === true;
+        const gpt = b.gpt === true && !ed;
         if (gpt && count > 3) return res.status(400).json({ ok: false, error: 'ChatGPT の白抜きは1回に3枚までです' });
-        w.jobs.unshift({ id: b.wid, count, status: 'waiting', done: 0, createdAt: nowIso(), ...(gpt ? { gpt: true } : {}) });
+        w.jobs.unshift({ id: b.wid, count, status: 'waiting', done: 0, createdAt: nowIso(), ...(gpt ? { gpt: true } : {}), ...(ed ? { ed } : {}) });
         w.hotAt = nowIso();
         await wbSave(w);
         return res.status(200).json({ ok: true });
@@ -257,6 +268,10 @@ export default async function handler(req, res) {
             x.status = 'failed'; x.finishedAt = nowIso(); x.note = '途中で止まりました。もう一度押してください';
             await wbPurge(x.id, x.count, ['P']);
           }
+        }
+        // 呼び戻したのにスマホが受け取らなかった下書きの写真は、1時間で消す（ふつうは受け取った時に wbpurge で消える）
+        for (const x of w.jobs) {
+          if (x.ed && !x.purged && x.finishedAt && now - new Date(x.finishedAt) > 60 * 60 * 1000) { x.purged = true; await wbPurge(x.id, x.count, ['R']); }
         }
         const wantGpt = b.gpt === true;   // ChatGPT の依頼は Claude の見回りだけが取る。Mac の白抜き（Vision）には渡さない
         const due = w.jobs.filter(x => x.status === 'waiting' && !!x.gpt === wantGpt).sort((x, y) => (x.createdAt > y.createdAt ? 1 : -1))[0];
@@ -277,6 +292,7 @@ export default async function handler(req, res) {
         if (!okWid(b.wid)) return res.status(400).json({ ok: false, error: '見つかりません' });
         await wbPurge(b.wid, j ? j.count : MAX_PHOTOS, ['P', 'R']);
         if (j && (j.status === 'waiting' || j.status === 'running')) { j.status = 'cancelled'; j.finishedAt = nowIso(); }
+        else if (j && j.ed) j.purged = true;
         await wbSave(w);
         return res.status(200).json({ ok: true });
       }
