@@ -22,18 +22,49 @@ FAST = 3          # アプリが使われている間に見に行く間隔（秒
 IDLE_EXIT = 90    # アプリが使われなくなってから、この秒数で終わる
 MAX_LIFE = 3 * 3600
 STAY = '--stay' in sys.argv
-STAY_LIFE = 70 * 60   # --stay の時の長さ（見回りは10分おき。長い仕事で止まっても70分はもつ）
+STAY_LIFE = 70 * 60   # --stay の時：最後に見回りに起こされてから、この長さで終わる
+# 2026-12-24：前は「起動から70分」で終わっていて、値下げ99点の長い仕事の間に切れ、写真が30分待たされた。
+# 今は、値下げと下書きのどちらの見回りが起こしに来ても（もう動いていれば KEEP の時刻を新しくするだけ）70分のびる
+KEEP = os.path.expanduser('~/Documents/nobushop_mail/whitebg_jobs.keep')
 SLOW = 8              # --stay で使われていない間に見に行く間隔（秒）。2026-12-14 20→8（ユーザー「Macの白抜き時間かかりすぎ」。依頼に気づくまで最大20秒かかっていた）
 
 
+def touch():
+    try:
+        open(KEEP, 'w').write(str(time.time()))
+    except OSError:
+        pass
+
+
+def kept():
+    try:
+        return os.path.getmtime(KEEP)
+    except OSError:
+        return 0
+
+
+def code_time():
+    d = os.path.dirname(os.path.abspath(__file__))
+    try:
+        return max(os.path.getmtime(os.path.join(d, n)) for n in ('wb_watch.py', 'wb_job.py', 'whitebg.py'))
+    except OSError:
+        return 0
+
+
 def main():
-    f = open(LOCK, 'w')
+    if STAY:
+        touch()
+    f = open(LOCK, 'a')
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         print('ALREADY'); return
     t0 = last_hot = time.time()
-    while time.time() - t0 < (STAY_LIFE if STAY else MAX_LIFE):
+    code0 = code_time()
+    while time.time() - max(t0, kept() if STAY else 0) < (STAY_LIFE if STAY else MAX_LIFE):
+        if STAY and code_time() != code0:   # 道具を直したら、新しい中身で起動し直す（鍵は閉じると外れる）
+            time.sleep(2); f.close()
+            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), '--stay'])
         try:
             g = wb_job.call('GET', None, '?wbq=1')
         except BaseException:  # noqa: BLE001  通信の失敗（sys.exit も含む）は少し待ってやり直す

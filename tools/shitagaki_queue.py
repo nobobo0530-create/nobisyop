@@ -302,6 +302,14 @@ def with_job_measure(rid, d, it):
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 args = sys.argv[2:]
 
+# 白抜き・写真の呼び戻しの受け取り役を起こしておく（2026-12-24。値下げの見回りだけが起こしていて、長い値下げの間に切れた）。動いていれば時間がのびるだけ
+try:
+    import subprocess
+    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'whitebg', 'wb_watch.py'), '--stay'],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+except Exception:
+    pass
+
 if cmd == 'wait':
     # 下書き専用の見回り（2026-12-15 ユーザー「はい」＝値下げと同時に下書きを作る）。
     # 待ちの依頼（下書き・スマホで仕入れが選ばれた）が出るまで15秒おきに見る。出たら DRAFT、時間切れなら NONE
