@@ -8331,6 +8331,7 @@ const InventoryTab = () => {
   };
   // ★ 売上の紐付け：在庫に無い（店舗仕入れの仕入れ未入力）売上を、その場で店舗仕入れ登録して紐付ける
   const [findLinkPrId, setFindLinkPrId] = React.useState(null);
+  const [multiPrId, setMultiPrId] = React.useState(null);   // 確認待ちカードで「2点以上を選ぶ」を開いている提案のid
   const [carveKey, setCarveKey] = React.useState(null);   // 「まとめの1点として紐付け」フォームを開いている候補（`提案id:在庫id`）   // 「登録済みの仕入れから探す」を開いている提案のid
   const [storeReg, setStoreReg] = React.useState(null);   // {prId, name, brand, date, store, price, method, phId, photos:[]}
   const openStoreReg = (pr) => {
@@ -8491,42 +8492,7 @@ const InventoryTab = () => {
   // ★ まとめ売り：1件の売上を N 件に分けて、それぞれ在庫に紐付ける（保存は1回）。直前にクラウドの最新を確認する
   const approveBundleSale = async (pr, picks) => {
     if (proposalBusy) return;
-    const sale = (data.sales || []).find(x => x.id === pr.saleId);
-    if (!sale || sale.inventoryId || !sale.needsLink) { alert('❌ この売上はすでに紐付け済み（または削除済み）です'); return; }
-    for (const pk of picks) {
-      const cur = (data.inventory || []).find(x => x.id === pk.item.id);
-      if (!cur || cur.status === 'sold' || (data.sales || []).some(x => x.inventoryId === cur.id)) { alert('❌ 売却済み／紐付け済みの商品が含まれています：' + (pk.item.productName || '')); return; }
-    }
-    const built = buildBundleSaleRecords(sale, picks.map(pk => ({ item: (data.inventory || []).find(x => x.id === pk.item.id), alloc: pk.alloc })));
-    if (built.error) { alert('❌ ' + built.error); return; }
-    if (built.records.slice(1).some(r => (data.sales || []).some(x => x.id === r.id))) { alert('❌ 同じ売上idがすでにあります（登録を止めました）'); return; }
-    const msg = `この売上を ${picks.length}点に分けて紐付けます\n\n売上：${sale.platform} ¥${formatMoney(sale.salePrice)}\n${(sale.mailTitle || '').slice(0, 40)}\n\n` +
-      built.records.map(r => `・${(r.productName || '').slice(0, 20)} 売価¥${formatMoney(r.salePrice)} → 利益¥${formatMoney(r.profit)}${r.shippingUnknown ? '（送料前）' : ''}`).join('\n') +
-      `\n\n在庫は「売却済み」になります。`;
-    if (!window.confirm(msg)) return;
-    setProposalBusy(true);
-    try {
-      // 押した瞬間にクラウドの最新を確認：売上・提案・選んだ在庫すべて（1つでも売却済み／紐付け済みなら止める）
-      if (typeof _cloudEnabled === 'undefined' || _cloudEnabled) {
-        const ids = picks.map(pk => pk.item.id);
-        const r = await fetchLinkCheck({ saleIds: [sale.id], itemIds: ids, proposalIds: [pr.id] });
-        if (!r.ok) { toast('通信できないので紐付けを止めました。もう一度お試しください'); return; }
-        const cs = r.sales.find(x => x.id === sale.id), cp = r.claudeProposals.find(x => x.id === pr.id);
-        const bad = (cs && (cs.inventoryId || cs.needsLink === false || cs.salePrice !== sale.salePrice)) ? 'この売上はクラウド側で変更または紐付け済みです'
-          : (cp && cp.status !== 'open' && cp.status !== 'held') ? 'この提案はすでに処理済みです'
-          : r.inventory.some(x => ids.includes(x.id) && x.status === 'sold') || (r.itemSales || []).some(x => x.id !== sale.id && ids.includes(x.inventoryId)) ? '選んだ商品に売却済み／紐付け済みのものがあります' : '';
-        if (bad) { alert('❌ ' + bad + '。最新の状態を読み込み直してからやり直してください'); return; }
-      }
-      const nowIso = new Date().toISOString();
-      const idSet = new Set(picks.map(pk => pk.item.id));
-      setData({
-        ...data,
-        inventory: data.inventory.map(i => idSet.has(i.id) ? { ...i, status: 'sold', soldAt: nowIso, soldDate: sale.saleDate || '' } : i),
-        sales: data.sales.flatMap(s => s.id === sale.id ? built.records : [s]),
-        claudeProposals: proposalsAll.map(x => x.id !== pr.id ? x : markProposalDone(x, 'approved', { resultItemIds: [...idSet] })),
-      });
-      toast(`✅ ${picks.length}点に分けて紐付けました`);
-    } finally { setTimeout(() => setProposalBusy(false), 600); }
+    await linkBundleSale({ data, setData, toast, setBusy: setProposalBusy }, pr.saleId, picks, pr);
   };
   const rejectSaleLink = (pr) => {
     if (proposalBusy) { toast('紐付けの確認中です。少し待ってください'); return; }   // 確認中に押すと、後から終わる紐付けに上書きされるため
@@ -10610,6 +10576,15 @@ const InventoryTab = () => {
                       {cands.length > 1 && moreCandOpen[pr.id] && cands.slice(1).map((c, k) => renderCand(c, k + 1))}
                     </>);
                     })()}
+                    {/* 2026-12-24 まとめ売り：2点以上を選んで紐付け。題名が「○点 まとめ商品」なら、ほかの方法を開かなくても出す */}
+                    {!saleGone && curSale && multiPrId === pr.id && (
+                      <MultiLinkPanel data={data} sale={curSale} busy={proposalBusy} toast={toast}
+                        suggested={cands.map(c => (data.inventory || []).find(x => x.id === c.itemId)).filter(Boolean)}
+                        onSubmit={(picks) => approveBundleSale(pr, picks)} onCancel={() => setMultiPrId(null)} />
+                    )}
+                    {!saleGone && curSale && multiPrId !== pr.id && (otherOpen || bundleCountOfTitle(curSale.mailTitle) > 0) && (
+                      <button type="button" style={{...btn('#ede9fe','#5b21b6',proposalBusy),flex:'none',width:'100%',marginTop:8}} disabled={proposalBusy} onClick={() => setMultiPrId(pr.id)}>📦 まとめ売り（2点以上を選ぶ）</button>
+                    )}
                     {/* ほかの方法（探す・仕入れを登録）は1行にまとめ、押すと開く。候補が無い売上は最初から開いておく */}
                     {!saleGone && !otherOpen && (
                       <button type="button" style={{...btn('#f8fafc','#334155',false),flex:'none',width:'100%',marginTop:8,minHeight:44,fontSize:13,outline:'1px solid #cbd5e1'}}
@@ -13750,6 +13725,154 @@ const buildBundleSaleRecords = (sale, picks) => {
   return { records };
 };
 
+// ★ 1件の売上を複数の在庫に分けて紐付ける本体（確認待ちの「まとめ売り」カードと、未紐付け画面の「2点以上を選ぶ」で共通。2026-12-24）
+//   保存は1回。直前にクラウドの最新を確認し、1つでも売却済み／紐付け済みなら止める。pr は無くてもよい。戻り値：紐付けたら true
+const linkBundleSale = async ({ data, setData, toast, setBusy }, saleId, picks, pr) => {
+  const sale = (data.sales || []).find(x => x.id === saleId);
+  if (!sale || sale.inventoryId || !sale.needsLink) { alert('❌ この売上はすでに紐付け済み（または削除済み）です'); return false; }
+  for (const pk of picks) {
+    const cur = (data.inventory || []).find(x => x.id === pk.item.id);
+    if (!cur || cur.status === 'sold' || (data.sales || []).some(x => x.inventoryId === cur.id)) { alert('❌ 売却済み／紐付け済みの商品が含まれています：' + (pk.item.productName || '')); return false; }
+  }
+  const built = buildBundleSaleRecords(sale, picks.map(pk => ({ item: (data.inventory || []).find(x => x.id === pk.item.id), alloc: pk.alloc })));
+  if (built.error) { alert('❌ ' + built.error); return false; }
+  if (built.records.slice(1).some(r => (data.sales || []).some(x => x.id === r.id))) { alert('❌ 同じ売上idがすでにあります（登録を止めました）'); return false; }
+  const msg = `この売上を ${picks.length}点に分けて紐付けます\n\n売上：${sale.platform} ¥${formatMoney(sale.salePrice)}\n${(sale.mailTitle || '').slice(0, 40)}\n\n` +
+    built.records.map(r => `・${(r.productName || '').slice(0, 20)} 売価¥${formatMoney(r.salePrice)} → 利益¥${formatMoney(r.profit)}${r.shippingUnknown ? '（送料前）' : ''}`).join('\n') +
+    `\n\n在庫は「売却済み」になります。`;
+  if (!window.confirm(msg)) return false;
+  setBusy(true);
+  try {
+    // 押した瞬間にクラウドの最新を確認：売上・提案・選んだ在庫すべて（1つでも売却済み／紐付け済みなら止める）
+    if (typeof _cloudEnabled === 'undefined' || _cloudEnabled) {
+      const ids = picks.map(pk => pk.item.id);
+      const r = await fetchLinkCheck({ saleIds: [sale.id], itemIds: ids, proposalIds: pr ? [pr.id] : [] });
+      if (!r.ok) { toast('通信できないので紐付けを止めました。もう一度お試しください'); return false; }
+      const cs = r.sales.find(x => x.id === sale.id), cp = pr ? r.claudeProposals.find(x => x.id === pr.id) : null;
+      const bad = (cs && (cs.inventoryId || cs.needsLink === false || cs.salePrice !== sale.salePrice)) ? 'この売上はクラウド側で変更または紐付け済みです'
+        : (cp && cp.status !== 'open' && cp.status !== 'held') ? 'この提案はすでに処理済みです'
+        : r.inventory.some(x => ids.includes(x.id) && x.status === 'sold') || (r.itemSales || []).some(x => x.id !== sale.id && ids.includes(x.inventoryId)) ? '選んだ商品に売却済み／紐付け済みのものがあります' : '';
+      if (bad) { alert('❌ ' + bad + '。最新の状態を読み込み直してからやり直してください'); return false; }
+    }
+    const nowIso = new Date().toISOString();
+    const idSet = new Set(picks.map(pk => pk.item.id));
+    setData({
+      ...data,
+      inventory: data.inventory.map(i => idSet.has(i.id) ? { ...i, status: 'sold', soldAt: nowIso, soldDate: sale.saleDate || '' } : i),
+      sales: data.sales.flatMap(s => s.id === sale.id ? built.records : [s]),
+      ...(pr ? { claudeProposals: (data.claudeProposals || []).map(x => x.id !== pr.id ? x : markProposalDone(x, 'approved', { resultItemIds: [...idSet] })) } : {}),
+    });
+    toast(`✅ ${picks.length}点に分けて紐付けました`);
+    return true;
+  } finally { setTimeout(() => setBusy(false), 600); }
+};
+
+// 題名が「○○様 リクエスト 2点 まとめ商品」（メルカリのまとめ買い）なら点数を返す。違えば 0
+const bundleCountOfTitle = (title) => {
+  const m = toHalfWidthDigits(title).match(/(\d{1,2})\s*点\s*まとめ商品/);
+  return m && Number(m[1]) >= 2 ? Number(m[1]) : 0;
+};
+const toHalfWidthDigits = (t) => String(t || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+
+// ★ まとめ売りで、在庫を2点以上選んで紐付ける欄（2026-12-24 ユーザー「2点まとめだから、二個選べるように」）
+//   suggested: 先に並べる候補の在庫。売価は仕入れ値の比で100円単位に自動で分け、手で直せる。保存は onSubmit([{item, alloc}])
+const MultiLinkPanel = ({ data, sale, suggested = [], busy, toast, onSubmit, onCancel, onZoom }) => {
+  const [ids, setIds] = React.useState([]);       // 選んだ在庫id（選んだ順）
+  const [extra, setExtra] = React.useState([]);   // 「探す」で足した在庫id
+  const [picking, setPicking] = React.useState(false);
+  const [manual, setManual] = React.useState(null);   // 手で直した金額 { key, vals }
+  const invById = React.useMemo(() => new Map((data.inventory || []).map(i => [i.id, i])), [data.inventory]);
+  const linkedIds = React.useMemo(() => new Set((data.sales || []).map(s => s.inventoryId).filter(Boolean)), [data.sales]);
+  const isTaken = (it) => it.status === 'sold' || linkedIds.has(it.id);
+  const want = bundleCountOfTitle(sale.mailTitle);
+  const yenS = (v) => (v < 0 ? '-¥' : '¥') + Math.abs(Number(v) || 0).toLocaleString();
+  const rows = [...new Set([...suggested.map(x => x.id), ...extra])].map(id => invById.get(id)).filter(Boolean);
+  const chosen = ids.map(id => invById.get(id)).filter(Boolean);
+  const toggle = (it) => {
+    if (ids.includes(it.id)) { setIds(ids.filter(x => x !== it.id)); return; }
+    if (isTaken(it)) { toast('選べません：売却済み／紐付け済みです'); return; }
+    setIds([...ids, it.id]);
+  };
+  const price = Math.round(Number(sale.salePrice) || 0);
+  const selKey = ids.join(',');
+  const defAlloc = (() => {   // 100円単位で分け、端数は一番高い物へ
+    if (!chosen.length) return [];
+    const w = chosen.map(it => Number(it.purchasePrice) || 0);
+    const a = splitExact(Math.floor(price / 100), w).map(x => x * 100);
+    a[w.indexOf(Math.max(...w))] += price % 100;
+    return a;
+  })();
+  const allocStr = chosen.map((it, i) => (manual && manual.key === selKey && manual.vals[it.id] != null) ? manual.vals[it.id] : String(defAlloc[i]));
+  const allocNum = allocStr.map(v => /^\d+$/.test(v) ? Number(v) : NaN);
+  const allocSum = allocNum.reduce((a, b) => a + (isFinite(b) ? b : 0), 0);
+  const allocOk = allocNum.every(isFinite) && allocSum === price;
+  const enough = chosen.length >= 2;
+  const prev = enough && allocOk ? buildBundleSaleRecords(sale, chosen.map((it, i) => ({ item: it, alloc: allocNum[i] }))) : null;
+  const can = !!(prev && prev.records) && !busy && !chosen.some(isTaken);
+  return (
+    <div data-multi-link="1" style={{marginTop:10,padding:10,borderRadius:12,border:'1.5px solid #7c3aed',background:'#faf5ff'}}>
+      <div style={{fontSize:14,fontWeight:800,color:'#4c1d95'}}>📦 まとめ売り：在庫を{want || '2点以上'}{want ? '点' : ''}選ぶ</div>
+      <div style={{fontSize:12,fontWeight:700,color: want && ids.length === want ? '#166534' : '#6d28d9',marginTop:2}}>選択 {ids.length}{want ? ` / ${want}` : ''}点</div>
+      {rows.map(it => {
+        const on = ids.includes(it.id), taken = isTaken(it);
+        return (
+          <div key={it.id} onClick={() => toggle(it)}
+            style={{display:'flex',gap:10,alignItems:'center',marginTop:8,padding:8,borderRadius:10,cursor:'pointer',touchAction:'manipulation',opacity: taken ? 0.55 : 1,
+              background: on ? '#ede9fe' : '#fff',border: on ? '2px solid #7c3aed' : '1px solid #e2e8f0'}}>
+            <div onClick={(e) => { if (it.photos?.[0] && onZoom) { e.stopPropagation(); onZoom({ photo: it.photos[0] }); } }} style={{flexShrink:0}}>
+              <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={56} fallback="📦" />
+            </div>
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontSize:12,fontWeight:700,color:'#111',lineHeight:1.35,wordBreak:'break-all',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{it.productName || '商品'}</div>
+              <div style={{fontSize:11,color:'#475569',marginTop:2}}><b style={{color:'#0f172a'}}>仕入れ {yenS(it.purchasePrice)}</b>{it.purchaseDate ? `　${it.purchaseDate}` : ''}</div>
+              {taken && <div style={{fontSize:11,color:'#b45309',fontWeight:700}}>⚠️ 売却済み／紐付け済み</div>}
+            </div>
+            <div style={{fontSize:22,color: on ? '#7c3aed' : '#cbd5e1',flexShrink:0}}>{on ? '☑' : '☐'}</div>
+          </div>
+        );
+      })}
+      <button type="button" disabled={busy} onClick={() => setPicking(true)}
+        style={{width:'100%',marginTop:10,minHeight:44,borderRadius:10,border:'1px solid #c4b5fd',background:'#ede9fe',color:'#5b21b6',fontWeight:800,fontSize:14,cursor:'pointer'}}>🔎 {ids.length ? 'もう1点さがす' : '在庫をさがして選ぶ'}</button>
+      {picking && (
+        <InventoryLinkPicker data={data} sale={null} pickOnly info={{}} busy={busy} onClose={() => setPicking(false)}
+          onPick={(it) => {
+            if (!ids.includes(it.id)) toggle(it);
+            setExtra(p => p.includes(it.id) ? p : [...p, it.id]);
+            setPicking(false);
+          }} />
+      )}
+      {enough && (
+        <div style={{marginTop:10,padding:8,borderRadius:10,border:'1px solid #ddd6fe',background:'#fff'}}>
+          <div style={{fontSize:12,fontWeight:800,color:'#4c1d95'}}>売れた金額の分け方（自動。直せます）</div>
+          {chosen.map((it, i) => {
+            const r = prev && prev.records ? prev.records[i] : null;
+            return (
+              <div key={it.id} style={{display:'flex',gap:8,alignItems:'center',marginTop:8}}>
+                <div style={{flex:1,minWidth:0,fontSize:12,color:'#111',lineHeight:1.35}}>
+                  <div style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.productName || '商品'}</div>
+                  <div style={{fontSize:11,color:'#6b7280'}}>仕入れ {yenS(it.purchasePrice)}{r ? ` → 利益 ${yenS(r.profit)}${r.shippingUnknown ? '（送料前）' : ''}` : ''}</div>
+                </div>
+                <input type="text" inputMode="numeric" value={allocStr[i]} aria-label="この商品の売れた金額"
+                  onChange={e => { const v = e.target.value.replace(/[^\d]/g, ''); setManual({ key: selKey, vals: { ...Object.fromEntries(chosen.map((c, j) => [c.id, allocStr[j]])), [it.id]: v } }); }}
+                  style={{width:96,minHeight:40,boxSizing:'border-box',padding:'6px 8px',border:'1px solid #cbd5e1',borderRadius:8,fontSize:16,textAlign:'right'}} />
+              </div>
+            );
+          })}
+          <div style={{marginTop:8,fontSize:12,fontWeight:800,color: allocOk ? '#166534' : '#b91c1c'}}>
+            合計 {yenS(allocSum)} ／ 売上 {yenS(price)}{allocOk ? ' ✔' : `（差 ${yenS(allocSum - price)}。ぴったり合わせてください）`}
+          </div>
+        </div>
+      )}
+      <button type="button" disabled={!can} onClick={() => onSubmit(chosen.map((it, i) => ({ item: it, alloc: allocNum[i] })))}
+        style={{width:'100%',marginTop:10,minHeight:48,borderRadius:10,border:'none',background: can ? '#7c3aed' : '#e5e7eb',color: can ? '#fff' : '#9ca3af',fontWeight:800,fontSize:15,cursor: can ? 'pointer' : 'default'}}>
+        {busy ? '⏳ 確認中…' : enough ? `${chosen.length}点をまとめて紐付ける` : '2点以上を選んでください'}</button>
+      {want > 0 && enough && chosen.length !== want && <div style={{fontSize:11,color:'#b45309',fontWeight:700,marginTop:6}}>⚠️ 題名では{want}点です。今は{chosen.length}点を選んでいます</div>}
+      <button type="button" onClick={onCancel}
+        style={{width:'100%',marginTop:8,minHeight:40,borderRadius:10,border:'1px solid #cbd5e1',background:'#fff',color:'#475569',fontWeight:700,fontSize:13,cursor:'pointer'}}>1点だけの紐付けに戻す</button>
+    </div>
+  );
+};
+
 // ★ 確認待ちの「まとめ売り」カード：売上1件を複数の在庫に割り振って登録する。保存は onApprove(picks=[{item, alloc}]) に任せる
 const BundleSaleCard = ({ pr, data, yen, cs, btn, busy, isHeldTab, toast, onApprove, onReject, onHold }) => {
   const sl = pr.sale || {};
@@ -14187,6 +14310,7 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
   const { setFullDataRaw, dataRef } = React.useContext(AppContext);
   const [linkBusy, setLinkBusy] = React.useState(false);
   const [pickSaleId, setPickSaleId] = React.useState(null);   // 「登録済みの仕入れから探す」を開いている売上のid
+  const [multiOpen, setMultiOpen] = React.useState({});        // 「2点以上を選ぶ」の開閉 { 売上id: true/false }（題名が「○点 まとめ商品」なら最初から開く）
   // 2026-12-04 紐付けの取り消し：紐付け直前の売上行・在庫行を控えて、約6秒「取り消す」の帯を出す
   const [undoInfo, setUndoInfo] = React.useState(null);   // { saleBefore, itemBefore, label }
   const undoTimerRef = React.useRef(null);
@@ -14236,6 +14360,14 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
       const okLink = linkSaleToItem({ data, setData, toast, onEditShipping }, sale, item);
       if (okLink && saleBefore && itemBefore) showUndo({ saleBefore, itemBefore });   // 2026-12-04 取り消し用（まとめ切り出し・付け替えは対象外）
     } finally { setLinkBusy(false); }
+  };
+
+  // この売上の確認待ち提案（あれば候補を借りる・紐付けたら済みにする）
+  const openProposalOf = (sale) => (data.claudeProposals || []).find(x => x && (x.type === 'saleLink' || x.type === 'bundleSale') && x.saleId === sale.id && (x.status === 'open' || x.status === 'held')) || null;
+  // 2点以上をまとめて紐付け（2026-12-24）
+  const doMultiLink = async (sale, picks) => {
+    if (linkBusy) return;
+    await linkBundleSale({ data, setData, toast, setBusy: setLinkBusy }, sale.id, picks, openProposalOf(sale));
   };
 
   // 付け替え（すでに別の売上に紐付いた在庫を、この売上へ）
@@ -14334,6 +14466,7 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
       )}
       {shown.map(s => {
         const cands = candMap[s.id] || [];
+        const multi = multiOpen[s.id] != null ? multiOpen[s.id] : bundleCountOfTitle(s.mailTitle) > 0;
         const q = queries[s.id] || '';
         const found = q.trim() ? searchInventoryForLink(q, data.inventory, linkedIds, 20) : [];
         return (
@@ -14367,6 +14500,11 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
               <div style={{fontWeight:800,fontSize:16,color:'#111',flexShrink:0}}>¥{formatMoney(s.salePrice)}</div>
             </div>
             <SoldPageLink sale={s} style={{marginTop:10}} />
+            {multi ? (
+              <MultiLinkPanel data={data} sale={s} busy={linkBusy} toast={toast} onZoom={setZoomPhoto}
+                suggested={(() => { const pr = openProposalOf(s); const pc = ((pr && pr.candidates) || []).map(c => (data.inventory || []).find(i => i.id === c.itemId)).filter(Boolean); return pc.length ? pc : bundleCountOfTitle(s.mailTitle) ? [] : cands.map(c => c.item); })()}
+                onSubmit={(picks) => doMultiLink(s, picks)} onCancel={() => setMultiOpen(p => ({ ...p, [s.id]: false }))} />
+            ) : (<>
             <div style={{fontSize:11,fontWeight:700,color:'#475569',marginTop:10}}>候補の在庫（タップで紐付け）</div>
             {cands.length === 0 && <div style={{fontSize:11,color:'#9ca3af',marginTop:4}}>近い在庫が見つかりません。下の検索で探してください。</div>}
             {cands.map(c => renderItemRow(s, c.item,
@@ -14386,6 +14524,9 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
               style={{width:'100%',marginTop:10,fontSize:14}} />
             {q.trim() && <div style={{fontSize:11,color:'#9ca3af',marginTop:6}}>{found.length === 0 ? '該当なし' : `在庫 ${found.length}件ヒット${found.length >= 20 ? '（上位20件）' : ''}`}</div>}
             {found.map(it => renderItemRow(s, it, null, 'f' + it.id))}
+            <button type="button" onClick={() => setMultiOpen(p => ({ ...p, [s.id]: true }))}
+              style={{width:'100%',marginTop:10,minHeight:40,borderRadius:10,border:'1px solid #c4b5fd',background:'#ede9fe',color:'#5b21b6',fontWeight:800,fontSize:13,cursor:'pointer'}}>📦 まとめ売り（2点以上を選ぶ）</button>
+            </>)}
             <button type="button" onClick={() => markNoStock(s)}
               style={{width:'100%',marginTop:10,padding:'9px',borderRadius:10,border:'1px dashed #cbd5e1',background:'#fff',color:'#475569',fontWeight:700,fontSize:12,cursor:'pointer'}}>
               在庫なし（記録だけ）
