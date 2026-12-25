@@ -14088,6 +14088,50 @@ const soldListingThumbUrl = (sale) => {
   if (mm) return 'https://static.mercdn.net/c!/w=240/thumb/photos/' + mm[1];
   return u.replace(/^(https:\/\/img\.fril\.jp\/img\/\d+)\/l\//, '$1/m/');
 };
+// 2026-12-25 売上を開いた時、どの仕入れと紐付いているかを左右の写真で見せる（ユーザー「仕入れが、どれかわからない」）
+//   前は仕入れの方だけを小さな灰色の枠に出していて、売れた物の情報と見分けがつかなかった。見せるだけで、データは変えない
+const LinkedPairCard = ({ sale, item, onOpenItem, children }) => {
+  const [zoom, setZoom] = React.useState(null);   // { url } か { photo }
+  const [err, setErr] = React.useState(false);
+  const purl = soldListingPhotoUrl(sale), ph = item.photos?.[0], yurl = yahooItemUrl(item);
+  const store = item.purchaseStore || item.storeName || '', cost = Number(item.purchasePrice) || 0;
+  const box = {width:'100%',aspectRatio:'1 / 1',borderRadius:10,overflow:'hidden',background:'#f1f5f9',display:'flex',alignItems:'center',justifyContent:'center'};
+  const none = {fontSize:12,color:'#64748b',textAlign:'center',lineHeight:1.5,padding:6};
+  const ttl = {fontSize:12,color:'#111',fontWeight:600,lineHeight:1.4,wordBreak:'break-all',marginTop:4};
+  const sub = {fontSize:12,color:'#475569',lineHeight:1.5,marginTop:3};
+  return (
+    <div style={{border:'1.5px solid #cbd5e1',borderRadius:12,padding:12,marginBottom:14,background:'#fff'}}>
+      <div style={{fontSize:14,fontWeight:800,color:'#111',marginBottom:10}}>この売上は、右の仕入れと紐付いています</div>
+      <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:12}}>
+        <div>
+          <div style={{fontSize:12,fontWeight:800,color:'#1d4ed8',marginBottom:4}}>売れた物</div>
+          <div style={{...box,cursor: purl && !err ? 'zoom-in' : 'default'}} onClick={() => { if (purl && !err) setZoom({ url: purl }); }}>
+            {purl && !err ? <img src={purl} alt="" onError={() => setErr(true)} style={{width:'100%',height:'100%',objectFit:'cover'}}/> : <div style={none}>売れた時の<br/>写真なし</div>}
+          </div>
+          <div style={{fontSize:17,fontWeight:800,color:'#111',marginTop:6}}>¥{formatMoney(sale.salePrice)}</div>
+          <div style={sub}>{String(sale.saleDate || '').replace(/-/g, '/')}<br/>{sale.platform}</div>
+          <div style={ttl}>{sale.mailTitle || sale.productName || sale.memo || '出品の題名の記録なし'}</div>
+        </div>
+        <div>
+          <div style={{fontSize:12,fontWeight:800,color:'#15803d',marginBottom:4}}>仕入れ</div>
+          <div style={{...box,cursor: ph ? 'zoom-in' : 'default'}} onClick={() => { if (ph) setZoom({ photo: ph }); }}>
+            {ph ? <ItemThumbnail thumbId={ph.thumbId} thumbDataUrl={ph.thumbDataUrl} size="100%" fallback="" /> : <div style={none}>仕入れの<br/>写真なし</div>}
+          </div>
+          <div style={{fontSize:17,fontWeight:800,color:'#111',marginTop:6}}>{cost > 0 ? '¥' + formatMoney(cost) : item.priceUnconfirmed ? '仕入れ値 未入力' : '¥0'}</div>
+          <div style={sub}>{item.purchaseDate ? String(item.purchaseDate).replace(/-/g, '/') : '仕入れ日の記録なし'}<br/>{store || '店の記録なし'}</div>
+          <div style={ttl}>{item.brand && !String(item.productName || '').includes(item.brand) ? item.brand + ' ' : ''}{item.productName || '品名の記録なし'}</div>
+          {item.mgmtNo && <div style={sub}>管理番号 {item.mgmtNo}</div>}
+        </div>
+      </div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}}>
+        {yurl && <a href={yurl} target="_blank" rel="noopener noreferrer" style={{flex:'1 1 130px',minHeight:42,display:'flex',alignItems:'center',justifyContent:'center',borderRadius:10,border:'1.5px solid #15803d',color:'#15803d',background:'#fff',fontSize:13,fontWeight:800,textDecoration:'none'}}>仕入れた商品ページ</a>}
+        <button onClick={onOpenItem} style={{flex:'1 1 130px',minHeight:42,borderRadius:10,border:'none',background:'#475569',color:'#fff',fontSize:13,fontWeight:800,cursor:'pointer'}}>仕入れの記録を開く</button>
+      </div>
+      {children}
+      {zoom && ReactDOM.createPortal(<LinkPhotoZoom url={zoom.url} photo={zoom.photo} onClose={() => setZoom(null)} />, document.body)}
+    </div>
+  );
+};
 // ★ 「いま紐付いている売上」ボックス：売却済み／紐付け済みの在庫が、どの売上に紐付いているかを見せ、付け替えボタンを出す
 //   item: 候補の在庫  newSale: これから紐付けたい売上（無ければ付け替えボタンなし）  onSwap(oldSale|null)
 const LinkedSaleBox = ({ data, item, newSale, busy = false, onSwap }) => {
@@ -15962,7 +16006,7 @@ const SalesTab = () => {
                     </div>
                     {(item?.purchaseDate || item?.purchaseStore || item?.storeName) && (
                       <div style={{fontSize:10,color:'#9ca3af',marginTop:3,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                        仕入れ {_shortD(item.purchaseDate)}{(item.purchaseStore || item.storeName) ? '・' + (item.purchaseStore || item.storeName) : ''}
+                        仕入れ{Number(item.purchasePrice) > 0 ? ' ¥' + formatMoney(item.purchasePrice) + '・' : ' '}{_shortD(item.purchaseDate)}{(item.purchaseStore || item.storeName) ? '・' + (item.purchaseStore || item.storeName) : ''}
                       </div>
                     )}
                   </div>
@@ -16522,21 +16566,8 @@ const SalesTab = () => {
               const linkedItem = data.inventory.find(i => i.id === editingSale.inventoryId);
               if (!linkedItem) return null;
               return (
-                <div style={{background:'#f8f8f8',borderRadius:12,padding:'10px 12px',marginBottom:14}}>
-                  <div style={{display:'flex',alignItems:'center',gap:10,marginBottom: linkedItem.brand ? 0 : 8}}>
-                    <ItemThumbnail thumbId={linkedItem.photos?.[0]?.thumbId} thumbDataUrl={linkedItem.photos?.[0]?.thumbDataUrl} size={44} fallback="📦" />
-                    <div style={{flex:1,minWidth:0}}>
-                      <div style={{fontSize:13,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                        {linkedItem.brand && <span style={{color:'#888',fontSize:12,marginRight:4}}>{linkedItem.brand}</span>}
-                        {linkedItem.productName}
-                      </div>
-                      <div style={{fontSize:11,color:'#999',marginTop:1}}>仕入れ ¥{formatMoney(linkedItem.purchasePrice)}</div>
-                    </div>
-                    <button style={{background:'#6b7280',color:'white',border:'none',borderRadius:8,padding:'6px 10px',fontSize:11,fontWeight:600,cursor:'pointer',flexShrink:0,whiteSpace:'nowrap'}}
-                      onClick={() => { closeForm(); setPendingReturnTab('sales'); setEditingItem(linkedItem); setTab('purchase'); }}>
-                      仕入れ登録へ
-                    </button>
-                  </div>
+                <LinkedPairCard sale={editingSale} item={linkedItem}
+                  onOpenItem={() => { closeForm(); setPendingReturnTab('sales'); setEditingItem(linkedItem); setTab('purchase'); }}>
                   {!linkedItem.brand && (
                     <div style={{display:'flex',alignItems:'center',gap:6,marginTop:6}}>
                       <span style={{fontSize:11,color:'#dc2626',fontWeight:700,flexShrink:0}}>⚠️ ブランド未入力</span>
@@ -16571,7 +16602,7 @@ const SalesTab = () => {
                       />
                     </div>
                   )}
-                </div>
+                </LinkedPairCard>
               );
             })()}
 
@@ -16959,7 +16990,7 @@ const SalesTab = () => {
             {/* 通常モードの商品選択（まとめ販売OFFのみ表示） */}
             {!bundleSale && (
             <div style={{marginBottom:12}}>
-              <label className="field-label">商品選択</label>
+              <label className="field-label">{editingSale && form.inventoryId ? '紐付けている仕入れ（変える時だけ押す）' : '商品選択'}</label>
               <select className="input-field" value={form.inventoryId} onChange={e => {
                 const iid = e.target.value;
                 const inv = data.inventory.find(i => i.id === iid);
