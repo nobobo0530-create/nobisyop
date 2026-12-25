@@ -144,13 +144,15 @@ export default async function handler(req, res) {
         const sd = await loadStopDone();
         let rvs = [];
         try { rvs = (await load()).reservations; } catch (e) { /* 読めなくても一覧は出す */ }
-        const wait = new Set(), fail = {};
+        const wait = {}, fail = {};
+        const run0 = rvs.find(rv => rv.status === 'running');
         rvs.slice().reverse().forEach(rv => { // 古い順に見て、新しい結果で上書きする
           if (rv.kind !== 'stop') return;
-          if (rv.status === 'waiting' || rv.status === 'running') (rv.items || []).forEach(x => wait.add(x.id));
+          // rid＝取り消す時に使う予約の番号。run＝もう止め始めている。ahead＝先に動いている別の作業（2026-12-25）
+          if (rv.status === 'waiting' || rv.status === 'running') (rv.items || []).forEach(x => { wait[x.id] = { rid: rv.id, ...(rv.status === 'running' ? { run: 1 } : run0 ? { ahead: { kind: run0.kind || '', count: run0.count || 0, ...(run0.conly ? { conly: true } : {}) } } : {}) }; });
           (rv.results || []).forEach(x => { if (x.id && x.ok === false) fail[x.id] = x.why || '止められませんでした'; if (x.id && x.ok === true) delete fail[x.id]; });
         });
-        const items = (st.items || []).map(x => ({ ...x, ...(sd[x.id] ? { stopped: sd[x.id] } : wait.has(x.id) ? { wait: 1 } : fail[x.id] ? { fail: fail[x.id] } : {}) }));
+        const items = (st.items || []).map(x => ({ ...x, ...(sd[x.id] ? { stopped: sd[x.id] } : wait[x.id] ? { wait: wait[x.id] } : fail[x.id] ? { fail: fail[x.id] } : {}) }));
         return res.status(200).json({ ok: true, items, at: st.at || null, sentAt: st.sentAt || null, done: (await loadHide()).st });
       }
       if (req.query && req.query.ritems) {
@@ -841,7 +843,8 @@ export default async function handler(req, res) {
       const busyNow = d.reservations.some(r => r.status === 'running');
       const freeSince = r => d.reservations.reduce((m, x) => { const f = x.finishedAt ? new Date(x.finishedAt).getTime() : 0; return x !== r && f > m ? f : m; }, new Date(r.at).getTime());
       if (!busyNow) d.reservations.forEach(r => { if (r.status === 'waiting' && now - freeSince(r) > (PICK_KINDS.includes(r.kind) ? 6 * 60 : 30) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = r.kind === 'ynesage' ? '時間切れ：6時間たっても始められなかったので、ヤフオクの値下げをしませんでした' : r.kind === 'rnesage' ? (r.conly ? '時間切れ：6時間たっても始められなかったので、コメントしませんでした' : '時間切れ：6時間たっても始められなかったので、値下げしませんでした') : r.kind === 'stop' ? '時間切れ：6時間たっても始められなかったので、止めませんでした' : r.kind === 'mrelist' ? '時間切れ：6時間たっても始められなかったので、出品を止めず、下書きにも入れませんでした' : r.kind === 'ynew' ? '時間切れ：6時間たっても始められなかったので、ヤフオクに出品しませんでした' : r.kind === 'yahoo' ? '時間切れ：6時間たっても始められなかったので、再出品しませんでした' : r.kind === 'rakuma' ? '時間切れ：6時間たっても始められなかったので、出品しませんでした' : '時間切れ：予定より30分以上遅れたので動かしませんでした（Mac が眠っていた等）'; } });
-      const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => (x.at > y.at ? 1 : -1))[0];
+      // 出品停止は、待っている値下げなどより先に動かす（二重売れを防ぐため。2026-12-25）
+      const due = d.reservations.filter(r => r.status === 'waiting' && new Date(r.at).getTime() <= now).sort((x, y) => ((y.kind === 'stop') - (x.kind === 'stop')) || (x.at > y.at ? 1 : -1))[0];
       const running = d.reservations.find(r => r.status === 'running');
       if (due && !running) { due.status = 'running'; due.startedAt = nowIso(); }
       await save(d);
