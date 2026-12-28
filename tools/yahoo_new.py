@@ -82,6 +82,45 @@ def vec_url(u):
         return None
 
 
+def vecs_cached(known):
+    """{商品ID: {thumb}} → {商品ID: 小さい絵}。一度読めた写真は yahoo_new/vec_cache.json に控えて読み直さない
+    （2026-12-28 ユーザー「出品の間隔は10〜20秒くらい」：1点ごとに約90枚を読み直して30秒かかっていた）。
+    読めなかった写真は控えず、もう1回だけ読み直す。写真を替えるとアドレスも変わるので、古い絵と比べることはない"""
+    import base64
+    from concurrent.futures import ThreadPoolExecutor
+    from PIL import Image
+    path = D + 'vec_cache.json'
+    c = load(path, {})
+    if not isinstance(c, dict):
+        c = {}
+    pics = {}
+    need = []
+    for u in dict.fromkeys(v['thumb'] for v in known.values() if v['thumb']):
+        try:
+            pics[u] = Image.frombytes('RGB', (24, 24), base64.b64decode(c[u]))
+        except Exception:  # noqa: BLE001
+            need.append(u)
+    for _ in range(2):
+        if not need:
+            break
+        with ThreadPoolExecutor(4) as ex:
+            got = list(zip(need, ex.map(vec_url, need)))
+        pics.update({u: p for u, p in got if p is not None})
+        need = [u for u, p in got if p is None]
+    for u, p in pics.items():
+        c.pop(u, None)
+        c[u] = base64.b64encode(p.tobytes()).decode()
+    try:
+        os.makedirs(D, exist_ok=True)
+        tmp = path + '.%d.tmp' % os.getpid()
+        with open(tmp, 'w') as f:
+            json.dump(dict(list(c.items())[-1500:]), f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return {a: pics.get(v['thumb']) for a, v in known.items() if v['thumb']}
+
+
 def pdist(a, b):
     if a is None or b is None:
         return 999
@@ -329,7 +368,7 @@ def cmd_check(mid):
     live = yahoo_live()
     ended = yahoo_ended()
     vx = RL.thumb_vec(mid)
-    kv = {a: vec_url(v['thumb']) for a, v in list(live.items()) + list(ended.items()) if v['thumb']}
+    kv = vecs_cached({**live, **ended})
     t = yahoo_hit(x, nmg(mg), vx, live, kv)
     if t:
         print('STOP 今ヤフオクに同じ物が出ています（%s）' % t[:30]); return
