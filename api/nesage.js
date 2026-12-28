@@ -148,6 +148,19 @@ async function persistDone(rv) {
   if (n) await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: row, data: it }]) });
 }
 
+// ヤフオク新規出品の候補を、今のメルカリ一覧に合わせる（2026-12-28。候補を作った後にメルカリで出し直した PRADA カナパが、古い出品のまま選べた）。
+// メルカリ一覧の方が新しい時だけ：一覧から消えた物は外し、値段は今の値段にする。読めない・一覧が少なすぎる時は、候補をそのまま使う
+async function ynFresh(it) {
+  const items = it.items || [];
+  try {
+    const r = await sb(`app_settings?select=data&id=eq.${ITEMS_ROW}`);
+    const m = (Array.isArray(r) && r[0] && r[0].data) || {};
+    if (!m.at || !it.at || new Date(m.at) <= new Date(it.at) || (m.items || []).length < 100) return items;
+    const now = {}; m.items.forEach(x => { now[x.id] = x; });
+    return items.filter(x => now[x.id]).map(x => (now[x.id].price > 0 ? { ...x, price: now[x.id].price } : x));
+  } catch (e) { return items; }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   // Mac の Chrome（メルカリの画面）から一覧を直接送る時は、合言葉を本文に入れて text/plain で届く
@@ -295,7 +308,7 @@ export default async function handler(req, res) {
           if (rv.status === 'waiting' || rv.status === 'running') (rv.items || []).forEach(x => { wait++; if (rv.kind === 'ynew') waitIds.add(x.id); });
           if (rv.kind === 'ynew') (rv.results || []).forEach(x => { if (x.ok === true && x.id) doneIds.add(x.id); });
         });
-        const items = (it.items || []).filter(x => !doneIds.has(x.id)).map(x => ({ ...x, st: waitIds.has(x.id) ? 2 : 0 }));
+        const items = (await ynFresh(it)).filter(x => !doneIds.has(x.id)).map(x => ({ ...x, st: waitIds.has(x.id) ? 2 : 0 }));
         return res.status(200).json({ ok: true, items, at: it.at || null, live, liveAt, limit: YLIMIT, wait, hide: (await loadHide()).yn });
       }
       if (req.query && req.query.items) {
@@ -623,7 +636,7 @@ export default async function handler(req, res) {
         if (!(Number.isInteger(b.hour) && b.hour >= 0 && b.hour <= 23)) return res.status(400).json({ ok: false, error: '終了の時刻を選んでください' });
         // 一覧にある物だけ（売り切れ・二重出品を Mac が外した一覧）。題名と今のメルカリの値段は一覧の物を使う
         const rN = await sb(`app_settings?select=data&id=eq.${YNITEMS_ROW}`);
-        const cand = {}; (((Array.isArray(rN) && rN[0] && rN[0].data) || {}).items || []).forEach(x => { cand[x.id] = x; });
+        const cand = {}; (await ynFresh((Array.isArray(rN) && rN[0] && rN[0].data) || {})).forEach(x => { cand[x.id] = x; });
         if (items.some(x => !cand[x.id])) return res.status(400).json({ ok: false, error: '一覧に無い商品が入っています（一覧が新しくなったのかもしれません。画面を更新してください）' });
         items.forEach(x => { x.title = cand[x.id].title; x.price = cand[x.id].price; });
         const bookedN = new Set(), bookedY = new Set();
