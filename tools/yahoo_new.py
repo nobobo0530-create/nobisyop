@@ -349,6 +349,12 @@ def cmd_list(dry=False, send=False):
 
 
 def cmd_check(mid):
+    # 動いている途中でユーザーが終了日時を変えた時：ブラウザに持たせた JavaScript の日時も直すまで、次の1点へ進ませない（2026-12-29）
+    ov = load(D + 'end_override.json', {})
+    if mid in (ov.get('ids') or []) and not os.path.exists(D + 'end_override.ok'):
+        f, t = ov['from'], ov['to']
+        print('STOP（一時停止。この商品は飛ばさない）ユーザーが終了日時を %s %s時台 に変更しました（元は %s %s時台）。ブラウザの sessionStorage／localStorage と自作の道具に固定で入れた「%s」「%s」を「%s」「%s」へ直し（入力と確認画面の照合の両方）、'
+              '直したら touch %send_override.ok を動かして、同じ商品の check からやり直してください。値段・送料・点数は変えません' % (t[0], t[1], f[0], f[1], f[0], f[1], t[0], t[1], D)); return
     lv = load(YD + 'live.json', {})
     if not lv or time.time() - (lv.get('at') or 0) > 3 * 3600:
         print('STOP 出品中の点数を先に数えてください（ヤフオクの「出品中」の画面の「○件」を読み、python3 yahoo_relist.py live <点数>）'); return
@@ -457,6 +463,11 @@ def cmd_prep(mid, title, mode, p1, p2, ymd, hour, catid='', ship=''):
         sys.exit('ERROR 題名が %d字です（65字まで）' % len(title))
     assert mode in ('auction', 'buynow', 'both')
     p1, p2, hour = int(p1), int(p2), int(hour)
+    # 動いている途中で、ユーザーが終了日時を変えた時（2026-12-29）：end_override.json の from と同じ日時なら to に差し替える
+    ov = load(D + 'end_override.json', {})
+    if mid in (ov.get('ids') or []) and [ymd, hour] == ov.get('from'):
+        ymd, hour = ov['to'][0], int(ov['to'][1])
+        print('※ 終了日時はユーザーの変更で %s %d時台にしました（予約の元の日時ではなくこちらが正しい。直さないこと）' % (ymd, hour))
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2}', ymd) and 0 <= hour <= 23
     if mode in ('auction', 'both') and p1 < YLOW:
         print('ONEYEN 開始価格が%d円より安いので出しません（1円スタートは出さない）' % YLOW); return

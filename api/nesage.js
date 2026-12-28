@@ -440,6 +440,15 @@ export default async function handler(req, res) {
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: HIDE_ROW, data: h }]) });
       return res.status(200).json({ ok: true, n: cur.length });
     }
+    // 「停止済み」にした物が、商品ページを見たらまた出ていた時：印を外して候補に戻す（2026-12-29。ラクマで売れた金サガが、メルカリで再公開されたまま隠れていた）
+    if (b.action === 'stopagain') {
+      const done = await loadStopDone();
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(x => String(x || '')).filter(x => done[x]);
+      if (!ids.length) return res.status(404).json({ ok: false, error: '停止済みの物が見つかりません' });
+      ids.forEach(x => { delete done[x]; });
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: STOPDONE_ROW, data: { done } }]) });
+      return res.status(200).json({ ok: true, n: ids.length });
+    }
     // Mac（stop_push.py）が送る、出品停止の候補。前の候補はまるごと置き換える（「止めた」印は nesageHide の st に別に残る）
     if (b.action === 'stop') {
       if (!Array.isArray(b.items)) return res.status(400).json({ ok: false, error: '候補が読めません' });
