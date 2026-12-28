@@ -102,6 +102,51 @@ async function loadHide() {
   } catch (e) { return { mr: [], rk: [], yh: [], yn: [], st: [], rn: [], yd: [] }; }
 }
 
+// 済んだ予約（値下げできた・コメントを書けた物）を、メルカリの出品一覧に重ねる（items を直接書き換え、変えた点数を返す）
+function overlayDone(items, rvs, at) {
+  let n = 0;
+  const byId = {}, byTitle = {};
+  items.forEach(x => { byId[x.id] = x; if (x.title) byTitle[x.title] = x; });
+  const snapAt = at ? new Date(at).getTime() / 1000 : 0;
+  rvs.forEach(rv => {
+    if (!(rv.status === 'done' || rv.status === 'failed') || !rv.finishedAt || rv.kind === 'del' || PICK_KINDS.includes(rv.kind)) return;
+    const t = Math.floor(new Date(rv.finishedAt).getTime() / 1000);
+    const ids = {}; (rv.items || []).forEach(x => { ids[x.title] = x.id; });
+    (rv.results || []).forEach(x => {
+      const dropped = x.after > 0 && x.after < x.before;
+      if (!(dropped || x.comment)) return;
+      const y = byId[x.id || ids[x.title]] || byTitle[x.title];
+      if (!y) return;
+      if (!(y.updated >= t)) { y.updated = t; y.handled = rv.kind === 'comment' ? 'comment' : 'nesage'; n++; }
+      if (dropped && t > snapAt && x.after < y.price) { y.price = x.after; n++; }
+    });
+  });
+  return n;
+}
+// 済んだ予約の結果を、一覧の行そのものにも書き込む。予約は KEEP 件しか残らないので、重ねるだけだと、後から予約がたくさん入った時に
+// 値段と更新日が下げる前に戻ってしまう（2026-12-28：出品停止が1点1件で入り、12/25 の100点の値下げが押し出されて「8日前に更新」と出た）
+async function persistDone(rv) {
+  if (rv.kind === 'del' || (PICK_KINDS.includes(rv.kind) && rv.kind !== 'rakuma' && rv.kind !== 'rnesage')) return;
+  const row = rv.kind === 'rnesage' ? RITEMS_ROW : ITEMS_ROW;
+  const r = await sb(`app_settings?select=data&id=eq.${row}`);
+  const it = (Array.isArray(r) && r[0] && r[0].data) || null;
+  if (!it || !Array.isArray(it.items)) return;
+  let n = 0;
+  if (rv.kind === 'rakuma' || rv.kind === 'rnesage') {
+    const byId = {}; it.items.forEach(x => { byId[x.id] = x; });
+    const t = Math.floor(new Date(rv.finishedAt).getTime() / 1000);
+    (rv.results || []).forEach(x => {
+      const y = byId[x.id];
+      if (!y || x.ok !== true) return;
+      if (rv.kind === 'rakuma') { if (y.rk !== 1) { y.rk = 1; n++; } return; }
+      if (!(x.after > 0 && x.after < x.before)) return;
+      if (!(y.dropped >= t)) { y.dropped = t; n++; }
+      if (x.after < y.price) { y.price = x.after; n++; }
+    });
+  } else n = overlayDone(it.items, [rv], it.at);
+  if (n) await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: row, data: it }]) });
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   // Mac の Chrome（メルカリの画面）から一覧を直接送る時は、合言葉を本文に入れて text/plain で届く
@@ -275,22 +320,7 @@ export default async function handler(req, res) {
           });
         } catch (e) { /* 重ねられなくても一覧はそのまま出す */ }
         try {
-          const byId = {}, byTitle = {};
-          items.forEach(x => { byId[x.id] = x; if (x.title) byTitle[x.title] = x; });
-          const snapAt = it.at ? new Date(it.at).getTime() / 1000 : 0;
-          rvs.forEach(rv => {
-            if (!(rv.status === 'done' || rv.status === 'failed') || !rv.finishedAt || rv.kind === 'del' || PICK_KINDS.includes(rv.kind)) return;
-            const t = Math.floor(new Date(rv.finishedAt).getTime() / 1000);
-            const ids = {}; (rv.items || []).forEach(x => { ids[x.title] = x.id; });
-            (rv.results || []).forEach(x => {
-              const dropped = x.after > 0 && x.after < x.before;
-              if (!(dropped || x.comment)) return;
-              const y = byId[x.id || ids[x.title]] || byTitle[x.title];
-              if (!y) return;
-              if (!(y.updated >= t)) { y.updated = t; y.handled = rv.kind === 'comment' ? 'comment' : 'nesage'; }
-              if (dropped && t > snapAt && x.after < y.price) y.price = x.after;
-            });
-          });
+          overlayDone(items, rvs, it.at);
         } catch (e) { /* 重ねられなくても一覧はそのまま出す */ }
         // いいねの数（lk）を重ね、公開停止中でどこでも売れていない物（paused）を別に返す（再出品タブだけで使う）。
         // 再出品の予約に入った物・再出品できた物・今メルカリで出品中の物は paused から外す。
@@ -717,6 +747,9 @@ export default async function handler(req, res) {
       const prevRk = {};
       (prev.items || []).forEach(x => { if (x && x.rk !== undefined) prevRk[x.id] = x.rk; });
       items.forEach(x => { if (prevRk[x.id] !== undefined) x.rk = prevRk[x.id]; });
+      // コメントだけではメルカリの更新日が変わらないので、このアプリでコメント・値下げした日（handled つき）は新しい一覧にも引き継ぐ
+      const prevHd = {}; (prev.items || []).forEach(x => { if (x && x.handled) prevHd[x.id] = x; });
+      items.forEach(x => { const p = prevHd[x.id]; if (p && p.updated > x.updated) { x.updated = p.updated; x.handled = p.handled; } });
       const nd = { items, at: nowIso() };
       if (prev.rkAt) nd.rkAt = prev.rkAt;
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: ITEMS_ROW, data: nd }]) });
@@ -869,6 +902,7 @@ export default async function handler(req, res) {
         if (ok.length) await addStopDone(ok);
       }
       await save(d);
+      try { await persistDone(r); } catch (e) { /* 書けなくても、残っている予約から重ねて出る */ }
       return res.status(200).json({ ok: true });
     }
     return res.status(400).json({ ok: false, error: '不明な操作' });
