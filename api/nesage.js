@@ -563,7 +563,7 @@ export default async function handler(req, res) {
       }
       if (isYh) {
         if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
-        if (items.length > 30) return res.status(400).json({ ok: false, error: 'ヤフオクへは1回に30点までです' });
+        if (items.length > 50) return res.status(400).json({ ok: false, error: 'ヤフオクへは1回に50点までです' }); // 12/28 ユーザー「まとめて50点まで」
         if (items.some(x => !(Number.isInteger(x.nprice) && x.nprice >= 1 && x.nprice <= 9999999))) return res.status(400).json({ ok: false, error: 'ヤフオクの値段を確かめてください（1〜9,999,999円）' });
         if (items.some(x => !(Number.isInteger(x.nbuy) && x.nbuy >= 0 && x.nbuy <= 9999999))) return res.status(400).json({ ok: false, error: '即決価格を確かめてください（1〜9,999,999円、なしは空欄）' });
         if (items.some(x => x.nbuy > 0 && x.nbuy < x.nprice)) return res.status(400).json({ ok: false, error: '即決価格は、現在価格と同じかそれより高くしてください' });
@@ -584,7 +584,7 @@ export default async function handler(req, res) {
       }
       if (isYn) {
         if (!items) return res.status(400).json({ ok: false, error: '選んだ商品が読めません' });
-        if (items.length > 30) return res.status(400).json({ ok: false, error: 'ヤフオクへは1回に30点までです' });
+        if (items.length > 50) return res.status(400).json({ ok: false, error: 'ヤフオクへは1回に50点までです' }); // 12/28 ユーザー「まとめて50点まで」
         if (new Set(items.map(x => x.id)).size !== items.length) return res.status(400).json({ ok: false, error: '同じ商品が2回入っています' });
         if (items.some(x => !x.ship)) return res.status(400).json({ ok: false, error: '送料を選び直してください' });
         if (items.some(x => !x.mode)) return res.status(400).json({ ok: false, error: '出し方（オークション・定額・両方）を選んでください' });
@@ -868,8 +868,8 @@ export default async function handler(req, res) {
       const now = Date.now();
       // ヤフオク再出品の一覧が12時間より古ければ、Mac に作り直しを頼む（2026-12-20 ユーザー「今後はならないようにね」：12/16 の一覧のままで、12/18 に終わった物が入っていなかった）
       if (!d.yrefreshWanted && (!d.yAt || now - new Date(d.yAt).getTime() > 12 * 3600 * 1000)) d.yrefreshWanted = nowIso();
-      // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時
-      d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
+      // 止まった「実行中」は失敗にする：1時間＋1点につき1分（100点の予約は2時間40分）たっても終わらない時。ヤフオクの出品は1点に約2分半かかるので1点3分で数える（50点で3時間半。2026-12-28）
+      d.reservations.forEach(r => { if (r.status === 'running' && now - new Date(r.startedAt) > (60 + (Number(r.count) || 0) * (r.kind === 'ynew' || r.kind === 'yahoo' ? 3 : 1)) * 60 * 1000) { r.status = 'failed'; r.finishedAt = nowIso(); r.note = '途中で止まりました（Mac の許可待ち・Chrome の不具合など）'; } });
       // 予定より30分以上遅れた予約は動かさない（Mac が眠っていた時に、思わぬ時間に始まらないように）
       // 2026-12-15：前の予約が長く動いていて待たされた分は数えない（ラクマ値下げ50点の後ろで、メルカリ値下げ100点が「30分遅れ」で取り消された）。
       // 何かが動いている間は取り消さない。数え始めは「予定の時刻」と「前の予約が終わった時刻」の遅い方

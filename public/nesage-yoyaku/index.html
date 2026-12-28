@@ -1757,7 +1757,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   };
 
   // ---- ヤフオク再出品 ----
-  var YSUM=null, YITEMS=[], YAT=null, YLIVE=null, YLIM=100, YLOWN=0, YLOW=1000, YSEL={}, YP={}, YB={}, yhShown=30, YMAX=30, YHBUSY=false, yhDays=7, yhHour=22, yhQs='';
+  var YSUM=null, YITEMS=[], YAT=null, YLIVE=null, YLIM=100, YLOWN=0, YLOW=1000, YSEL={}, YP={}, YB={}, yhShown=30, YMAX=50, YHBUSY=false, yhDays=7, yhHour=22, yhQs='';
   try{ var ys=JSON.parse(localStorage.getItem('nesageYh')||'null'); if(ys&&ys.days>=1&&ys.days<=7&&ys.hour>=0&&ys.hour<=23){ yhDays=Math.floor(ys.days); yhHour=Math.floor(ys.hour); } }catch(e){}
   var WD=['日','月','火','水','木','金','土'];
   function yhJst(n){ var d=new Date(Date.now()+9*3600000+n*86400000); return {y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate(),w:d.getUTCDay()}; }
@@ -1859,7 +1859,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
     return '<span class="s2">落札者なしで終わった '+s.total+'点のうち、出していない物：'+ks.map(function(k){ return esc(k)+' '+o[k]+'点'; }).join('・')+'</span>'; }
   function yhLoad(){ return api('GET',null,'?yitems=1').then(function(j){ YSUM=j.sum||null; YITEMS=(j.items||[]).filter(function(x){return !(x.mode==='auction'&&(x.start||0)<YLOW);}); YLOWN=(j.low||0)+((j.items||[]).length-YITEMS.length); YAT=j.at||null; YLIVE=(typeof j.live==='number')?j.live:null; YLIM=j.limit||100; setHide('yh',j.hide); yhRender(); },function(e){ $('yhList').hidden=false; $('yhList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('yhQ').oninput=function(){ yhQs=$('yhQ').value||''; yhShown=30; $('yhQmsg').textContent=''; yhRender(); };
-  bulkBar({k:'yh',ns:[5,10,20,30],max:YMAX,sel:YSEL,vis:yhVisible,pk:yhPicked,min:function(x){return x.mode==='auction'?YLOW:1;},base:yhPrev,setP:function(x,v,f){ YP[x.id]=v; if(x.mode==='auction'){ if(x.buy>0) YB[x.id]=String(f(x.buy)); else delete YB[x.id]; } },resetP:function(x){ delete YP[x.id]; delete YB[x.id]; },np:function(){return yhPicked().length;},grow:function(i){ if(i>=yhShown) yhShown=Math.ceil((i+1)/30)*30; },render:function(){ yhRender(); }});
+  bulkBar({k:'yh',ns:[5,10,20,50],max:YMAX,sel:YSEL,vis:yhVisible,pk:yhPicked,min:function(x){return x.mode==='auction'?YLOW:1;},base:yhPrev,setP:function(x,v,f){ YP[x.id]=v; if(x.mode==='auction'){ if(x.buy>0) YB[x.id]=String(f(x.buy)); else delete YB[x.id]; } },resetP:function(x){ delete YP[x.id]; delete YB[x.id]; },np:function(){return yhPicked().length;},grow:function(i){ if(i>=yhShown) yhShown=Math.ceil((i+1)/30)*30; },render:function(){ yhRender(); }});
   $('yhYmd').onchange=function(){ yhDays=$('yhYmd').selectedIndex+1; };
   $('yhHour').onchange=function(){ yhHour=+$('yhHour').value; };
   $('yhGo').onclick=function(){
@@ -1898,7 +1898,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   // ===== ヤフオク新規出品（2026-12-16 ユーザー「メルカリに出している物を、ヤフオクに新しく出品したい」）=====
   // 「ヤフオク」タブの中の「新規出品」。出し方（オークション／定額／両方）と金額を物ごとに決め、終了日時は全体で1つ。
   // 実際の出品は Mac が行う（手順は scheduled-tasks/mercari-nesage-poll/yahoo_new.md）。一覧は Mac が「売れていない・ヤフオクに無い」と確かめた物だけ
-  var YN=[], YNAT=null, YNWAIT=0, YNLIVEAT=null, YNSEL={}, YNP={}, YNB={}, YNM={}, YNDEF='buynow', ynShown=30, YNMAX=30, YNBUSY=false, ynQs='', ynDays=yhDays, ynHr=yhHour;
+  var YN=[], YNAT=null, YNWAIT=0, YNLIVEAT=null, YNSEL={}, YNP={}, YNB={}, YNM={}, YNDEF='buynow', ynShown=30, YNMAX=50, YNBUSY=false, ynQs='', ynDays=yhDays, ynHr=yhHour;
   try{ var yns=JSON.parse(localStorage.getItem('nesageYn')||'null'); if(yns&&yns.days>=1&&yns.days<=7&&yns.hour>=0&&yns.hour<=23){ ynDays=Math.floor(yns.days); ynHr=Math.floor(yns.hour); } }catch(e){}
   var YNN={auction:'オークション',buynow:'定額',both:'両方'};
   function ynBuildDates(){
@@ -1985,7 +1985,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   function ynLoad(){ return api('GET',null,'?ynitems=1').then(function(j){ YN=j.items||[]; YNAT=j.at||null; YNWAIT=j.wait||0; YNLIVEAT=j.liveAt||null; YLIVE=(typeof j.live==='number')?j.live:null; YLIM=j.limit||100; setHide('yn',j.hide); ynRender(); },function(e){ $('ynList').hidden=false; $('ynList').innerHTML='<div class="empty">読み込めませんでした（'+esc(e.message)+'）</div>'; }); }
   $('ynSort').onchange=function(){ ynShown=30; ynRender(); };
   $('ynQ').oninput=function(){ ynQs=$('ynQ').value||''; ynShown=30; $('ynQmsg').textContent=''; ynRender(); };
-  bulkBar({k:'yn',ns:[5,10,20,30],max:YNMAX,sel:YNSEL,vis:ynVisible,pk:ynPicked,min:function(x){return ynMd(x)==='buynow'?1:YLOW;},base:function(x){return x.price;},setP:function(x,v){ YNP[x.id]=v; },resetP:function(x){ delete YNP[x.id]; delete YNB[x.id]; },undoT:'メルカリの値段',np:function(){return ynPicked().length;},grow:function(i){ if(i>=ynShown) ynShown=Math.ceil((i+1)/30)*30; },render:function(){ ynRender(); }});
+  bulkBar({k:'yn',ns:[5,10,20,50],max:YNMAX,sel:YNSEL,vis:ynVisible,pk:ynPicked,min:function(x){return ynMd(x)==='buynow'?1:YLOW;},base:function(x){return x.price;},setP:function(x,v){ YNP[x.id]=v; },resetP:function(x){ delete YNP[x.id]; delete YNB[x.id]; },undoT:'メルカリの値段',np:function(){return ynPicked().length;},grow:function(i){ if(i>=ynShown) ynShown=Math.ceil((i+1)/30)*30; },render:function(){ ynRender(); }});
   // まとめて：選んだ物ぜんぶに同じ出し方を付ける（これから選ぶ物の初めの形にもなる）
   [].forEach.call($('ynAll').children,function(b){ b.onclick=function(){ var m=b.getAttribute('data-m'); YNDEF=m; var p=ynPicked(); p.forEach(function(x){ YNM[x.id]=m; }); onOnly($('ynAll'),b); $('ynQmsg').textContent=p.length?'選んだ '+p.length+'点を「'+YNN[m]+'」にしました。':'これから選ぶ物は「'+YNN[m]+'」で始まります。'; ynRender(); }; });
   $('ynShAll').innerHTML=ynShOpt(YNSHDEF);
