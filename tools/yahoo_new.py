@@ -521,6 +521,14 @@ def cmd_done(mid, aid):
         json.dump(lv, open(YD + 'live.json', 'w'))
         print('ヤフオクの出品中 %d点（あと %d点）' % (lv['n'], max(0, YLIMIT - lv['n'])))
     print('控えました（新規出品済み %d点）' % len(done))
+    # 値下げ&出品アプリの「結果」で、出し終わった物から順に商品ページを開けるように知らせる（2026-12-28）。
+    # 送れなくても出品と控えには影響しない。次の1点の時に、最近の分をまとめて送り直す
+    try:
+        from nesage_push import api
+        recent = sorted(done.items(), key=lambda t: t[1].get('at', ''))[-60:]
+        api('POST', {'action': 'yndone', 'done': {k: {'aid': v['aid'], 'at': v['at'].replace(' ', 'T') + ':59+09:00'} for k, v in recent}})
+    except BaseException as e:  # noqa: BLE001
+        print('アプリへの知らせは送れませんでした（出品はできています）:', str(e)[:80])
 
 
 if __name__ == '__main__':

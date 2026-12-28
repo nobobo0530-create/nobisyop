@@ -12,6 +12,7 @@ const ROW = 'nesage';
 const ITEMS_ROW = 'nesageItems'; // Mac が読んだ出品一覧（選んで値下げする時の候補）
 const YITEMS_ROW = 'nesageYItems'; // Mac が読んだ、ヤフオクで落札者なしで終わった物の一覧（再出品の候補）
 const YNITEMS_ROW = 'nesageYnItems'; // Mac が読んだ、メルカリに出している物のうち、ヤフオクに新しく出せる物の一覧（ヤフオク新規出品の候補。2026-12-16）
+const YNDONE_ROW = 'nesageYnDone'; // ヤフオク新規出品で、出し終わった物 {メルカリid: {aid, at}}。予約が終わる前でも、出せた物から順に商品ページを開けるように（2026-12-28 ユーザー「出品済みのものはタイトル押したらページに飛ぶように」）。予約の行とは分けて、書き込みがぶつからないようにする
 const RITEMS_ROW = 'nesageRItems'; // Mac が読んだ、ラクマで今出品中の一覧（ラクマの値下げの候補）
 const RID = /^[0-9a-f]{32}$/;
 const YDITEMS_ROW = 'nesageYdItems'; // Mac が読んだ、ヤフオクで今出品中の一覧（ヤフオクの値下げの候補。同じ物のメルカリの値段つき。2026-12-19）
@@ -346,7 +347,17 @@ export default async function handler(req, res) {
       }
       let usage = null;
       try { const r = await sb(`app_settings?select=data&id=eq.${USAGE_ROW}`); usage = (Array.isArray(r) && r[0] && r[0].data) || null; } catch (e) { /* 読めなくても予約は出す */ }
-      return res.status(200).json({ ok: true, ...(await load()), usage, now: nowIso() });
+      const d0 = await load();
+      // 実行中・途中で止まったヤフオク新規出品：もう出し終わった物（その予約が始まった後の物だけ）を prog に付ける
+      const yn0 = d0.reservations.filter(r => r.kind === 'ynew' && r.startedAt && !(r.results || []).length && (r.status === 'running' || r.status === 'failed'));
+      if (yn0.length) {
+        try {
+          const r = await sb(`app_settings?select=data&id=eq.${YNDONE_ROW}`);
+          const dn = ((Array.isArray(r) && r[0] && r[0].data) || {}).done || {};
+          yn0.forEach(rv => { rv.prog = {}; (rv.items || []).forEach(x => { const v = dn[x.id]; if (v && new Date(v.at) >= new Date(rv.startedAt)) rv.prog[x.id] = v.aid; }); });
+        } catch (e) { /* 読めなくても予約は出す */ }
+      }
+      return res.status(200).json({ ok: true, ...d0, usage, now: nowIso() });
     }
     if (req.method !== 'POST') return res.status(405).json({ ok: false });
     const b = req.body || {};
@@ -371,6 +382,21 @@ export default async function handler(req, res) {
       if (!note.title) return res.status(400).json({ ok: false, error: '題がありません' });
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: NOTE_ROW, data: note }]) });
       return res.status(200).json({ ok: true });
+    }
+    // Mac（yahoo_new.py done）が1点出し終わるたびに送る。{done:{メルカリid:{aid, at}}}。同じ物は新しい方で置き換え、新しい300点だけ残す
+    if (b.action === 'yndone') {
+      const r = await sb(`app_settings?select=data&id=eq.${YNDONE_ROW}`);
+      const all = { ...(((Array.isArray(r) && r[0] && r[0].data) || {}).done || {}) };
+      let n = 0;
+      Object.entries(b.done && typeof b.done === 'object' ? b.done : {}).slice(0, 300).forEach(([mid, v]) => {
+        const at = new Date((v && v.at) || '');
+        if (!/^m\d{6,}$/.test(mid) || !v || !YID.test(String(v.aid || '')) || isNaN(at.getTime())) return;
+        all[mid] = { aid: String(v.aid), at: at.toISOString() }; n++;
+      });
+      if (!n) return res.status(400).json({ ok: false, error: '出し終わった物が読めません' });
+      const keep = {}; Object.keys(all).sort((x, y) => (all[y].at > all[x].at ? 1 : -1)).slice(0, 300).forEach(k => { keep[k] = all[k]; });
+      await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: YNDONE_ROW, data: { done: keep } }]) });
+      return res.status(200).json({ ok: true, n });
     }
     if (b.action === 'pushSub' || b.action === 'pushDel') {
       const r = await sb(`app_settings?select=data&id=eq.${PUSH_ROW}`);
