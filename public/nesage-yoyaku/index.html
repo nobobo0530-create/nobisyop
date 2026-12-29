@@ -251,6 +251,7 @@ button.go:disabled,.bar button.go:disabled{opacity:1;background:var(--line);colo
 .statline .ng{color:var(--red)}
 .qline{font-size:13px;font-weight:800;margin-top:8px}
 .ngh{font-size:13px;font-weight:800;color:var(--red);margin-top:10px}
+.frh{font-size:13px;font-weight:800;margin-top:8px}
 .pill.cancelled{background:var(--seg);color:var(--sub)}
 .rsum{font-size:14px;font-weight:700;margin-top:8px}
 .rv details summary{font-size:13px;color:var(--accent);font-weight:700;margin-top:8px;cursor:pointer}
@@ -967,7 +968,10 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
       var nit={}; (r.items||[]).forEach(function(x){ nit[x.id]=x; });
       var nl=function(x){ return x.aid?'<a class="t" href="https://auctions.yahoo.co.jp/jp/auction/'+esc(x.aid)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>':'<span class="t">'+esc(x.title)+'</span>'; };
       var nf=function(x){ var it=nit[x.id]; return it&&it.mode?ynFormTxt(it.mode,it.nprice,it.nbuy)+(x.price>0&&x.price!==it.nprice&&x.price!==it.nbuy?'（出した金額 '+yen(x.price)+'）':''):(x.price>0?yen(x.price):''); };
-      if(res.length) h+='<div class="rsum">'+T.ok+'点をヤフオクに出品しました'+ngs('出せなかった物')+'</div>'+resBlock(res.map(function(x){
+      // 送料無料（こちらが払う）で出した物だけを先にまとめて出す（2026-12-29 ユーザー「終わった後に、送料無料にしたものだけ、値下げアプリに表示して」）
+      var fr=res.filter(function(x){ var it=nit[x.id]||{}; return x.ok&&/^f/.test(it.ship||''); });
+      var frh=fr.length?'<div class="frh">送料無料で出した物（'+fr.length+'点・送料はこちらの負担）</div><ul class="res rkres">'+fr.map(function(x){ return '<li>'+nl(x)+'<div class="p">'+esc(nf(x))+'<br>'+esc(ynShTxt(nit[x.id].ship))+'</div></li>'; }).join('')+'</ul>':'';
+      if(res.length) h+='<div class="rsum">'+T.ok+'点をヤフオクに出品しました'+ngs('出せなかった物')+'</div>'+frh+resBlock(res.map(function(x){
           var it=nit[x.id]||{}, u=(x.url&&/^https:\/\/auctions\.yahoo\.co\.jp\/jp\/auction\//.test(x.url))?x.url:(x.aid?'https://auctions.yahoo.co.jp/jp/auction/'+x.aid:''), ul=u?' <a href="'+esc(u)+'" target="_blank" rel="noopener">ヤフオクで見る</a>':'';
           return '<li>'+nl(x)+'<div class="p">'+(it.price?'メルカリ '+yen(it.price)+' → ':'')+esc(nf(x))+'　'+(x.ok?'<span class="okt">✓ 出品しました</span>'+ul:'<span class="ngt">✗ '+esc(x.why||'出品できませんでした')+'</span>')+'</div></li>'; }),res.map(noOk));
       else h+=pend('ヤフオクに出す物',function(x){ return '<li>'+nl({aid:pg[x.id],title:x.title})+'<div class="p">'+(pg[x.id]?'<span class="okt">✓ 出品しました</span>':'')+(x.price?'メルカリ '+yen(x.price)+' → ':'')+esc(ynFormTxt(x.mode,x.nprice,x.nbuy))+(x.ship?'<br>'+esc(ynShTxt(x.ship)):'')+'</div></li>'; });
