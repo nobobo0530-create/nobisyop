@@ -14477,6 +14477,11 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
           {note}
         </div>
         {reason && <div style={{fontSize:11,color:'#2563eb',marginTop:2,wordBreak:'break-all'}}>{reason}</div>}
+        {/* 2026-12-30 仕入れたヤフオクのページを開いて確かめる（押しても紐付けは走らせない）。分けた1点は分割前の番号で開く */}
+        {photoAidOf(it) && (
+          <a href={`https://page.auctions.yahoo.co.jp/jp/auction/${photoAidOf(it)}`} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+            style={{display:'inline-flex',alignItems:'center',minHeight:36,padding:'0 14px',marginTop:6,borderRadius:99,border:'1.5px solid #fca5a5',background:'#fff',color:'#b91c1c',fontWeight:800,fontSize:12,textDecoration:'none',touchAction:'manipulation'}}>ヤフオクで見る ↗</a>
+        )}
       </div>
       <div style={{flexShrink:0,fontSize:11,fontWeight:800,color:'#2563eb',border:'1.5px solid #2563eb',borderRadius:99,padding:'4px 10px'}}>紐付け</div>
     </div>
