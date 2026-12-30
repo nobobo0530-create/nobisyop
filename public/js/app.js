@@ -8203,7 +8203,7 @@ const InventoryTab = () => {
   //  ・選んだしぼり込みと並びは端末に覚える。一括承認は作らない（1件ずつ写真を見て押す）
   //  ・クラウドとの最新照合（下の linkCheckKey）は今までどおり「しぼり込む前の先頭10件」のまま＝読み込み量は変えない
   const LINK_FILTER_DEFAULT = { conf:'all', cand:'all', plat:'all', quick:false, sort:'date' };
-  const [linkFilter, setLinkFilterRaw] = React.useState(() => { try { return { ...LINK_FILTER_DEFAULT, ...(JSON.parse(localStorage.getItem('nobushop_prop_link_filter') || '{}') || {}) }; } catch (e) { return { ...LINK_FILTER_DEFAULT }; } });
+  const [linkFilter, setLinkFilterRaw] = React.useState(() => { try { const o = JSON.parse(localStorage.getItem('nobushop_prop_link_filter') || '{}') || {}; return { ...LINK_FILTER_DEFAULT, sort: o.sort === 'conf' ? 'conf' : 'date' }; } catch (e) { return { ...LINK_FILTER_DEFAULT }; } });   // 2026-12-30 覚えるのは並び順だけ。しぼり込みが残って46件隠れ「確認待ちに入ってこない」となったため、開くたびに全部出す
   const [linkLimit, setLinkLimit] = React.useState(MAIL_LINK_PAGE);
   const setLinkFilter = (patch) => { setLinkLimit(MAIL_LINK_PAGE); setLinkFilterRaw(p => { const n = { ...p, ...patch }; try { localStorage.setItem('nobushop_prop_link_filter', JSON.stringify(n)); } catch (e) {} return n; }); };
   const [linkFilterOpen, setLinkFilterOpen] = React.useState(false);

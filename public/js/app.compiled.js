@@ -1,4 +1,4 @@
-/*APP_SRC_SHA256:e390b9b2cb4e7783c3fb3b5b19f00c74b2477b8f184339b81379c8c871b1e1e2*/
+/*APP_SRC_SHA256:7021404bc14c7ef7643458721d6b844713bb7bb99840e5e7435f2bc65d71660d*/
 // ============================================================
 // ★ 日本語の変換が途中で切れないようにする（2026-12-05 ユーザー：「変換できなくなるバグが多すぎる。絶対ならないようにして」）
 //   原因：文字を打つたびに画面全体（在庫の一覧など）を描き直すため、iPhone の変換中の文字が確定・消去されてしまう。
@@ -1102,7 +1102,8 @@ const proposalsLinkOpen=proposalsShown.filter(pr=>pr.type==='saleLink'||pr.type=
 // 2026-12-13 売上の紐付け（確認待ち）：しぼり込み・並び替え・12件ずつ表示・候補は1つ目だけ開く・写真を並べて見比べ
 //  ・選んだしぼり込みと並びは端末に覚える。一括承認は作らない（1件ずつ写真を見て押す）
 //  ・クラウドとの最新照合（下の linkCheckKey）は今までどおり「しぼり込む前の先頭10件」のまま＝読み込み量は変えない
-const LINK_FILTER_DEFAULT={conf:'all',cand:'all',plat:'all',quick:false,sort:'date'};const[linkFilter,setLinkFilterRaw]=React.useState(()=>{try{return{...LINK_FILTER_DEFAULT,...(JSON.parse(localStorage.getItem('nobushop_prop_link_filter')||'{}')||{})};}catch(e){return{...LINK_FILTER_DEFAULT};}});const[linkLimit,setLinkLimit]=React.useState(MAIL_LINK_PAGE);const setLinkFilter=patch=>{setLinkLimit(MAIL_LINK_PAGE);setLinkFilterRaw(p=>{const n={...p,...patch};try{localStorage.setItem('nobushop_prop_link_filter',JSON.stringify(n));}catch(e){}return n;});};const[linkFilterOpen,setLinkFilterOpen]=React.useState(false);const[moreCandOpen,setMoreCandOpen]=React.useState({});// 2つ目からの候補を開いている提案 {提案id: true}
+const LINK_FILTER_DEFAULT={conf:'all',cand:'all',plat:'all',quick:false,sort:'date'};const[linkFilter,setLinkFilterRaw]=React.useState(()=>{try{const o=JSON.parse(localStorage.getItem('nobushop_prop_link_filter')||'{}')||{};return{...LINK_FILTER_DEFAULT,sort:o.sort==='conf'?'conf':'date'};}catch(e){return{...LINK_FILTER_DEFAULT};}});// 2026-12-30 覚えるのは並び順だけ。しぼり込みが残って46件隠れ「確認待ちに入ってこない」となったため、開くたびに全部出す
+const[linkLimit,setLinkLimit]=React.useState(MAIL_LINK_PAGE);const setLinkFilter=patch=>{setLinkLimit(MAIL_LINK_PAGE);setLinkFilterRaw(p=>{const n={...p,...patch};try{localStorage.setItem('nobushop_prop_link_filter',JSON.stringify(n));}catch(e){}return n;});};const[linkFilterOpen,setLinkFilterOpen]=React.useState(false);const[moreCandOpen,setMoreCandOpen]=React.useState({});// 2つ目からの候補を開いている提案 {提案id: true}
 const[otherWayOpen,setOtherWayOpen]=React.useState({});// 「ほかの方法」を開いている提案 {提案id: true}
 const[propZoom,setPropZoom]=React.useState(null);// 大きく見ている写真 {url} か {photo}
 const[salePhotoErr,setSalePhotoErr]=React.useState({});// 売れた商品の写真が読めなかった提案
