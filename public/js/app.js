@@ -12181,6 +12181,10 @@ const InventoryTab = () => {
               };
               const mateCnt = { listed: 0, unlisted: 0, sold: 0 };
               mates.forEach(m => { mateCnt[mateState(m)]++; });
+              // 2026-12-30 まとめの中の1つが、それ自体「15点まとめ」の時：この枠の中からも、何点にでも分けられるようにする（写真の横の「分割登録」と同じ動き）
+              const canSplitMate = (m) => mateState(m) !== 'sold' && (Number(m.purchasePrice) || 0) > 1;
+              const startSplitFromMate = (m) => { setBundleReprice(null); if (m.id !== selected.id) setSelected(m); setSplitProposalId(null); startSplitFromDetail(m); };
+              const mateSplitBtn = {flexShrink:0,minHeight:38,padding:'0 10px',border:'1px solid #94a3b8',borderRadius:8,background:'#f8fafc',color:'#334155',fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'};
               return (
                 <div style={{marginTop:14,padding:'12px 14px',background:'#eef2ff',
                   border:'1px solid #c7d2fe',borderRadius:12}}>
@@ -12255,19 +12259,20 @@ const InventoryTab = () => {
                                 <input type="text" value={nameDraft(m)} placeholder="題名"
                                   onChange={e => { const v = e.target.value; setBundleReprice(prev => prev ? { ...prev, names: { ...(prev.names || {}), [m.id]: v } } : prev); }}
                                   style={{width:'100%',boxSizing:'border-box',fontSize:16,padding:'6px 8px',minHeight:38,border:'1px solid #c7d2fe',borderRadius:8,color:'#1e1b4b',background:'#fff'}}/>
-                                <div style={{display:'flex',alignItems:'center',gap:6,marginTop:6}}>
+                                <div style={{display:'flex',alignItems:'center',gap:4,marginTop:6}}>
                                   <button type="button" onClick={() => setBundleReprice(prev => prev ? { ...prev, photoOpen: open ? null : m.id } : prev)}
-                                    style={{flexShrink:0,minHeight:38,padding:'0 10px',border:'1px solid #a5b4fc',borderRadius:8,background: open ? '#e0e7ff' : '#fff',color:'#4338ca',fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>
+                                    style={{flexShrink:0,minHeight:38,padding:'0 7px',border:'1px solid #a5b4fc',borderRadius:8,background: open ? '#e0e7ff' : '#fff',color:'#4338ca',fontSize:12,fontWeight:700,cursor:'pointer',touchAction:'manipulation'}}>
                                     🖼 写真{ph.length ? `（${ph.length}）` : ''}
                                   </button>
                                   {m.status === 'sold' && <span style={{fontSize:10,color:'#b45309'}}>売却済み</span>}
+                                  {canSplitMate(m) && <button type="button" onClick={() => startSplitFromMate(m)} style={{...mateSplitBtn,padding:'0 7px'}}>✂️ 分割</button>}
                                   <span style={{flex:1}}/>
                                   <span style={{fontSize:13,color:'#4338ca',fontWeight:700,flexShrink:0}}>¥</span>
                                   <input type="text" inputMode="numeric" value={rp.draft[m.id] ?? ''}
                                     onChange={e => changeBundleReprice(m.id, e.target.value)}
                                     onFocus={e => { try { e.target.select(); } catch(_e) {} }}
-                                    style={{width:96,flexShrink:0,boxSizing:'border-box',fontSize:16,fontWeight:700,textAlign:'right',
-                                      padding:'6px 8px',minHeight:38,border:'1.5px solid #a5b4fc',borderRadius:8,color:'#1e1b4b',background:'#fff'}}/>
+                                    style={{width:84,minWidth:0,flexShrink:1,boxSizing:'border-box',fontSize:16,fontWeight:700,textAlign:'right',
+                                      padding:'6px 6px',minHeight:38,border:'1.5px solid #a5b4fc',borderRadius:8,color:'#1e1b4b',background:'#fff'}}/>
                                 </div>
                               </div>
                             </div>
@@ -12359,6 +12364,7 @@ const InventoryTab = () => {
                             送料 ¥{formatMoney(bt.shipOf(m))} 込
                           </div>
                         )}
+                        {canSplitMate(m) && <button type="button" onClick={(e) => { e.stopPropagation(); startSplitFromMate(m); }} style={{...mateSplitBtn,marginTop:4}}>✂️ 分割</button>}
                       </div>
                     </div>
                   ))}
