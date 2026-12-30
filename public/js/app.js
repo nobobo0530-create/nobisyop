@@ -3348,6 +3348,11 @@ const IosSegmented = ({ options, value, onChange }) => (
 //  行ごとの数は今までどおり（開いた先の件数と同じ）。合計だけ、同じ売上を二重に数えない：
 //   ・Claudeの確認待ち（売上の紐付け）に出ている売上は「売上の未紐付け」と同じ売上なので1回だけ
 //   ・未紐付けと送料未入力の両方に当たる売上も1回だけ
+// 未紐付けの売上のうち、確認待ちのカード（保留も含む）がまだ無い物
+const unlinkedNoCardOf = (data) => {
+  const has = new Set((data.claudeProposals || []).filter(pr => pr && (pr.type === 'saleLink' || pr.type === 'bundleSale') && (pr.status === 'open' || pr.status === 'held')).map(pr => pr.saleId));
+  return (data.sales || []).filter(sl => sl.needsLink && !sl.inventoryId && !has.has(sl.id));
+};
 const computeTodoCounts = (data) => {
   const inv = data.inventory || [];
   const dupN = {};
@@ -3374,6 +3379,9 @@ const computeTodoCounts = (data) => {
   c.salesTotal = salesIds.size;                                                    // 売上タブで片づける売上（重なりは1回）
   c.unlinkedInProposals = unlinkedS.filter(sl => propSaleIds.has(sl.id)).length;   // 確認待ちにも出ている未紐付け
   c.total = c.inventoryTotal + [...salesIds].filter(id => !propSaleIds.has(id)).length;
+  // 2026-12-30 確認待ちは端末に保存しないので、クラウドを読むまで空。その間も行を消さない（ユーザー「なんでホームの確認待ちにないんだ」）
+  c.proposalsLoaded = (data.claudeProposals || []).length > 0;
+  c.unlinkedNoCard = c.proposalsLoaded ? unlinkedNoCardOf(data).length : 0;
   return c;
 };
 // ホームの「やること」：iOS設定アプリ風のグループリスト
@@ -3389,7 +3397,7 @@ const HOME_TASK_ROWS = [
 ];
 const HomeTodoList = ({ counts, subs, onOpen }) => {
   // 確認待ちが0件でも保留が残っていれば行を出す（保留は「やること」の合計には入れない）
-  const rows = HOME_TASK_ROWS.filter(r => (counts[r.key] || 0) > 0 || (r.key === 'claudeProposals' && (counts.claudeHeld || 0) > 0));
+  const rows = HOME_TASK_ROWS.filter(r => (counts[r.key] || 0) > 0 || (r.key === 'claudeProposals' && ((counts.claudeHeld || 0) > 0 || (counts.unlinked > 0 && counts.proposalsLoaded === false) || (counts.unlinkedNoCard || 0) > 0)));
   // 2026-12-13 合計は同じ売上を二重に数えない（computeTodoCounts の total）
   const total = counts.total != null ? counts.total : rows.reduce((a, r) => a + counts[r.key], 0);
   return (
@@ -3413,7 +3421,7 @@ const HomeTodoList = ({ counts, subs, onOpen }) => {
               <span style={{display:'block',fontSize:17,lineHeight:'22px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.label}</span>
               {subs[r.key] && <span style={{display:'block',fontSize:13,lineHeight:'18px',color:IOS_LABEL2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{subs[r.key]}</span>}
             </span>
-            <span style={{fontSize:17,color:IOS_LABEL2,fontVariantNumeric:'tabular-nums'}}>{counts[r.key]}</span>
+            <span style={{fontSize:17,color:IOS_LABEL2,fontVariantNumeric:'tabular-nums'}}>{r.key === 'claudeProposals' && counts.proposalsLoaded === false ? '…' : counts[r.key]}</span>
             <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke={IOS_LABEL3} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{flexShrink:0}}><path d="M1 1l6 6-6 6"/></svg>
             {i < rows.length - 1 && <span style={{position:'absolute',left:58,right:0,bottom:0,height:0.5,background:IOS_SEP}}/>}
           </button>
@@ -3467,7 +3475,8 @@ const HomeTab = () => {
       .sort((a, b) => ((a.type === 'saleLink' || a.type === 'bundleSale') ? 1 : 0) - ((b.type === 'saleLink' || b.type === 'bundleSale') ? 1 : 0) || String(b.payment?.date || '').localeCompare(String(a.payment?.date || '')));
     const heldN = (data.claudeProposals || []).filter(pr => pr && pr.status === 'held').length;
     const dupSub = todoCounts.unlinkedInProposals > 0 ? { unlinked: `うち${todoCounts.unlinkedInProposals}件は確認待ちと同じ` } : {};
-    if (!open.length) return heldN ? { claudeProposals: `⏸ 保留 ${heldN}件`, ...dupSub } : dupSub;
+    if (!todoCounts.proposalsLoaded) return { claudeProposals: (dbStatus === 'error' || dbStatus === 'offline') ? '読み込めていません。上の「更新」を押してください' : 'クラウドを読み込み中です', ...dupSub };
+    if (!open.length) return heldN ? { claudeProposals: `⏸ 保留 ${heldN}件`, ...dupSub } : todoCounts.unlinkedNoCard ? { claudeProposals: `まだ調べていない未紐付けが${todoCounts.unlinkedNoCard}件`, ...dupSub } : dupSub;
     const f = open[0];
     const fAmt = (f.type === 'saleLink' || f.type === 'bundleSale') ? f.sale?.price : f.payment?.amount;
     return { claudeProposals: `${f.title || ''} ¥${Math.round(Number(fAmt) || 0).toLocaleString()}${open.length > 1 ? ` ほか${open.length - 1}件` : ''}${heldN ? `（保留${heldN}）` : ''}`, ...dupSub };
@@ -10114,10 +10123,16 @@ const InventoryTab = () => {
               <button style={kindBtn('sale','', kind === 'sale')} onClick={() => setPropKindPicked('sale')}>💴 売上 ({saleCnt})</button>
             </div>
           );
+          // 2026-12-30 確認待ちのカードがまだ無い未紐付けも、ここから見に行けるようにする
+          const noCardN = proposalsAll.length ? unlinkedNoCardOf(data).length : 0;
+          const noCardBox = noCardN > 0 ? (
+            <button type="button" onClick={() => goSalesTask('unlinked')} style={{width:'100%',minHeight:48,padding:'10px 12px',borderRadius:12,border:'1.5px solid #bfdbfe',background:'#eff6ff',color:'#1e40af',fontWeight:800,fontSize:14,textAlign:'left',cursor:'pointer',touchAction:'manipulation'}}>🔗 まだ調べていない未紐付けが {noCardN}件 あります。一覧で見る ›</button>
+          ) : null;
           if (proposalsShown.length === 0) return (
             <div style={{display:'flex',flexDirection:'column',gap:12}}>
               {propTabs}
-              <div className="card" style={{padding:24,textAlign:'center',color:'#999'}}>{isHeldTab ? '保留中の提案はありません' : 'Claudeの確認待ちはありません'}</div>
+              <div className="card" style={{padding:24,textAlign:'center',color:'#999'}}>{isHeldTab ? '保留中の提案はありません' : !proposalsAll.length ? 'クラウドを読み込み中です。少し待つと出ます（出ない時はホームの「更新」を押してください）' : 'Claudeの確認待ちはありません'}</div>
+              {!isHeldTab && noCardBox}
               {linkShipEdit && <ShippingEditModal sale={linkShipEdit} data={data} setData={setData} toast={toast} onClose={() => setLinkShipEdit(null)} />}
             </div>
           );
@@ -10128,6 +10143,7 @@ const InventoryTab = () => {
             <div style={{display:'flex',flexDirection:'column',gap:12}}>
               {propTabs}
               {kindTabs}
+              {!isHeldTab && kind === 'sale' && noCardBox}
               {isHeldTab && <div style={{fontSize:12,color:'#64748b',padding:'0 2px'}}>あとで確認するために置いておく場所です。消えずに残ります。</div>}
               {(kind === 'purchase' ? purchaseCnt : saleCnt) === 0 && (
                 <div className="card" style={{padding:24,textAlign:'center',color:'#999'}}>
@@ -10400,6 +10416,12 @@ const InventoryTab = () => {
                         <option value="conf">並び：確度の高い順</option>
                       </select>
                     </div>
+                    {proposalsLinkView.length > 0 && proposalsLinkView.length < proposalsLinkOpen.length && (
+                      <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:10,padding:'8px 10px',fontSize:13,fontWeight:700,color:'#9a3412'}}>
+                        <span style={{flex:1,minWidth:150}}>しぼり込み中です。{proposalsLinkOpen.length - proposalsLinkView.length}件が隠れています</span>
+                        <button type="button" style={{...chip(false),borderColor:'#fdba74',color:'#9a3412'}} onClick={() => setLinkFilter({ ...LINK_FILTER_DEFAULT, sort: f.sort })}>全部見る</button>
+                      </div>
+                    )}
                     {f.quick && <div style={{fontSize:11,color:'#64748b',lineHeight:1.5}}>候補が1つ・写真あり・仮登録でない物だけを出しています。写真を見比べて1件ずつ押してください</div>}
                     {linkFilterOpen && (<>
                       <div style={row}><span style={lab}>確度</span>
