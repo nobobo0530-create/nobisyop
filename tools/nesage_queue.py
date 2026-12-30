@@ -26,6 +26,7 @@
       予約の一覧を見る（読むだけ）。
   python3 nesage_queue.py usage 5h=4@<resetsAt> week=31@<resetsAt> fable=38@<resetsAt>
       Claude の利用上限（get_usage の値）を値下げ&出品アプリの一番上に出す。
+      50%・70%・90% を超えた時は iPhone へ通知もする（usage_alert.py。同じ枠では1段階1回だけ）。
 
 合言葉は ~/Documents/nobushop_mail/nesage/key.txt（リポジトリには入れない）。
 """
@@ -196,6 +197,20 @@ elif cmd == 'usage':
         w.append({'label': names.get(k, 'Weekly · ' + k.capitalize()), 'pct': float(pct), 'resetsAt': reset})
     r = call('POST', {'action': 'usage', 'windows': w})
     print('OK', len(w)) if r.get('ok') else print(r)
+    # 50%・70%・90% を超えたら iPhone へ通知（2026-12-30）。送れなくても見回りは続ける
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import nesage_push
+        import usage_alert
+
+        def send(title, body):
+            call('POST', {'action': 'note', 'title': title, 'body': body})
+            return nesage_push.send_all()
+        t = usage_alert.check(w, send)
+        if t:
+            print('通知:', t)
+    except (Exception, SystemExit) as e:
+        print('使用量の通知は送れませんでした:', e)
 elif cmd == 'ynitems':
     # ヤフオク新規出品の候補を送る。ファイル: [{"id":"m…","title","price","thumb","mgmt","cat"}]
     r = call('POST', {'action': 'ynitems', 'items': json.load(open(sys.argv[2]))})
