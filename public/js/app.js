@@ -1535,14 +1535,24 @@ const normMatchText = (s) => String(s || '').normalize('NFKC').toLowerCase()
   .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}️]/gu, ' ')
   .replace(/\s+/g, ' ').trim();
 const _bigramSet = (s) => { const t = s.replace(/\s/g, ''); const set = new Set(); for (let i = 0; i < t.length - 1; i++) set.add(t.slice(i, i + 2)); return set; };
+// 出品の管理番号（メモの「管理番号260921」など）から、出品の準備をした日を読む。無ければ ''
+const listingDateOfSale = (sale) => {
+  const t = String(sale.listingMgmtNo || '') + ' ' + String(sale.listingNote || '');
+  const m = t.match(/(?:管理番号|番号)[^0-9]{0,8}(2[4-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/) || String(sale.listingMgmtNo || '').match(/(2[4-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/);
+  return m ? `20${m[1]}-${m[2]}-${m[3]}` : '';
+};
 // 売上(メールタイトル/価格/日付)に対する在庫候補をスコア順に返す。売却済み・紐付け済みの在庫は除外
+// 2026-12-30 売れた日・出品した日より後に仕入れた物は出さない（店の仕入れは記録の日が数日ずれるので、出品日には10日の余裕をみる）
 const rankLinkCandidates = (sale, inventory, linkedIds, topN = 3) => {
   const title = normMatchText(sale.mailTitle || sale.productName || '');
   const tBig = _bigramSet(title);
   const sd = sale.saleDate || '';
+  const ld = listingDateOfSale(sale);
+  const ldMax = ld ? new Date(Date.parse(ld + 'T00:00:00Z') + 10 * 86400000).toISOString().slice(0, 10) : '';
   const out = [];
   (inventory || []).forEach(it => {
     if (it.status === 'sold' || linkedIds.has(it.id)) return;
+    if (it.purchaseDate && ((sd && it.purchaseDate > sd) || (ldMax && it.purchaseDate > ldMax))) return;
     const name = normMatchText((it.brand || '') + ' ' + (it.productName || ''));
     let sim = 0;
     if (tBig.size && name) {
@@ -14347,9 +14357,17 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
 
   const candMap = React.useMemo(() => {
     const m = {};
-    shown.forEach(s => { m[s.id] = rankLinkCandidates(s, data.inventory, linkedIds, 3); });
+    // 2026-12-30 写真・番号で調べた確認待ちがある売上は、その候補だけを出す。名前だけの自動候補は、まだ調べていない売上にだけ出す（ユーザー「写真で見た感じ違うじゃん」）
+    shown.forEach(s => {
+      const pr = (data.claudeProposals || []).find(x => x && x.type === 'saleLink' && x.saleId === s.id && (x.status === 'open' || x.status === 'held'));
+      if (pr) {
+        const list = (pr.candidates || []).map(c => ({ item: (data.inventory || []).find(i => i.id === c.itemId), reason: c.reason || '' }))
+          .filter(c => c.item && c.item.status !== 'sold' && !linkedIds.has(c.item.id));
+        m[s.id] = { checked: true, note: pr.note || '', list };
+      } else m[s.id] = { checked: false, note: '', list: rankLinkCandidates(s, data.inventory, linkedIds, 3) };
+    });
     return m;
-  }, [shown.map(s => s.id).join(','), data.inventory, linkedIds]);
+  }, [shown.map(s => s.id).join(','), data.inventory, data.claudeProposals, linkedIds]);
 
   const { setFullDataRaw, dataRef } = React.useContext(AppContext);
   const [linkBusy, setLinkBusy] = React.useState(false);
@@ -14438,12 +14456,12 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
 
   const statusLabel = (st) => st === 'listed' ? '出品中' : st === 'unlisted' ? '未出品' : st || '';
 
-  const renderItemRow = (sale, it, note, key) => (
+  const renderItemRow = (sale, it, note, key, reason, thumb = 46) => (
     <div key={key} onClick={() => doLink(sale, it)}
       style={{display:'flex',gap:10,alignItems:'center',padding:'8px 8px',marginTop:6,borderRadius:10,background:'#f8fafc',border:'1px solid #e2e8f0',cursor:'pointer',touchAction:'manipulation'}}>
       {/* 2026-12-04 写真を押すと拡大（紐付けは走らせない） */}
       <div onClick={(e) => { e.stopPropagation(); if (it.photos?.[0]) setZoomPhoto({ photo: it.photos[0] }); }} style={{flexShrink:0,cursor: it.photos?.[0] ? 'zoom-in' : 'default'}}>
-        <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={46} fallback="📦" />
+        <ItemThumbnail thumbId={it.photos?.[0]?.thumbId} thumbDataUrl={it.photos?.[0]?.thumbDataUrl} size={thumb} fallback="📦" />
       </div>
       <div style={{flex:1,minWidth:0}}>
         <div style={{fontSize:12,fontWeight:700,color:'#111',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
@@ -14455,8 +14473,10 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
           <span>出品 {it.listPrice > 0 ? '¥' + formatMoney(it.listPrice) : '−'}</span>
           <span style={{background: it.status === 'listed' ? '#dcfce7' : '#f3f4f6', color: it.status === 'listed' ? '#166534' : '#555', borderRadius:99, padding:'0 6px', fontWeight:700}}>{statusLabel(it.status)}</span>
           {it.purchaseDate && <span>仕入 {it.purchaseDate}</span>}
+          {reason && it.purchasePrice > 0 && <span>¥{formatMoney(it.purchasePrice)}</span>}
           {note}
         </div>
+        {reason && <div style={{fontSize:11,color:'#2563eb',marginTop:2,wordBreak:'break-all'}}>{reason}</div>}
       </div>
       <div style={{flexShrink:0,fontSize:11,fontWeight:800,color:'#2563eb',border:'1.5px solid #2563eb',borderRadius:99,padding:'4px 10px'}}>紐付け</div>
     </div>
@@ -14509,7 +14529,8 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
         <div style={{textAlign:'center',color:'#16a34a',fontWeight:700,padding:'30px 0',fontSize:14}}>🎉 未紐付けの売上はありません</div>
       )}
       {shown.map(s => {
-        const cands = candMap[s.id] || [];
+        const cinfo = candMap[s.id] || { checked: false, note: '', list: [] };
+        const cands = cinfo.list;
         const multi = multiOpen[s.id] != null ? multiOpen[s.id] : bundleCountOfTitle(s.mailTitle) > 0;
         const q = queries[s.id] || '';
         const found = q.trim() ? searchInventoryForLink(q, data.inventory, linkedIds, 20) : [];
@@ -14549,11 +14570,12 @@ const UnlinkedSalesView = ({ data, setData, toast, onEditShipping, focusId, onBa
                 suggested={(() => { const pr = openProposalOf(s); const pc = ((pr && pr.candidates) || []).map(c => (data.inventory || []).find(i => i.id === c.itemId)).filter(Boolean); return pc.length ? pc : bundleCountOfTitle(s.mailTitle) ? [] : cands.map(c => c.item); })()}
                 onSubmit={(picks) => doMultiLink(s, picks)} onCancel={() => setMultiOpen(p => ({ ...p, [s.id]: false }))} />
             ) : (<>
-            <div style={{fontSize:11,fontWeight:700,color:'#475569',marginTop:10}}>候補の在庫（タップで紐付け）</div>
-            {cands.length === 0 && <div style={{fontSize:11,color:'#9ca3af',marginTop:4}}>近い在庫が見つかりません。下の検索で探してください。</div>}
+            <div style={{fontSize:12,fontWeight:700,color:'#475569',marginTop:10}}>{cinfo.checked ? (cands.length ? '調べて選んだ候補（タップで紐付け）' : '合う仕入れは、まだ見つかっていません') : '名前が近いだけの在庫（写真は見比べていません）'}</div>
+            {cinfo.checked && cinfo.note && <ProposalNote text={cinfo.note} />}
+            {cands.length === 0 && <div style={{fontSize:12,color:'#6b7280',marginTop:4}}>心当たりがあれば、下の検索で探してください。</div>}
             {cands.map(c => renderItemRow(s, c.item,
               (c.item.listPrice || 0) > 0 && c.item.listPrice === s.salePrice ? <span style={{color:'#b45309',fontWeight:800}}>価格一致</span> : null,
-              c.item.id))}
+              c.item.id, c.reason, 92))}
             <button type="button" onClick={() => setPickSaleId(s.id)}
               style={{width:'100%',marginTop:10,minHeight:40,borderRadius:10,border:'1px solid #bfdbfe',background:'#dbeafe',color:'#1e40af',fontWeight:800,fontSize:13,cursor:'pointer'}}>🔎 登録済みの仕入れから探す</button>
             {pickSaleId === s.id && (
