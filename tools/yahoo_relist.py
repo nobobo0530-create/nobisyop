@@ -32,6 +32,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import random  # noqa: E402
 import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -782,6 +783,13 @@ def cmd_check(aid, mgmt):
         print('STOP %s。ヤフオクの画面から手で再出品を' % why)
 
 
+def rest():
+    """1点出すごとの休み（2027-01-01 ユーザー「重くならないように」）。手順書の10〜20秒に足して、次の1点まで30秒前後あける"""
+    w = random.uniform(12, 18)
+    print('休み %d秒' % round(w), flush=True)
+    time.sleep(w)
+
+
 def cmd_done(aid, newid):
     assert YID.match(aid) and (newid == '-' or YID.match(newid))
     done = load(D + 'relisted.json', {})
@@ -803,6 +811,7 @@ def cmd_done(aid, newid):
         print('予約アプリの一覧からも外しました（残り %s点）' % n)
     except Exception as e:  # noqa: BLE001  出品は済んでいるので、ここで止めない（次の一覧の更新で外れる）
         print('予約アプリの一覧からは外せませんでした（%s）。出品は済んでいます。そのまま次へ' % str(e)[:60])
+    rest()
 
 
 if __name__ == '__main__':

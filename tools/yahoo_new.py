@@ -541,6 +541,8 @@ def cmd_done(mid, aid):
         api('POST', {'action': 'yndone', 'done': {k: {'aid': v['aid'], 'at': v['at'].replace(' ', 'T') + ':59+09:00'} for k, v in recent}})
     except BaseException as e:  # noqa: BLE001
         print('アプリへの知らせは送れませんでした（出品はできています）:', str(e)[:80])
+    from yahoo_relist import rest
+    rest()  # 次の1点まで30秒前後あける（2027-01-01 ユーザー「重くならないように」）
 
 
 if __name__ == '__main__':
