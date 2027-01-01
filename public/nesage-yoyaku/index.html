@@ -25,8 +25,8 @@ button{font-family:inherit;cursor:pointer}
 /* 終わったら通知（2026-12-05） */
 .h1row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .h1row h1{white-space:nowrap;margin:2px 0}
-.hbtns{display:flex;align-items:center;gap:6px;flex:none}
-.rfb{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:20px;min-height:40px;padding:0 14px;font-size:14px;font-weight:700;white-space:nowrap}
+.hbtns{display:flex;align-items:center;gap:4px;flex:none}
+.rfb{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:20px;min-height:40px;padding:0 10px;font-size:13.5px;font-weight:700;white-space:nowrap}
 .rfb:disabled{color:var(--sub)}
 .gear{border:0;background:transparent;color:var(--sub);border-radius:20px;width:40px;height:40px;font-size:18px;line-height:1;padding:0;flex:none}
 .gear[aria-expanded=true]{background:var(--seg)}
@@ -371,7 +371,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
 </head>
 <body>
 <header><div class="wrap">
-  <div class="h1row"><h1>値下げ&amp;出品</h1><span class="hbtns"><button id="refreshAll" class="rfb">↻ 更新</button><button id="gear" class="gear" aria-label="設定" aria-expanded="false">⚙︎</button></span></div>
+  <div class="h1row"><h1>値下げ&amp;出品</h1><span class="hbtns"><a class="rfb" href="/nesage-yoyaku/yaru/" style="display:inline-flex;align-items:center;text-decoration:none">📝 やること</a><button id="refreshAll" class="rfb">↻ 更新</button><button id="gear" class="gear" aria-label="設定" aria-expanded="false">⚙︎</button></span></div>
   <div id="cu" class="cu" hidden></div>
   <div id="hpanel" class="hpanel" hidden><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></div>
   <a id="clOpen" class="clopen" hidden>💬 Claude の会話を開く</a>
@@ -2128,7 +2128,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   // 閉じていた時は #tab-list などで開く、開いていた時は Service Worker から {tab} が届く
   function goTab(t){ if(t==='list'||t==='st') setTab(t); }
   var hashTab=(String(location.hash).match(/^#tab-(list|st)$/)||[])[1]; if(hashTab) goTab(hashTab);
-  try{ navigator.serviceWorker.addEventListener('message',function(e){ if(e.data&&e.data.tab) goTab(String(e.data.tab)); if(e.data&&e.data.claude) clShow(); }); if(navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); }catch(e){}
+  try{ navigator.serviceWorker.addEventListener('message',function(e){ if(e.data&&e.data.tab) goTab(String(e.data.tab)); if(e.data&&e.data.claude) clShow(); if(e.data&&e.data.page==='yaru') location.href='/nesage-yoyaku/yaru/'; }); if(navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); }catch(e){}
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); rnCmShow(); },function(){});
   load();
   stLoad();

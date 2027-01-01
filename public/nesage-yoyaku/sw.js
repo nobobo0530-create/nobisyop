@@ -79,7 +79,7 @@ self.addEventListener('push', function (e) {
       .then(function (r) { return r.json(); }).catch(function () { return {}; })
       .then(function (nj) {
         var nt = nj && nj.note;
-        if (nt && nt.title && Date.now() - new Date(nt.at).getTime() < 2 * 60 * 1000) return { title: nt.title, body: nt.body || '', tag: 'claude-note', url: CLAUDE.test(nt.url || '') ? nt.url : '' };
+        if (nt && nt.title && Date.now() - new Date(nt.at).getTime() < 2 * 60 * 1000) return { title: nt.title, body: nt.body || '', tag: nt.page === 'yaru' ? 'yaru-note' : 'claude-note', url: CLAUDE.test(nt.url || '') ? nt.url : '', page: nt.page === 'yaru' ? 'yaru' : '' };
         return fetch('/api/nesage', { headers: { 'x-nesage-key': key }, cache: 'no-store' })
           .then(function (r) { return r.json(); })
           .then(function (j) {
@@ -91,7 +91,7 @@ self.addEventListener('push', function (e) {
       })
       .catch(function () { return { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' }; });
   }).then(function (n) {
-    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: n.tag || 'nesage-result', renotify: true, data: { tab: n.tab || '', url: n.url || '' } });
+    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: n.tag || 'nesage-result', renotify: true, data: { tab: n.tab || '', url: n.url || '', page: n.page || '' } });
   }));
 });
 
@@ -99,6 +99,15 @@ self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   var tab = (e.notification.data && e.notification.data.tab) || '';
   var url = (e.notification.data && e.notification.data.url) || '';
+  if (e.notification.data && e.notification.data.page === 'yaru') { // 「やること」の時間の知らせ（2027-01-02）
+    e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+      for (var i = 0; i < cs.length; i++) {
+        if (cs[i].url.indexOf('/nesage-yoyaku/') >= 0 && 'focus' in cs[i]) { cs[i].postMessage({ page: 'yaru' }); return cs[i].focus(); }
+      }
+      return self.clients.openWindow('/nesage-yoyaku/yaru/');
+    }));
+    return;
+  }
   if (CLAUDE.test(url)) { // Claude からの通知：その会話を Claude のアプリで開く（2027-01-01 ユーザー「その通知押したら、そのページに飛ぶように」）
     // ここから claude.ai を直接開くと、このアプリの中の小さなブラウザで開いてログイン前になった（2027-01-01）。
     // だからアドレスを置いてこのアプリを開き、画面側（index.html の clShow）が claude://code/… で Claude のアプリを呼ぶ

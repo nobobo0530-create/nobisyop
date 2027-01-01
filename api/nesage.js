@@ -392,7 +392,7 @@ export default async function handler(req, res) {
     }
     if (b.action === 'note') {
       const note = { title: String(b.title || '').slice(0, 60), body: String(b.body || '').slice(0, 160), at: new Date().toISOString(),
-        ...(/^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,60}$/.test(String(b.url || '')) ? { url: String(b.url) } : {}) }; // 押した時に開く Claude の会話（2027-01-01）
+        ...(/^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,60}$/.test(String(b.url || '')) ? { url: String(b.url) } : {}), ...(b.page === 'yaru' ? { page: 'yaru' } : {}) }; // 押した時に開く Claude の会話（2027-01-01）
       if (!note.title) return res.status(400).json({ ok: false, error: '題がありません' });
       await sb('app_settings', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ id: NOTE_ROW, data: note }]) });
       return res.status(200).json({ ok: true });

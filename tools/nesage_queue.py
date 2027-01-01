@@ -112,6 +112,9 @@ if cmd == 'claim':
         import subprocess
         subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'whitebg', 'wb_watch.py'), '--stay'],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+        # 「やること」アプリの時間の知らせ（2027-01-02）。同じく、動いていれば鍵ですぐ終わる
+        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'todo_watch.py')],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
     except Exception:
         pass
 
