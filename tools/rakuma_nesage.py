@@ -8,7 +8,7 @@
 一覧は rakuma_snapshot.py（朝晩チェックの棚卸しで動く）の結果を使う。先にそれを動かしておく。
 first は「初めて一覧で見た日時」。記録は 2026-10-30 15:15 から始まったので、それより前から出ている物も 10/30 になる。
 upd は商品ページの「○日前」（最後に更新した日。値下げ・編集で新しくなる）から出した日時（秒）。ut はその文字のまま。
-（2026-12-08 ユーザー「出品した日じゃなくて、前回の更新した日が何日前かを記載して欲しい」。商品ページを1点ずつ読む。2本並びで3〜5分）
+（2026-12-08 ユーザー「出品した日じゃなくて、前回の更新した日が何日前かを記載して欲しい」。商品ページを1点ずつ読む。2027-01-01〜 控えを使い回し、1回60点まで）
 このスクリプトはラクマにも売上管理アプリにも書き込まない。合言葉はこのスクリプトの中だけで使う。
 """
 import json
@@ -16,9 +16,10 @@ import os
 import re
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 from datetime import datetime
 
 B = os.path.expanduser('~/Documents/nobushop_mail/')
@@ -68,6 +69,15 @@ def page_upd(h):
     return 0, ''
 
 
+def ago(upd, now):
+    """更新した日時（秒）→ ラクマのページと同じ形の「○日前」"""
+    d = max(0, now - upd)
+    for u, k in (('年', 365 * 86400), ('ヶ月', 30 * 86400), ('日', 86400), ('時間', 3600)):
+        if d >= k:
+            return '%d%s前' % (round(d / k), u)
+    return '%d分前' % max(1, round(d / 60))
+
+
 def cmd_push(dry):
     d = json.load(open(SNAP))
     last = max(v.get('lastSeen', '') for v in d.values())
@@ -86,10 +96,32 @@ def cmd_push(dry):
     if dry:
         print('ラクマ出品中 %d点（一覧 %s）' % (len(out), last))
         return
-    with ThreadPoolExecutor(2) as ex:
-        res = list(ex.map(page_upd, [x['id'] for x in out]))
-    for x, (u, t) in zip(out, res):
-        x['upd'], x['ut'] = u, t
+    # 更新日（「○日前」）は、値段が変わらなければ変わらない。1点ずつの控えを使い、読むのは「新しい物・値段が変わった物・30日たった物」だけ、1回60点まで
+    # （2027-01-01 まで毎回 約580点の商品ページを全部読んでいた。読みすぎで止められないように直した）
+    cp = B + 'rakuma_snap/upd_cache.json'
+    try:
+        cache = json.load(open(cp))
+    except Exception:  # noqa: BLE001
+        cache = {}
+    now = int(time.time())
+    need = [x for x in out if (cache.get(x['id']) or {}).get('price') != x['price'] or not cache[x['id']].get('upd') or now - (cache[x['id']].get('at') or 0) > 30 * 86400]
+    need.sort(key=lambda x: (cache.get(x['id']) or {}).get('at') or 0)
+    try:
+        for x in need[:60]:
+            u, t = page_upd(x['id'])
+            if u:
+                cache[x['id']] = {'price': x['price'], 'upd': u, 'at': now}
+            else:
+                cache.setdefault(x['id'], {})['at'] = now
+    except site_gate.SiteHold as e:
+        print(e)
+    for x in out:
+        x['upd'] = (cache.get(x['id']) or {}).get('upd') or 0
+        x['ut'] = ago(x['upd'], now) if x['upd'] else ''
+    live = {x['id'] for x in out}
+    json.dump({k: v for k, v in cache.items() if k in live}, open(cp + '.tmp', 'w'))
+    os.replace(cp + '.tmp', cp)
+    print('商品ページを読んだ物 %d点（残り %d点は次の回）' % (min(60, len(need)), max(0, len(need) - 60)))
     print('更新日を読めた物 %d / %d点' % (sum(1 for x in out if x['upd']), len(out)))
     # 値段の記録（12/8 ラクマの新着順に上がる下げ幅を、前回の値段からの合計で調べるため）。値段が変わった時だけ足す
     hp = B + 'rakuma_snap/price_hist.json'

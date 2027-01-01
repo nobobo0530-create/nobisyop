@@ -12,6 +12,7 @@ import argparse, fcntl, json, os, re, subprocess, sys, time, unicodedata
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 import rakuma_snapshot as rs  # noqa: E402
 import photo_match as pm  # noqa: E402
 
@@ -210,6 +211,11 @@ def rakuma_listings():
 
 
 def yahoo_listings():
+    if 'yahoo' not in _cache and site_gate.held('yahoo'):
+        # 休み中は見に行かず、棚卸しの控えで照らす
+        import listings_audit as LA
+        print('※ %s。ヤフオクは前の控えで照らします' % site_gate.text('yahoo'))
+        _cache['yahoo'] = [{'title': v['title'], 'price': v['price'], 'aid': v['id'], 'url': v['url']} for v in LA.load_yahoo(False)]
     if 'yahoo' not in _cache:
         out, b, total = [], 1, None
         while True:

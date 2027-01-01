@@ -7,6 +7,8 @@
 再圧縮・多少のトリミング対策: 全体↔全体 / 全体↔中央切り出し / 中央切り出し↔全体 の最大値。
 """
 import hashlib, json, os, sys, time, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 
 from PIL import Image, ImageOps
 
@@ -50,6 +52,8 @@ def yahoo_image_url(aid):
     H = _load(); k = 'yimg:' + aid
     if k in H:
         return H[k] or None
+    if site_gate.held('yahoo'):
+        return None
     try:
         h = urllib.request.urlopen(urllib.request.Request('https://page.auctions.yahoo.co.jp/jp/auction/' + aid, headers=UA), timeout=30).read().decode('utf8', 'ignore')
         ms = re.findall(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', h)

@@ -7,6 +7,8 @@ DB(Supabase)には一切触れない。保存先: ~/Documents/nobushop_mail/raku
   python3 rakuma_snapshot.py --match "売れた商品のタイトル" [--date YYYY-MM-DD] [--price N]
 """
 import argparse, html, json, os, re, subprocess, sys, time, unicodedata, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 from datetime import datetime
 
 SHOP = 'https://fril.jp/shop/8bbf5a4465d9060aee401c93d10e02e9'
@@ -108,7 +110,12 @@ def fetch_item(it):
 
 def run():
     t0 = time.time()
+    site_gate.require('rakuma')
     items = load()
+    last = max((v.get('lastSeen') or '' for v in items.values()), default='')
+    if last and '--force' not in sys.argv and (datetime.now() - datetime.strptime(last, '%Y-%m-%d %H:%M')).total_seconds() < 600:
+        print('ラクマの一覧は %s に読んだばかりなので、それを使います（読み直しは --force）' % last)
+        return
     for it in items.values():  # 保存済み説明文から管理番号を再抽出
         if not it.get('mgmtNo'):
             it['mgmtNo'] = parse_mgmt(it.get('description')) or None

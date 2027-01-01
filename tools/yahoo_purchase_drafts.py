@@ -9,6 +9,7 @@ orders.json = [{"aid","item","ship","coupon","store","orderId","date","category"
 """
 import sys, os, re, io, json, time, html, base64, datetime, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 import cloud_get
 import mail_register_new as R
 import fill_brand_category as F

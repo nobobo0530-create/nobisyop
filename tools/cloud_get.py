@@ -7,6 +7,8 @@
 - 失敗時は間隔をあけて最大3回まで（すぐ何度も叩くとDBに追い打ちになる）
 """
 import gzip, json, os, sys, time, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 
 API = 'https://nobisyop.vercel.app/api/data'
 CACHE_FILE = '/tmp/nobushop_cloud_cache.json'

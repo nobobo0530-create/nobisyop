@@ -51,6 +51,7 @@ from datetime import date, datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 import cloud_get  # noqa: E402
 import photo_match as pmatch  # noqa: E402
 
@@ -212,6 +213,9 @@ def load_yahoo(fetch):
     except (OSError, ValueError):
         cache = {'items': {}}
     items = cache.setdefault('items', {})
+    if fetch and site_gate.held('yahoo'):
+        print('※ %s。ヤフオクは前の控え（%s）で照らします' % (site_gate.text('yahoo'), cache.get('scannedAt')))
+        fetch = False
     if fetch:
         print('ヤフオク取得中…', file=sys.stderr)
         listing = {}

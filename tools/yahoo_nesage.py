@@ -33,6 +33,7 @@ from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 B = os.path.expanduser('~/Documents/nobushop_mail/')
 D = B + 'yahoo_nesage/'
 UA = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15'}
@@ -295,6 +296,8 @@ def cmd_look(aid):
 
 if __name__ == '__main__':
     c = sys.argv[1] if len(sys.argv) > 1 else ''
+    if c:
+        site_gate.require('yahoo')
     if c == 'push':
         cmd_push('--dry' in sys.argv)
     elif c == 'fill' and len(sys.argv) >= 8 and YID.match(sys.argv[2]) and all(a.isdigit() for a in sys.argv[3:7]) and sys.argv[7] in ('auction', 'buynow'):

@@ -31,6 +31,8 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 B = os.path.expanduser('~/Documents/nobushop_mail/')
@@ -160,20 +162,20 @@ LISTJS = (
     r"""const j=await r.json();total=Number(j.totalResultsAvailable)||0;const it=j.items||[];"""
     r"""it.forEach(x=>rows.push({id:String(x.auctionId||''),title:String(x.title||''),price:Number(x.price)||0,"""
     r"""end:String(x.endTime||'').slice(0,16),thumb:String((x.image||{}).url||'').split('?')[0]}));"""
-    r"""if(!it.length||rows.length>=total)break;await sl(300);}"""
+    r"""if(!it.length||rows.length>=total)break;await sl(2000);}"""
     r"""let C={};try{C=JSON.parse(localStorage.getItem('nbYD')||'{}')}catch(e){}"""
     r"""let X={};try{X=JSON.parse(sessionStorage.getItem('nbYX')||'{}')}catch(e){}"""
     r"""const need=rows.filter(r=>!C[r.id]&&!X[r.id]);let n=0,bad=0;"""
-    r"""for(const r of need.slice(0,25)){"""
+    r"""for(const r of need.slice(0,8)){"""
     r"""try{const q=await fetch('/sell/jp/show/resubmit?aID='+r.id,{credentials:'include'});"""
-    r"""if(!q.ok){bad++;X[r.id]=1;if(bad>=3)break;continue;}"""
+    r"""if(q.status===403||q.status===429||q.status>=500)return JSON.stringify({error:'HOLD ヤフオクが '+q.status+' を返しました。すぐやめて、やり直さない'});if(!q.ok){bad++;X[r.id]=1;if(bad>=3)break;continue;}"""
     r"""const d=new DOMParser().parseFromString(await q.text(),'text/html');const g=k=>((d.querySelector('[name="'+k+'"]')||{}).value)||'';"""
     r"""const sm=d.querySelector('[name=salesmode][checked]');"""
     r"""if(!d.querySelector('[name=StartPrice]')){bad++;X[r.id]=1;if(bad>=3)break;continue;}"""
     r"""const mg=g('Description').replace(/<[^>]+>/g,'\n').match(/管理番号\s*[：:】]*\s*[Dd]?([0-9][0-9A-Za-z\-]*)/g);"""
     r"""C[r.id]={m:sm?sm.value:'',s:Number(g('StartPrice').replace(/[^0-9]/g,''))||0,b:Number(g('BidOrBuyPrice').replace(/[^0-9]/g,''))||0,"""
     r"""g:mg?mg[mg.length-1].replace(/^管理番号\s*[：:】]*\s*[Dd]?/,''):''};n++;}catch(e){bad++;X[r.id]=1;if(bad>=3)break;}"""
-    r"""await sl(600);}"""
+    r"""await sl(3000+Math.random()*1500);}"""
     r"""const keep={};rows.forEach(r=>{if(C[r.id])keep[r.id]=C[r.id]});try{localStorage.setItem('nbYD',JSON.stringify(keep))}catch(e){}"""
     r"""try{sessionStorage.setItem('nbYX',JSON.stringify(X))}catch(e){}"""
     r"""const left=rows.filter(r=>!keep[r.id]&&!X[r.id]).length;"""
@@ -474,9 +476,11 @@ def cross_sold_ids(triples):
     """[(ヤフオクID, 同じ物の他サイトの出品URL, 売れていないと見た理由)] → {ヤフオクID: 'sold'|'gone'}（販売中・読めなかった物は入れない）
     ラクマ：ページに SOLD OUT がある／「購入に進む」が無い → sold。ページが無い（404）で、根拠がその出品だけだった時 → gone（確かめられない側へ）。
     メルカリ：その出品の商品IDが売上の記録にあれば sold。"""
-    from concurrent.futures import ThreadPoolExecutor
     _load_guard()
     pids = {str(x.get('platformId') or '') for x in _SALES} | {str(x.get('id') or '').replace('mail_mercari_', '') for x in _SALES}
+    snap = load(B + 'rakuma_snap/items.json', {})
+    lim = (datetime.now() - timedelta(minutes=90)).strftime('%Y-%m-%d %H:%M')
+    fresh = {h for h, v in snap.items() if (v.get('lastSeen') or '') >= lim and not v.get('soldSeen') and not v.get('missing')}
     res, todo = {}, []
     for aid, look, why in triples:
         if not look:
@@ -488,6 +492,8 @@ def cross_sold_ids(triples):
         elif 'fril.jp' in look:
             if lid in pids:
                 res[aid] = 'sold'
+            elif lid in fresh:
+                pass  # ラクマの一覧を読んだばかりで、販売中と分かっている（出す直前には、その1点のページを今読む）
             else:
                 todo.append((aid, look, why))
 
@@ -499,69 +505,60 @@ def cross_sold_ids(triples):
         if st == 404:
             return aid, ('gone' if 'ラクマに' in why else None)
         return aid, None
-    with ThreadPoolExecutor(4) as ex:
-        for aid, v in ex.map(one, todo):
-            if v:
-                res[aid] = v
+    for t in todo:
+        aid, v = one(t)
+        if v:
+            res[aid] = v
     print('  他サイトの出品ページ：ラクマ %d点を読みました（売り切れ %d点・ページ無し %d点）' % (len(todo), sum(1 for v in res.values() if v == 'sold'), sum(1 for v in res.values() if v == 'gone')))
     return res
 
 
-def ended_watch(items, path, limit=70):
-    """終わった出品のウォッチ数を、公開の商品ページから読んで控える（ログイン不要）。
-    終わった商品のページは status 404 で返るが、本文は来ていて "watchListNum" が入っている（2026-12-14。404 で本文を捨てて「読めない」と取り違えた）。
-    1回に limit 点まで・0.5秒おき。終了より後に読んだ控えが3日以内にあれば読み直さない。"""
-    wj = load(path, {})
-    now = datetime.now()
-    todo = []
-    for x in items:
-        w = wj.get(x['id']) or {}
-        at, end = w.get('at') or '', (x.get('end') or '').replace('T', ' ')[:16]
-        try:
-            fresh = at > end and (now - datetime.strptime(at, '%Y-%m-%d %H:%M')).days < 3
-        except ValueError:
-            fresh = False
-        if not fresh:
-            todo.append(x['id'])
-    n = bad = 0
-    for aid in todo[:limit]:
-        try:
-            try:
-                t = urllib.request.urlopen(urllib.request.Request('https://auctions.yahoo.co.jp/jp/auction/' + aid,
-                                           headers={'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'}), timeout=30).read()
-            except urllib.error.HTTPError as e:
-                t = e.read()
-            m = re.search(r'"watchListNum":(\d+)', t.decode('utf-8', 'replace'))
-            if m:
-                wj[aid] = {'n': int(m.group(1)), 'at': now.strftime('%Y-%m-%d %H:%M')}; n += 1
-            else:
-                bad += 1
-        except Exception:  # noqa: BLE001
-            bad += 1
-        if bad >= 5:
-            break
-        time.sleep(0.5)
-    if n:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        json.dump(wj, open(path, 'w'), ensure_ascii=False, indent=0)
-    print('  ウォッチ数：%d点を読みました（読めず %d点・残り %d点は次の回）' % (n, bad, max(0, len(todo) - limit)))
+STATES = D + 'states.json'
 
 
-def page_states(ids):
-    """ヤフオクの公開ページで、今の状態を読む → {商品ID: 'open'|'closed'|'cancelled'}（読めなかった物は入れない）。
+def page_state1(aid):
+    """商品ページを1つだけ今読む（出す直前の確かめ用）→ 'open'|'closed'|'cancelled'|None"""
+    st, body = _page('https://auctions.yahoo.co.jp/jp/auction/' + aid)
+    m = re.search(r'"status"\s*:\s*"(open|closed|cancelled)"', body or '')
+    return m.group(1) if m else None
+
+
+def page_states(items, limit=20):
+    """[{'id','end'}] → {商品ID: 'open'|'closed'|'cancelled'}（分からない物は入れない）。
     2026-12-20 ユーザー「再出品のタブに入ってるけど、今出品されてるから、これは値下げだね。再出品は、以前出品してたけど、今出品されてないもの」
-    → 一覧を作る時と送る前に、今出品中（open）・取り消し（cancelled）の物を外す。出してよいのは closed（落札者なしで終わった）だけ。"""
-    from concurrent.futures import ThreadPoolExecutor
-
-    def one(aid):
-        st, body = _page('https://auctions.yahoo.co.jp/jp/auction/' + aid)
-        m = re.search(r'"status"\s*:\s*"(open|closed|cancelled)"', body or '')
-        return aid, (m.group(1) if m else None)
-    res = {}
-    with ThreadPoolExecutor(4) as ex:
-        for aid, v in ex.map(one, list(ids)):
-            if v:
-                res[aid] = v
+    2027-01-01 読みすぎよけ：今出品中かどうかは、出品者ページ（1〜2回の読み込み）だけで分かる。商品ページを読むのは、
+    この終了日時でまだ一度も見ていない物だけ・1回20点まで（取り消しの見分けとウォッチ数。結果は states.json・watch.json に控える）"""
+    import yahoo_sold_watch as YW
+    cur = YW.current_listing()
+    YW.save_watch(cur)
+    sj, wj = load(STATES, {}), load(YW.WATCH, {})
+    res, todo = {}, []
+    for x in items:
+        aid, end = x['id'], (x.get('end') or '')[:16]
+        c = sj.get(aid) or {}
+        if aid in cur:
+            res[aid] = 'open'
+        elif c.get('end') == end and c.get('st'):
+            res[aid] = c['st']
+        else:
+            todo.append((aid, end))
+    now = datetime.now().strftime('%Y-%m-%d %H:%M')
+    try:
+        for aid, end in todo[:limit]:
+            st, body = _page('https://auctions.yahoo.co.jp/jp/auction/' + aid)
+            m = re.search(r'"status"\s*:\s*"(open|closed|cancelled)"', body or '')
+            w = re.search(r'"watchListNum":(\d+)', body or '')
+            if m:
+                res[aid] = m.group(1)
+                if m.group(1) != 'open':
+                    sj[aid] = {'st': m.group(1), 'end': end, 'at': now}
+            if w:
+                wj[aid] = {'n': int(w.group(1)), 'at': now}
+    finally:
+        os.makedirs(D, exist_ok=True)
+        json.dump(sj, open(STATES, 'w'), ensure_ascii=False, indent=0)
+        json.dump(wj, open(YW.WATCH, 'w'), ensure_ascii=False, indent=0)
+    print('  ヤフオクの商品ページ：%d点を読みました（控えを使った物 %d点・残り %d点は次の回）' % (min(limit, len(todo)), len(items) - len(todo), max(0, len(todo) - limit)))
     return res
 
 
@@ -569,7 +566,7 @@ def cmd_prune(dry=False):
     """送ってある一覧から、今出品中・取り消しの物を外して送り直す（一覧そのものは作り直さない）"""
     j = load(D + 'items.json', {})
     items = j.get('items') or []
-    stv = page_states([x['id'] for x in items])
+    stv = page_states(items)
     gone = [x for x in items if stv.get(x['id']) in ('open', 'cancelled')]
     keep = [x for x in items if stv.get(x['id']) not in ('open', 'cancelled')]
     out = j.get('out') or {}
@@ -652,7 +649,7 @@ def cmd_list(dry=False):
             keep.append(x)
     items = keep
     # 今ヤフオクに出ている物・取り消した物は外す（2026-12-20。出品中の控え yahoo_seen は古いことがある）
-    stv = page_states([x['id'] for x in items])
+    stv = page_states(items)
     for k in ('今ヤフオクに出品中', '出品を取り消した物'):
         out.setdefault(k, [])
     keep = []
@@ -668,11 +665,6 @@ def cmd_list(dry=False):
     # ウォッチ数：終わった物からは読めないので、出品中のうちに控えた最後の数を付ける（控えは yahoo_sold_watch.save_watch。ここでも今の出品を1回読んで控える）
     try:
         import yahoo_sold_watch as YW
-        try:
-            YW.save_watch(YW.current_listing())
-        except Exception as e:  # noqa: BLE001  読めなくても一覧は送る
-            print('（今の出品のウォッチ数は読めませんでした：%s）' % e)
-        ended_watch(items, YW.WATCH)
         wj = load(YW.WATCH, {})
         for x in items:
             w = wj.get(x['id'])
@@ -764,7 +756,9 @@ def cmd_check(aid, mgmt):
     """出す直前の確かめ。題名は一覧の控えから取る。管理番号は、再出品の画面から読んだ物（無ければ控え）"""
     if still_relisted(load(D + 'relisted.json', {}), aid, ((load(D + 'items.json', {}).get('all') or {}).get(aid) or {}).get('end')):
         print('STOP もう再出品した物です'); return
-    _st = page_states([aid]).get(aid)
+    _st = page_state1(aid)
+    if _st is None:
+        print('STOP ヤフオクのページが読めず、今の状態を確かめられません'); return
     if _st in ('open', 'cancelled'):
         print('STOP %s' % ('今ヤフオクに出品中です（値下げの方で扱う物）' if _st == 'open' else '出品を取り消した物です')); return
     lv = load(D + 'live.json', {})
@@ -813,6 +807,8 @@ def cmd_done(aid, newid):
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd in ('recv', 'listjs', 'list', 'prune', 'fill', 'check'):
+        site_gate.require('yahoo')
     if cmd == 'recv':
         cmd_recv()
     elif cmd == '_serve':

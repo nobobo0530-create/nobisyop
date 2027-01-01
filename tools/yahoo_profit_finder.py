@@ -22,11 +22,12 @@ import argparse, datetime, json, os, re, statistics, sys, time, unicodedata
 import urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 import cloud_get
 
 UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'
 JST = datetime.timezone(datetime.timedelta(hours=9))
-INTERVAL = 1.6
+INTERVAL = 3.0
 FEE = 0.10
 SELL_SHIP = 850
 DEFAULT_BUY_SHIP = 850
@@ -371,9 +372,10 @@ def fmt_time(iso):
 
 # ---------- 本体 ----------
 def main():
+    site_gate.require('yahoo')
     ap = argparse.ArgumentParser(description='ヤフオク 今日終了ストア出品の利益見込み探索（読み取り専用）')
     ap.add_argument('--min-profit', type=int, default=10000)
-    ap.add_argument('--limit-requests', type=int, default=100)
+    ap.add_argument('--limit-requests', type=int, default=70)
     ap.add_argument('--detail-max', type=int, default=25)
     a = ap.parse_args()
     t0 = time.time()

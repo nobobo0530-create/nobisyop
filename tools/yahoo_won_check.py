@@ -26,6 +26,7 @@
 import sys, os, re, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cloud_get
+import site_gate
 
 RET = os.path.expanduser('~/Documents/nobushop_mail/returned_aids.json')
 
@@ -114,6 +115,7 @@ def cmd_price(path):
 
 if __name__ == '__main__':
     if len(sys.argv) >= 3 and sys.argv[1] == 'js':
+        site_gate.require('yahoo')
         cmd_js(sys.argv[2], int(sys.argv[sys.argv.index('--days') + 1]) if '--days' in sys.argv else 21)
     elif len(sys.argv) >= 3 and sys.argv[1] == 'price':
         cmd_price(sys.argv[2])

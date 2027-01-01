@@ -32,6 +32,7 @@ from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 B = os.path.expanduser('~/Documents/nobushop_mail/')
 D = B + 'yahoo_new/'
 YD = B + 'yahoo_relist/'
@@ -544,6 +545,8 @@ def cmd_done(mid, aid):
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd and cmd != 'done':
+        site_gate.require('yahoo')
     if cmd == 'list':
         cmd_list(dry='--dry' in sys.argv, send='--send' in sys.argv)
     elif cmd == 'check':

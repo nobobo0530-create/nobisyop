@@ -9,6 +9,8 @@ rakuma_snapshot.py の控え（写真と商品ページの両方がある）を�
 import json, os, re, sys, time, urllib.request, urllib.error
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from cloud_get import get_cloud
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 SNAP = os.path.expanduser('~/Documents/nobushop_mail/rakuma_snap/items.json')
 OUT = os.path.join(HERE, '..', 'public', 'rakuma_urls.json')
 DEAD = os.path.expanduser('~/Documents/nobushop_mail/rakuma_snap/urls_dead.json')

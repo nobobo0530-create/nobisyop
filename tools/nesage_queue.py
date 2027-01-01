@@ -47,6 +47,24 @@ def call(method, body=None, qs=''):
         sys.exit('ERROR %s' % e)
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402  サイトの休み（読みすぎよけ 2027-01-01）
+
+# 予約の種類 → 使うサイト。どれかが休み中なら、その予約は動かさずに「休み中」と返す
+KIND_SITES = {'yahoo': ('yahoo',), 'ynesage': ('yahoo',), 'ynew': ('yahoo', 'mercari'), 'rakuma': ('rakuma', 'mercari'),
+              'rnesage': ('rakuma',), 'mrelist': ('mercari',)}
+
+
+def kind_hold(x):
+    """この予約で使うサイトが休み中なら、その説明（ふつうの値下げ・コメント＝メルカリ。stop は出品を止めるだけで二重売れよけなので止めない）"""
+    if x.get('kind') == 'stop':
+        return ''
+    for s in KIND_SITES.get(x.get('kind') or '', ('mercari',)):
+        if site_gate.held(s):
+            return site_gate.text(s)
+    return ''
+
+
 cmd = sys.argv[1] if len(sys.argv) > 1 else 'show'
 if cmd == 'claim':
     # 予約してすぐ始められるように、予約が無い時は最大 WAIT 秒、15秒おきに「読むだけ」で見張る（書き込みは最初と、見つけた時だけ。Vercel の無料枠を超えないよう、これより短くしない）。
@@ -68,7 +86,27 @@ if cmd == 'claim':
             open(T0, 'w').write(str(time.time()))
         except Exception:
             pass
-    r = call('POST', {'action': 'claim'})
+    def claim():
+        """予約を受け取る。サイトが休み中の予約は、動かさずに failed で返してスマホへ知らせ、次を見る。休み中の一覧の作り直しは、無かったことにして待ち続ける"""
+        for _ in range(5):
+            g = call('POST', {'action': 'claim'})
+            z = g.get('reservation')
+            why = kind_hold(z) if z else ''
+            if not why:
+                break
+            call('POST', {'action': 'finish', 'id': z['id'], 'status': 'failed', 'results': [],
+                          'note': why + '。何もしていません。休みが明けたら、もう一度予約してください'})
+            try:
+                import nesage_push
+                nesage_push.send_all()
+            except (Exception, SystemExit):
+                pass
+        if site_gate.held('yahoo'):
+            g['yrefresh'] = False
+        if site_gate.held('mercari'):
+            g['refresh'] = False
+        return g
+    r = claim()
     # 白抜きの見張りを、見回りのたびに起こしておく（2026-12-10。--stay で70分は自分で動き続ける。動いていれば鍵ですぐ終わる）
     try:
         import subprocess
@@ -115,7 +153,7 @@ if cmd == 'claim':
         try:
             lc = os.path.expanduser('~/Documents/nobushop_mail/comment_offer/last_check.txt')
             last = float(open(lc).read().strip()) if os.path.exists(lc) else 0
-            if time.time() - last >= 3600:
+            if time.time() - last >= 3600 and not site_gate.held('mercari'):
                 os.makedirs(os.path.dirname(lc), exist_ok=True)
                 open(lc, 'w').write(str(time.time() - 3600 + 20 * 60))
                 print('CMCHECK'); sys.exit(0)
@@ -129,8 +167,8 @@ if cmd == 'claim':
         now = time.time()
         due = any(z.get('status') == 'waiting' and time.mktime(time.strptime(z['at'][:19], '%Y-%m-%dT%H:%M:%S')) - time.timezone <= now
                   for z in g.get('reservations', []))
-        if due or g.get('refreshWanted') or g.get('yrefreshWanted'):
-            r = call('POST', {'action': 'claim'})
+        if due or (g.get('refreshWanted') and not site_gate.held('mercari')) or (g.get('yrefreshWanted') and not site_gate.held('yahoo')):
+            r = claim()
     x = r.get('reservation')
     if x:
         out = {'id': x['id'], 'count': x['count'], 'at': x['at']}

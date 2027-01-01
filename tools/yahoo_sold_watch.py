@@ -27,6 +27,7 @@ import urllib.request
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import site_gate  # noqa: E402,F401  ヤフオク・ラクマ・メルカリは1ページずつ・間をあけて読む（読みすぎよけ 2027-01-01）
 import cloud_get  # noqa: E402
 import listings_audit as LA  # noqa: E402
 
@@ -82,6 +83,7 @@ def save_watch(cur, now=None):
 
 
 def main():
+    site_gate.require('yahoo')
     now = datetime.now().strftime('%Y-%m-%d %H:%M')
     try:
         seen = json.load(open(SEEN))
