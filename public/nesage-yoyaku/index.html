@@ -2112,16 +2112,23 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   if(nSub==='rn') setTab('rn'); else if(nSub==='yd') setTab('yd'); else if(nSub==='cm') setTab('cm'); else loadItems();
   if(nSub!=='cm') cmLoad(true);   // 数だけ（タブの赤い数字）
   // Claude の通知を押したのに、このアプリが開いた時：その会話へ飛ぶボタンを一番上に出す（10分だけ。2027-01-01）
-  function clShow(){ try{ caches.open('nesage-key').then(function(c){ return c.match('/nesage-yoyaku/__claude').then(function(r){ return r?r.json():null; }).then(function(v){
-    var a=$('clOpen'), ok=!!(v&&/^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,60}$/.test(v.url||'')&&Date.now()-v.at<600000);
-    a.hidden=!ok; if(ok){ a.href=v.url; a.onclick=function(){ c.delete('/nesage-yoyaku/__claude'); setTimeout(function(){ a.hidden=true; },1500); }; }
+  // claude://code/<会話> は Claude 公式の「アプリを開くリンク」（support.claude.com の Open the Claude mobile app with a link）。押した直後は自動で1回だけ飛び、飛べない時はボタン
+  var clAt=0;
+  function clShow(){ if(document.hidden) return; try{ caches.open('nesage-key').then(function(c){ return c.match('/nesage-yoyaku/__claude').then(function(r){ return r?r.json():null; }).then(function(v){
+    var a=$('clOpen'), m=String(v&&v.url||'').match(/^https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]{10,60})$/), ok=!!(m&&Date.now()-v.at<600000);
+    a.hidden=!ok; if(!ok) return;
+    var go='claude://code/'+m[1]; a.href=go;
+    a.onclick=function(){ c.delete('/nesage-yoyaku/__claude'); setTimeout(function(){ a.hidden=true; },1500); };
+    if(!v.jumped&&clAt!==v.at&&Date.now()-v.at<20000){ clAt=v.at; v.jumped=1;
+      return c.put('/nesage-yoyaku/__claude',new Response(JSON.stringify(v))).then(function(){ clJump(go); }); }
   }); }).catch(function(){}); }catch(e){} }
+  function clJump(u){ location.href=u; }
   clShow(); document.addEventListener('visibilitychange',function(){ if(!document.hidden){ clShow(); setTimeout(clShow,800); } });
   // 通知を押した時は、その結果の画面を開く（2026-12-10 ユーザー「通知をタッチしたら、その画面に飛ぶように。それぞれのアプリに飛ぶようにすると次の行動が楽になる」）。
   // 閉じていた時は #tab-list などで開く、開いていた時は Service Worker から {tab} が届く
   function goTab(t){ if(t==='list'||t==='st') setTab(t); }
   var hashTab=(String(location.hash).match(/^#tab-(list|st)$/)||[])[1]; if(hashTab) goTab(hashTab);
-  try{ navigator.serviceWorker.addEventListener('message',function(e){ if(e.data&&e.data.tab) goTab(String(e.data.tab)); }); if(navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); }catch(e){}
+  try{ navigator.serviceWorker.addEventListener('message',function(e){ if(e.data&&e.data.tab) goTab(String(e.data.tab)); if(e.data&&e.data.claude) clShow(); }); if(navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); }catch(e){}
   api('GET',null,'?tpl=1').then(function(j){ var t=j.templates||{}; ['nesage','comment'].forEach(function(k){ if(Array.isArray(t[k])) for(var i=0;i<5;i++) SLOTS[k][i]=t[k][i]||''; }); cmShow(); summary(); rnCmShow(); },function(){});
   load();
   stLoad();

@@ -100,11 +100,15 @@ self.addEventListener('notificationclick', function (e) {
   var tab = (e.notification.data && e.notification.data.tab) || '';
   var url = (e.notification.data && e.notification.data.url) || '';
   if (CLAUDE.test(url)) { // Claude からの通知：その会話を Claude のアプリで開く（2027-01-01 ユーザー「その通知押したら、そのページに飛ぶように」）
-    // 直接開けない iPhone のために、アドレスを置いておく。このアプリが開いた時は、上に「Claude の会話を開く」を出す（index.html の clOpen）
-    var keep = caches.open('nesage-key').then(function (c) { return c.put('/nesage-yoyaku/__claude', new Response(JSON.stringify({ url: url, at: Date.now() }))); }).catch(function () {});
-    var open;
-    try { open = self.clients.openWindow(url); } catch (x) { open = Promise.reject(x); }
-    e.waitUntil(Promise.all([keep, Promise.resolve(open).catch(function () { return self.clients.openWindow('/nesage-yoyaku/'); })]));
+    // ここから claude.ai を直接開くと、このアプリの中の小さなブラウザで開いてログイン前になった（2027-01-01）。
+    // だからアドレスを置いてこのアプリを開き、画面側（index.html の clShow）が claude://code/… で Claude のアプリを呼ぶ
+    e.waitUntil(caches.open('nesage-key').then(function (c) { return c.put('/nesage-yoyaku/__claude', new Response(JSON.stringify({ url: url, at: Date.now() }))); }).catch(function () {})
+      .then(function () { return self.clients.matchAll({ type: 'window', includeUncontrolled: true }); }).then(function (cs) {
+        for (var i = 0; i < cs.length; i++) {
+          if (cs[i].url.indexOf('/nesage-yoyaku/') >= 0 && 'focus' in cs[i]) { cs[i].postMessage({ claude: 1 }); return cs[i].focus(); }
+        }
+        return self.clients.openWindow('/nesage-yoyaku/');
+      }));
     return;
   }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
