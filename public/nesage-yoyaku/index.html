@@ -34,6 +34,8 @@ button{font-family:inherit;cursor:pointer}
 .hpanel .bell{margin-bottom:0}
 .bell{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:20px;min-height:40px;padding:0 14px;font-size:13px;font-weight:800;margin-bottom:8px;white-space:nowrap}
 .bell.on{border-color:transparent;background:var(--t4);color:var(--c4)}
+.clopen{display:block;margin:10px 0 2px;padding:15px 12px;border-radius:12px;background:#c15f3c;color:#fff;font-size:16px;font-weight:700;text-align:center;text-decoration:none}
+.clopen[hidden]{display:none}
 .bellmsg{font-size:12.5px;color:var(--sub);margin:8px 0 0;line-height:1.5}
 /* 上の見出しとタブ */
 header{background:var(--bg);padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:6px}
@@ -372,6 +374,7 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   <div class="h1row"><h1>値下げ&amp;出品</h1><span class="hbtns"><button id="refreshAll" class="rfb">↻ 更新</button><button id="gear" class="gear" aria-label="設定" aria-expanded="false">⚙︎</button></span></div>
   <div id="cu" class="cu" hidden></div>
   <div id="hpanel" class="hpanel" hidden><button id="toDraft" class="bell">🔑 合言葉をコピー</button><button id="bell" class="bell" hidden>🔔 終わったら通知</button></div>
+  <a id="clOpen" class="clopen" hidden>💬 Claude の会話を開く</a>
   <div id="bellMsg" class="bellmsg" hidden></div>
   <div id="rfAllMsg" class="bellmsg" hidden></div>
 </div></header>
@@ -2108,6 +2111,12 @@ details.old>summary{font-size:13px;color:var(--sub);font-weight:700;cursor:point
   kindShow(); barH();
   if(nSub==='rn') setTab('rn'); else if(nSub==='yd') setTab('yd'); else if(nSub==='cm') setTab('cm'); else loadItems();
   if(nSub!=='cm') cmLoad(true);   // 数だけ（タブの赤い数字）
+  // Claude の通知を押したのに、このアプリが開いた時：その会話へ飛ぶボタンを一番上に出す（10分だけ。2027-01-01）
+  function clShow(){ try{ caches.open('nesage-key').then(function(c){ return c.match('/nesage-yoyaku/__claude').then(function(r){ return r?r.json():null; }).then(function(v){
+    var a=$('clOpen'), ok=!!(v&&/^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,60}$/.test(v.url||'')&&Date.now()-v.at<600000);
+    a.hidden=!ok; if(ok){ a.href=v.url; a.onclick=function(){ c.delete('/nesage-yoyaku/__claude'); setTimeout(function(){ a.hidden=true; },1500); }; }
+  }); }).catch(function(){}); }catch(e){} }
+  clShow(); document.addEventListener('visibilitychange',function(){ if(!document.hidden){ clShow(); setTimeout(clShow,800); } });
   // 通知を押した時は、その結果の画面を開く（2026-12-10 ユーザー「通知をタッチしたら、その画面に飛ぶように。それぞれのアプリに飛ぶようにすると次の行動が楽になる」）。
   // 閉じていた時は #tab-list などで開く、開いていた時は Service Worker から {tab} が届く
   function goTab(t){ if(t==='list'||t==='st') setTab(t); }

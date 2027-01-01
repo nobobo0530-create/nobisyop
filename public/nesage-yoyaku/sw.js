@@ -2,6 +2,7 @@
 // Mac が予約を終えると、中身の無い知らせ（push）が届く。ここで最新の結果を読みに行き、通知にして出す。
 // 画面のキャッシュはしない（いつも最新の画面を出すため）。
 var KEY_URL = '/nesage-yoyaku/__k';
+var CLAUDE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,60}$/;
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
@@ -78,7 +79,7 @@ self.addEventListener('push', function (e) {
       .then(function (r) { return r.json(); }).catch(function () { return {}; })
       .then(function (nj) {
         var nt = nj && nj.note;
-        if (nt && nt.title && Date.now() - new Date(nt.at).getTime() < 2 * 60 * 1000) return { title: nt.title, body: nt.body || '', tag: 'claude-note' };
+        if (nt && nt.title && Date.now() - new Date(nt.at).getTime() < 2 * 60 * 1000) return { title: nt.title, body: nt.body || '', tag: 'claude-note', url: CLAUDE.test(nt.url || '') ? nt.url : '' };
         return fetch('/api/nesage', { headers: { 'x-nesage-key': key }, cache: 'no-store' })
           .then(function (r) { return r.json(); })
           .then(function (j) {
@@ -90,13 +91,22 @@ self.addEventListener('push', function (e) {
       })
       .catch(function () { return { title: '予約が終わりました', body: 'アプリを開いて結果を見てください' }; });
   }).then(function (n) {
-    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: n.tag || 'nesage-result', renotify: true, data: { tab: n.tab || '' } });
+    return self.registration.showNotification(n.title, { body: n.body, icon: '/nesage-yoyaku/icon-180.png', badge: '/nesage-yoyaku/icon-180.png', tag: n.tag || 'nesage-result', renotify: true, data: { tab: n.tab || '', url: n.url || '' } });
   }));
 });
 
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   var tab = (e.notification.data && e.notification.data.tab) || '';
+  var url = (e.notification.data && e.notification.data.url) || '';
+  if (CLAUDE.test(url)) { // Claude からの通知：その会話を Claude のアプリで開く（2027-01-01 ユーザー「その通知押したら、そのページに飛ぶように」）
+    // 直接開けない iPhone のために、アドレスを置いておく。このアプリが開いた時は、上に「Claude の会話を開く」を出す（index.html の clOpen）
+    var keep = caches.open('nesage-key').then(function (c) { return c.put('/nesage-yoyaku/__claude', new Response(JSON.stringify({ url: url, at: Date.now() }))); }).catch(function () {});
+    var open;
+    try { open = self.clients.openWindow(url); } catch (x) { open = Promise.reject(x); }
+    e.waitUntil(Promise.all([keep, Promise.resolve(open).catch(function () { return self.clients.openWindow('/nesage-yoyaku/'); })]));
+    return;
+  }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
     for (var i = 0; i < cs.length; i++) {
       if (cs[i].url.indexOf('/nesage-yoyaku/') >= 0 && 'focus' in cs[i]) { if (tab) cs[i].postMessage({ tab: tab }); return cs[i].focus(); }
