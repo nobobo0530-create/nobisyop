@@ -2270,7 +2270,9 @@ const today = () => {
 
 const generateMgmtNo = (purchaseDate, listDate, purchasePrice, divisor = 100) => {
   const pd = purchaseDate.replace(/-/g, '').slice(2); // YYMMDD
-  const ld = listDate ? listDate.replace(/-/g, '').slice(4) : '0000'; // MMDD
+  // 2027-01-02 ユーザー指定：出品日は、2027年からは年も入れる（270102）。2026年までの出品は今までどおり MMDD（出品ページに書いた番号と変えない）。未出品は 0000
+  const ld8 = listDate ? listDate.replace(/-/g, '').slice(0, 8) : '';
+  const ld = !ld8 ? '0000' : ld8 >= '20270101' ? ld8.slice(2) : ld8.slice(4);
   const a = Math.floor(purchasePrice / divisor);
   // 余りは割る数の桁にそろえる（100なら 5107 → 51-07。0が落ちると 51-7 で値段が読めない）
   const b = String(purchasePrice % divisor).padStart(String(divisor - 1).length, '0');
@@ -2365,7 +2367,9 @@ const mgmtNoAfterChange = (before, after, divisor = 100, inventory = null, extra
   // 分割したまとめの1点：親番号と枝番はそのままで、後ろの「出品日-金額」だけ作り直す。手で書き換えた番号・売却済みはそのまま
   if (isLotItem(after)) {
     if (!before || before.status === 'sold') return before ? before.mgmtNo : undefined;
-    const wasLotAuto = !before.mgmtNo || !isLotItem(before) || before.mgmtNo === lotMgmtNo(before, divisor) || before.mgmtNo === lotMgmtNo({ ...before, listDate: '' }, divisor);
+    // 2027-01-02 まで、2027年の出品日も年なし（0102）で付けていた。その形も自動の番号として作り直す
+    const noYear = String(lotMgmtNo(before, divisor) || '').replace(/-\d{2}(\d{4})-(\d+-\d{2,})$/, '-$1-$2');
+    const wasLotAuto = !before.mgmtNo || !isLotItem(before) || before.mgmtNo === lotMgmtNo(before, divisor) || before.mgmtNo === noYear || before.mgmtNo === lotMgmtNo({ ...before, listDate: '' }, divisor);
     return wasLotAuto ? lotMgmtNo(after, divisor) : before.mgmtNo;
   }
   if (!before || before.status === 'sold' || !after.purchaseDate || tot(after) <= 0) return before ? before.mgmtNo : undefined;
@@ -2383,9 +2387,9 @@ const mgmtNoAfterChange = (before, after, divisor = 100, inventory = null, extra
   //   番号の金額が古いまま（例 ¥5,410 なのに 260216-0000-54-94）なので「手で付けた番号」扱いになり、出品日を入れても 0000 のままだった。
   //   先頭が仕入れ日で、2つ目が 0000 か今の出品日なら、金額が違っていても自動の番号として作り直す
   const md4 = (d) => String(d || '').replace(/-/g, '').slice(4);
-  const shape = /^(\d{6})-(\d{4})-\d+-\d{2,}$/.exec(cur.base || '');
+  const shape = /^(\d{6})-(\d{4}|\d{6})-\d+-\d{2,}$/.exec(cur.base || '');
   const wasShapeAuto = !!shape && shape[1] === String(before.purchaseDate || '').replace(/-/g, '').slice(2)
-    && (shape[2] === '0000' || shape[2] === md4(before.listDate));
+    && (shape[2] === '0000' || shape[2] === md4(before.listDate) || shape[2] === String(before.listDate || '').replace(/-/g, '').slice(2));
   const wasAuto = wasOriginAuto || wasShapeAuto || cur.base === generateMgmtNo(before.purchaseDate, before.listDate || '', tot(before), divisor)
     || cur.base === generateMgmtNo(before.purchaseDate, '', tot(before), divisor);
   if (!wasAuto) return before.mgmtNo;

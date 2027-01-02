@@ -28,8 +28,14 @@ def n(v):
         return None
 
 
+def ldpart(ld):
+    """番号の出品日の所。2027年からは年も入れる（270102）。2026年までは MMDD、未出品は 0000（2027-01-02 ユーザー指定。アプリの generateMgmtNo と同じ）"""
+    d = (ld or '').replace('-', '')[:8]
+    return '0000' if not d else d[2:] if d >= '20270101' else d[4:]
+
+
 def gen(pd, ld, p):
-    return f"{pd.replace('-', '')[2:]}-{(ld or '').replace('-', '')[4:] or '0000'}-{p // 100}-{p % 100:02d}"
+    return f"{pd.replace('-', '')[2:]}-{ldpart(ld)}-{p // 100}-{p % 100:02d}"
 
 
 def main():
@@ -55,7 +61,7 @@ def main():
         no = i.get('mgmtNo') or ''
         nm = (i.get('productName') or '')[:24]
         if i.get('lotNo') and n(i.get('lotBranch')):
-            ld = (i.get('listDate') or '').replace('-', '')[4:] or '0000'
+            ld = ldpart(i.get('listDate'))
             want = f"{i['lotNo']}-{n(i['lotBranch']):02d}-{ld}-{p // 100}-{p % 100:02d}"
             if no != want:
                 out['分割まとめの番号ずれ'].append(f'{nm} {no} → {want}')
@@ -64,11 +70,11 @@ def main():
         if not no or not pd or p <= 0:
             continue
         base = re.sub(r'-[A-Z]$', '', no)
-        m = re.match(r'^(\d{6})-(\d{4})-\d+-\d{2,}$', base)
+        m = re.match(r'^(\d{6})-(\d{4}|\d{6})-\d+-\d{2,}$', base)
         if not m or m.group(1) != pd.replace('-', '')[2:]:
             continue  # 手で付けた番号・昔の形は見ない
         ld4 = (i.get('listDate') or '').replace('-', '')[4:]
-        if m.group(2) not in ('0000', ld4):
+        if m.group(2) not in ('0000', ld4, ldpart(i.get('listDate'))):
             continue  # 別の出品日が入った番号は、手で付けた物として見ない
         want = gen(pd, i.get('listDate'), p)
         if base == want:

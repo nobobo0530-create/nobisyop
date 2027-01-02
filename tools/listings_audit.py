@@ -143,6 +143,9 @@ def parse_mgmt(s):
         return {'raw': raw, 'pdate': None, 'price': None, 'kind': 'odd'}
     pd_ = t[0]
     rest = t[1:]
+    # 出品日は 2027年から年つきの6桁（270102）。4桁（MMDD）と同じに扱う
+    if rest and re.fullmatch(r'2[7-9]\d{4}|[3-9]\d{5}', rest[0]):
+        rest = [rest[0][2:]] + rest[1:]
     # 先頭が出品日(4桁)なら捨てる。出品日が無い形(YYMMDD-価格-下2桁)もある
     if rest and re.fullmatch(r'\d{4}', rest[0]) and len(rest) >= 3 and re.fullmatch(r'\d{1,4}', rest[1]):
         price_t = rest[1:3]
